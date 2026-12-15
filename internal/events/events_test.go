@@ -1,0 +1,314 @@
+package events
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/moby/moby/api/types/events"
+	"github.com/moby/moby/client"
+)
+
+const waitTimeout = 2 * time.Second
+
+// fakeSub is one subscription the fake source hands out.
+type fakeSub struct {
+	msgs chan events.Message
+	errs chan error
+}
+
+func newSub() fakeSub {
+	return fakeSub{msgs: make(chan events.Message), errs: make(chan error, 1)}
+}
+
+// fakeSource hands out the subscriptions the test sends on subs, one per
+// Events call, and records the options of every call.
+type fakeSource struct {
+	subs chan fakeSub
+	opts chan client.EventsListOptions
+}
+
+func newFakeSource() *fakeSource {
+	return &fakeSource{subs: make(chan fakeSub), opts: make(chan client.EventsListOptions, 16)}
+}
+
+func (f *fakeSource) Events(ctx context.Context, options client.EventsListOptions) client.EventsResult {
+	f.opts <- options
+	select {
+	case s := <-f.subs:
+		return client.EventsResult{Messages: s.msgs, Err: s.errs}
+	case <-ctx.Done():
+		errs := make(chan error, 1)
+		errs <- ctx.Err()
+		return client.EventsResult{Messages: make(chan events.Message), Err: errs}
+	}
+}
+
+type stateCall struct {
+	connected bool
+	err       error
+}
+
+type harness struct {
+	src     *fakeSource
+	changes chan Change
+	states  chan stateCall
+	cancel  context.CancelFunc
+	done    chan struct{}
+}
+
+// start runs a Hub with short timings; confirmAfter decides how soon a quiet
+// subscription counts as connected.
+func start(t *testing.T, window, confirmAfter time.Duration) *harness {
+	t.Helper()
+	h := &harness{
+		src:     newFakeSource(),
+		changes: make(chan Change, 64),
+		states:  make(chan stateCall, 64),
+		done:    make(chan struct{}),
+	}
+	hub := NewHub(h.src, window,
+		func(c Change) { h.changes <- c },
+		func(connected bool, err error) { h.states <- stateCall{connected, err} })
+	hub.backoffBase = time.Millisecond
+	hub.backoffMax = 4 * time.Millisecond
+	hub.confirmAfter = confirmAfter
+
+	ctx, cancel := context.WithCancel(context.Background())
+	h.cancel = cancel
+	go func() {
+		hub.Run(ctx)
+		close(h.done)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-h.done
+	})
+	return h
+}
+
+func (h *harness) connect(t *testing.T) fakeSub {
+	t.Helper()
+	s := newSub()
+	select {
+	case h.src.subs <- s:
+	case <-time.After(waitTimeout):
+		t.Fatal("Hub did not subscribe")
+	}
+	return s
+}
+
+func send(t *testing.T, s fakeSub, types ...events.Type) {
+	t.Helper()
+	for _, typ := range types {
+		select {
+		case s.msgs <- events.Message{Type: typ}:
+		case <-time.After(waitTimeout):
+			t.Fatal("Hub did not read the event")
+		}
+	}
+}
+
+func (h *harness) nextChange(t *testing.T) Change {
+	t.Helper()
+	select {
+	case c := <-h.changes:
+		return c
+	case <-time.After(waitTimeout):
+		t.Fatal("no change emitted")
+		return Change{}
+	}
+}
+
+func (h *harness) nextState(t *testing.T) stateCall {
+	t.Helper()
+	select {
+	case s := <-h.states:
+		return s
+	case <-time.After(waitTimeout):
+		t.Fatal("no state reported")
+		return stateCall{}
+	}
+}
+
+// noChange waits a few windows to make sure nothing more is emitted.
+func (h *harness) noChange(t *testing.T, d time.Duration) {
+	t.Helper()
+	select {
+	case c := <-h.changes:
+		t.Fatalf("unexpected change %+v", c)
+	case <-time.After(d):
+	}
+}
+
+func TestHubSubscribesToListTypes(t *testing.T) {
+	h := start(t, 10*time.Millisecond, time.Hour)
+	opts := <-h.src.opts
+	want := map[string]bool{"container": true, "image": true, "volume": true}
+	got := opts.Filters["type"]
+	if len(got) != len(want) {
+		t.Fatalf("type filter = %v, want %v", got, want)
+	}
+	for k := range want {
+		if !got[k] {
+			t.Fatalf("type filter = %v, want %v", got, want)
+		}
+	}
+}
+
+func TestHubBatchesEventsInOneWindow(t *testing.T) {
+	h := start(t, 50*time.Millisecond, time.Hour)
+	s := h.connect(t)
+	for range 30 {
+		send(t, s, events.ContainerEventType)
+	}
+	if got, want := h.nextChange(t), (Change{Containers: true}); got != want {
+		t.Fatalf("change = %+v, want %+v", got, want)
+	}
+	h.noChange(t, 100*time.Millisecond)
+}
+
+func TestHubMapsEventTypes(t *testing.T) {
+	tests := []struct {
+		name  string
+		types []events.Type
+		want  Change
+	}{
+		{"container", []events.Type{events.ContainerEventType}, Change{Containers: true}},
+		{"image", []events.Type{events.ImageEventType}, Change{Images: true}},
+		{"volume", []events.Type{events.VolumeEventType}, Change{Volumes: true}},
+		{"all three merged", []events.Type{events.VolumeEventType, events.ImageEventType, events.ContainerEventType}, Change{Containers: true, Images: true, Volumes: true}},
+		{"other types ignored", []events.Type{events.NetworkEventType, events.ImageEventType}, Change{Images: true}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			h := start(t, 30*time.Millisecond, time.Hour)
+			s := h.connect(t)
+			send(t, s, tt.types...)
+			if got := h.nextChange(t); got != tt.want {
+				t.Fatalf("change = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestHubNeverEmitsEmptyChange(t *testing.T) {
+	h := start(t, 5*time.Millisecond, time.Hour)
+	s := h.connect(t)
+	send(t, s, events.NetworkEventType, events.DaemonEventType)
+	h.noChange(t, 50*time.Millisecond)
+}
+
+func TestHubSeparateWindows(t *testing.T) {
+	h := start(t, 5*time.Millisecond, time.Hour)
+	s := h.connect(t)
+	send(t, s, events.ContainerEventType)
+	if got := h.nextChange(t); got != (Change{Containers: true}) {
+		t.Fatalf("first change = %+v", got)
+	}
+	send(t, s, events.ImageEventType)
+	if got := h.nextChange(t); got != (Change{Images: true}) {
+		t.Fatalf("second change = %+v", got)
+	}
+}
+
+func TestHubReportsConnectedOnFirstMessage(t *testing.T) {
+	h := start(t, 5*time.Millisecond, time.Hour)
+	s := h.connect(t)
+	send(t, s, events.ContainerEventType, events.ContainerEventType)
+	if got := h.nextState(t); got != (stateCall{connected: true}) {
+		t.Fatalf("state = %+v, want connected", got)
+	}
+	h.nextChange(t)
+	select {
+	case st := <-h.states:
+		t.Fatalf("state reported twice: %+v", st)
+	default:
+	}
+}
+
+func TestHubReportsConnectedAfterQuietSubscription(t *testing.T) {
+	h := start(t, 5*time.Millisecond, time.Millisecond)
+	h.connect(t)
+	if got := h.nextState(t); got != (stateCall{connected: true}) {
+		t.Fatalf("state = %+v, want connected", got)
+	}
+}
+
+func TestHubReconnectsAndResyncs(t *testing.T) {
+	errDown := errors.New("daemon down")
+	h := start(t, 5*time.Millisecond, time.Hour)
+
+	first := h.connect(t)
+	send(t, first, events.ContainerEventType)
+	if got := h.nextState(t); !got.connected {
+		t.Fatalf("state = %+v, want connected", got)
+	}
+	if got := h.nextChange(t); got.Resync {
+		t.Fatalf("first connection must not resync: %+v", got)
+	}
+
+	first.errs <- errDown
+	if got := h.nextState(t); got.connected || !errors.Is(got.err, errDown) {
+		t.Fatalf("state = %+v, want disconnected with %v", got, errDown)
+	}
+
+	// A failed attempt in between reports the error again and no Resync.
+	failed := h.connect(t)
+	failed.errs <- errDown
+	if got := h.nextState(t); got.connected || !errors.Is(got.err, errDown) {
+		t.Fatalf("state = %+v, want disconnected with %v", got, errDown)
+	}
+
+	second := h.connect(t)
+	send(t, second, events.ContainerEventType)
+	if got := h.nextState(t); !got.connected {
+		t.Fatalf("state = %+v, want connected", got)
+	}
+	want := Change{Containers: true, Images: true, Volumes: true, Resync: true}
+	if got := h.nextChange(t); got != want {
+		t.Fatalf("change = %+v, want %+v", got, want)
+	}
+	h.noChange(t, 30*time.Millisecond)
+}
+
+func TestHubResubscribesWhenStreamCloses(t *testing.T) {
+	h := start(t, 5*time.Millisecond, time.Hour)
+	s := h.connect(t)
+	close(s.errs)
+	if got := h.nextState(t); got.connected || got.err == nil {
+		t.Fatalf("state = %+v, want disconnected with an error", got)
+	}
+	h.connect(t)
+}
+
+func TestHubStopsOnCancel(t *testing.T) {
+	h := start(t, time.Hour, time.Hour)
+	s := h.connect(t)
+	send(t, s, events.ContainerEventType)
+	h.cancel()
+	select {
+	case <-h.done:
+	case <-time.After(waitTimeout):
+		t.Fatal("Run did not return after cancel")
+	}
+	select {
+	case c := <-h.changes:
+		t.Fatalf("pending change emitted after cancel: %+v", c)
+	default:
+	}
+}
+
+func TestHubStopsOnCancelDuringBackoff(t *testing.T) {
+	h := start(t, 5*time.Millisecond, time.Hour)
+	s := h.connect(t)
+	s.errs <- errors.New("daemon down")
+	h.nextState(t)
+	h.cancel()
+	select {
+	case <-h.done:
+	case <-time.After(waitTimeout):
+		t.Fatal("Run did not return after cancel")
+	}
+}
