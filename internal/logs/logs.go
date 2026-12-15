@@ -2,14 +2,31 @@
 package logs
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"strconv"
+	"strings"
+	"time"
 
+	"github.com/moby/moby/api/pkg/stdcopy"
 	"github.com/moby/moby/client"
 )
 
-var errNotImplemented = errors.New("not implemented")
+const (
+	// levelScan is how far into a line ParseLevel looks for a level.
+	levelScan = 256
+	// maxLine is the longest line kept whole; longer ones are split.
+	maxLine = 1 << 20
+
+	defaultFlushEvery = 100 * time.Millisecond
+	defaultBatchSize  = 500
+)
+
+// errStopped ends the copy of a log stream once Follow no longer reads it.
+var errStopped = errors.New("log stream stopped")
 
 // Line is one log line. Seq grows by one per line of a stream, so the
 // frontend can key and order lines.
@@ -24,10 +41,55 @@ type Line struct {
 	Level string `json:"level"`
 }
 
-// ParseLevel finds the log level in a line of text ("error", "warn",
-// "info", "debug"), or returns "" when there is none.
+var levels = map[string]string{
+	"ERROR": "ERROR", "ERR": "ERROR", "FATAL": "ERROR", "PANIC": "ERROR", "CRITICAL": "ERROR", "CRIT": "ERROR",
+	"WARN": "WARN", "WARNING": "WARN",
+	"INFO":  "INFO",
+	"DEBUG": "DEBUG", "TRACE": "DEBUG",
+}
+
+// ParseLevel finds the log level of a line of text: "ERROR", "WARN", "INFO"
+// or "DEBUG", or "" when there is none. It takes the first level word, in
+// any case, that lies within the first 256 bytes, so "INFO request failed
+// with error" is INFO. Aliases such as FATAL or WARNING map to the four.
 func ParseLevel(text string) string {
+	for i := 0; i < len(text) && i < levelScan; {
+		if !isWordByte(text[i]) {
+			i++
+			continue
+		}
+		start := i
+		for i < len(text) && isWordByte(text[i]) {
+			i++
+		}
+		if i > levelScan {
+			break
+		}
+		if w := text[start:i]; len(w) <= len("CRITICAL") {
+			if l, ok := levels[strings.ToUpper(w)]; ok {
+				return l
+			}
+		}
+	}
 	return ""
+}
+
+func isWordByte(b byte) bool {
+	return b == '_' || '0' <= b && b <= '9' || 'a' <= b && b <= 'z' || 'A' <= b && b <= 'Z'
+}
+
+// parseLine splits the timestamp Docker puts in front of a line with
+// timestamps=true from the text.
+func parseLine(stream string, raw []byte) Line {
+	raw = bytes.TrimSuffix(raw, []byte("\r"))
+	l := Line{Stream: stream, Text: string(raw)}
+	if ts, text, ok := strings.Cut(l.Text, " "); ok {
+		if _, err := time.Parse(time.RFC3339Nano, ts); err == nil {
+			l.Time, l.Text = ts, text
+		}
+	}
+	l.Level = ParseLevel(l.Text)
+	return l
 }
 
 // API is the subset of *client.Client that Service uses; tests pass a fake.
@@ -41,21 +103,219 @@ var _ API = (*client.Client)(nil)
 // Service follows and exports container logs.
 type Service struct {
 	api API
+
+	// Unexported so tests can make batching deterministic.
+	flushEvery time.Duration
+	batchSize  int
 }
 
 // NewService returns a Service that reads logs through api.
 func NewService(api API) *Service {
-	return &Service{api: api}
+	return &Service{api: api, flushEvery: defaultFlushEvery, batchSize: defaultBatchSize}
 }
 
-// Follow passes the last tail lines of container id to emit, then new lines
-// in batches as they arrive, until ctx is cancelled or the container stops.
+// open inspects the container, because a TTY container's log is a raw
+// stream while any other is multiplexed, and opens its log.
+func (s *Service) open(ctx context.Context, id string, opts client.ContainerLogsOptions) (io.ReadCloser, bool, error) {
+	ins, err := s.api.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
+	if err != nil {
+		return nil, false, fmt.Errorf("inspect container %s: %w", id, err)
+	}
+	tty := ins.Container.Config != nil && ins.Container.Config.Tty
+	opts.ShowStdout, opts.ShowStderr, opts.Timestamps = true, true, true
+	rc, err := s.api.ContainerLogs(ctx, id, opts)
+	if err != nil {
+		return nil, false, fmt.Errorf("read logs of %s: %w", id, err)
+	}
+	return rc, tty, nil
+}
+
+// Follow passes the last tail lines of container id (all of them when tail
+// is zero or below) to emit, then new lines as they arrive, until ctx is
+// cancelled or the log ends; both return nil. Lines go out in batches, at
+// most every 100 ms or every 500 lines, never empty; lines still pending
+// when ctx is cancelled are dropped.
 func (s *Service) Follow(ctx context.Context, id string, tail int, emit func([]Line)) error {
-	return errNotImplemented
+	tailArg := "all"
+	if tail > 0 {
+		tailArg = strconv.Itoa(tail)
+	}
+	rc, tty, err := s.open(ctx, id, client.ContainerLogsOptions{Follow: true, Tail: tailArg})
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil
+		}
+		return err
+	}
+
+	lines := make(chan Line, 64)
+	readErr := make(chan error, 1)
+	go func() {
+		defer close(lines)
+		readErr <- copyLines(rc, tty, func(l Line) bool {
+			select {
+			case lines <- l:
+				return true
+			case <-ctx.Done():
+				return false
+			}
+		})
+	}()
+	defer func() {
+		// Closing the body unblocks a pending read so the goroutine ends.
+		_ = rc.Close()
+		for range lines {
+		}
+	}()
+
+	var (
+		batch  []Line
+		seq    uint64
+		timer  *time.Timer
+		timerC <-chan time.Time
+	)
+	flush := func() {
+		if timer != nil {
+			timer.Stop()
+			timer, timerC = nil, nil
+		}
+		if len(batch) > 0 {
+			emit(batch)
+			batch = nil
+		}
+	}
+	for {
+		select {
+		case <-ctx.Done():
+			if timer != nil {
+				timer.Stop()
+			}
+			return nil
+		case l, ok := <-lines:
+			if !ok {
+				if ctx.Err() != nil {
+					return nil
+				}
+				flush()
+				if err := <-readErr; err != nil {
+					return fmt.Errorf("read logs of %s: %w", id, err)
+				}
+				return nil
+			}
+			seq++
+			l.Seq = seq
+			batch = append(batch, l)
+			if len(batch) >= s.batchSize {
+				flush()
+			} else if timer == nil {
+				timer = time.NewTimer(s.flushEvery)
+				timerC = timer.C
+			}
+		case <-timerC:
+			flush()
+		}
+	}
 }
 
-// Export writes the whole log of container id to w, read again from Docker
-// rather than from the ring buffer.
+// copyLines splits the log stream into lines and passes them to send in
+// arrival order until the stream ends or send returns false.
+func copyLines(r io.Reader, tty bool, send func(Line) bool) error {
+	out := &splitter{stream: "stdout", send: send}
+	errw := &splitter{stream: "stderr", send: send}
+	var err error
+	if tty {
+		_, err = io.Copy(out, r)
+	} else {
+		_, err = stdcopy.StdCopy(out, errw, r)
+	}
+	if err == nil {
+		err = out.flush()
+	}
+	if err == nil {
+		err = errw.flush()
+	}
+	if errors.Is(err, errStopped) {
+		return nil
+	}
+	return err
+}
+
+// splitter is an io.Writer that cuts what it gets into lines of one stream.
+type splitter struct {
+	stream string
+	send   func(Line) bool
+	buf    []byte
+	// cut is set after a line was split at maxLine, so a newline right
+	// after the split does not add an empty line.
+	cut bool
+}
+
+func (s *splitter) Write(p []byte) (int, error) {
+	n := len(p)
+	for len(p) > 0 {
+		if s.cut {
+			s.cut = false
+			if p[0] == '\n' {
+				p = p[1:]
+				continue
+			}
+		}
+		end := bytes.IndexByte(p, '\n')
+		newline := end >= 0
+		if !newline {
+			end = len(p)
+		}
+		take := min(end, maxLine-len(s.buf))
+		s.buf = append(s.buf, p[:take]...)
+		p = p[take:]
+		switch {
+		case newline && take == end:
+			p = p[1:]
+		case len(s.buf) < maxLine:
+			continue // no newline yet: keep the partial line
+		default:
+			s.cut = true
+		}
+		if err := s.line(); err != nil {
+			return 0, err
+		}
+	}
+	return n, nil
+}
+
+func (s *splitter) line() error {
+	l := parseLine(s.stream, s.buf)
+	s.buf = s.buf[:0]
+	if !s.send(l) {
+		return errStopped
+	}
+	return nil
+}
+
+// flush sends a last line that had no newline.
+func (s *splitter) flush() error {
+	if len(s.buf) == 0 {
+		return nil
+	}
+	return s.line()
+}
+
+// Export writes the whole log of container id to w as `docker logs -t`
+// prints it, stdout and stderr interleaved in arrival order. It reads the
+// log again from Docker rather than from the ring buffer.
 func (s *Service) Export(ctx context.Context, id string, w io.Writer) error {
-	return errNotImplemented
+	rc, tty, err := s.open(ctx, id, client.ContainerLogsOptions{Tail: "all"})
+	if err != nil {
+		return err
+	}
+	defer rc.Close()
+	if tty {
+		_, err = io.Copy(w, rc)
+	} else {
+		_, err = stdcopy.StdCopy(w, w, rc)
+	}
+	if err != nil {
+		return fmt.Errorf("export logs of %s: %w", id, err)
+	}
+	return nil
 }
