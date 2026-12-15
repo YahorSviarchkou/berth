@@ -1,0 +1,57 @@
+# Test stand for Berth: a small compose project that covers every screen.
+# Tests and manual checks touch only this project (see .claude/rules/tests.md).
+#   docker compose -f testdata/compose/compose.yaml up -d --build
+#   docker compose -f testdata/compose/compose.yaml down -v
+name: berth-dev
+
+services:
+  web:
+    image: nginx:1.27-alpine
+    ports:
+      - "18080:80"
+    labels:
+      berth.test: "true"
+
+  cache:
+    image: redis:7-alpine
+    volumes:
+      - cache-data:/data
+    labels:
+      berth.test: "true"
+
+  app:
+    build:
+      context: ./app
+      dockerfile: Dockerfile
+    environment:
+      APP_MODE: dev
+      API_TOKEN: dev-token-not-a-secret
+      DB_PASSWORD: dev-password-not-a-secret
+    volumes:
+      - ./config:/app/config:ro
+      - uploads:/app/uploads
+    tmpfs:
+      - /tmp
+    labels:
+      berth.test: "true"
+
+  logger:
+    image: alpine:3.20
+    command:
+      - sh
+      - -c
+      - |
+        i=0
+        while true; do
+          i=$$((i+1))
+          echo "$$(date -u +%FT%TZ) INFO tick $$i"
+          if [ $$((i % 5)) -eq 0 ]; then echo "$$(date -u +%FT%TZ) WARN slow tick $$i"; fi
+          if [ $$((i % 13)) -eq 0 ]; then echo "$$(date -u +%FT%TZ) ERROR failed tick $$i" >&2; fi
+          sleep 1
+        done
+    labels:
+      berth.test: "true"
+
+volumes:
+  cache-data:
+  uploads:
