@@ -1,0 +1,66 @@
+<script lang="ts" module>
+  export type IconName =
+    | 'stop'
+    | 'play'
+    | 'restart'
+    | 'trash'
+    | 'copy'
+    | 'folder'
+    | 'term'
+    | 'search'
+    | 'file'
+    | 'back'
+    | 'download'
+    | 'eye'
+    | 'eye-off'
+</script>
+
+<script lang="ts">
+  let { name, size = 16 }: { name: IconName; size?: number } = $props()
+</script>
+
+<svg
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  aria-hidden="true"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="2"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+>
+  {#if name === 'stop'}
+    <rect x="6" y="6" width="12" height="12" rx="1.5" />
+  {:else if name === 'play'}
+    <path d="M7 5l12 7-12 7z" />
+  {:else if name === 'restart'}
+    <path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" />
+  {:else if name === 'trash'}
+    <path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13" />
+  {:else if name === 'copy'}
+    <rect x="8" y="8" width="12" height="12" rx="2" />
+    <path d="M16 8V5a1 1 0 0 0-1-1H5a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h3" />
+  {:else if name === 'folder'}
+    <path d="M3 7h7l2 2h9v10H3z" />
+  {:else if name === 'term'}
+    <rect x="3" y="4" width="18" height="16" rx="2" />
+    <path d="M7 9l3 3-3 3M12 15h5" />
+  {:else if name === 'search'}
+    <circle cx="11" cy="11" r="7" />
+    <path d="M20 20l-4-4" />
+  {:else if name === 'file'}
+    <path d="M6 3h8l4 4v14H6z" stroke-width="1.8" />
+  {:else if name === 'back'}
+    <path d="M15 6l-6 6 6 6" />
+  {:else if name === 'download'}
+    <path d="M12 4v11M7 10l5 5 5-5M5 20h14" />
+  {:else if name === 'eye'}
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+    <circle cx="12" cy="12" r="3" />
+  {:else if name === 'eye-off'}
+    <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
+    <circle cx="12" cy="12" r="3" />
+    <path d="M4 4l16 16" />
+  {/if}
+</svg>

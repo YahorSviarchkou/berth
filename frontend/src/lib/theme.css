@@ -1,0 +1,361 @@
+/* Colours, fonts and the shared controls of the design. Dark theme only. */
+
+:root {
+  --font-sans: 'Inter Variable', Inter, system-ui, sans-serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
+
+  --accent: #5b9dff;
+
+  --bg: #141619;
+  --bg-bar: #17191c;
+  --bg-input: #1a1d21;
+  --bg-th: #1a1d21;
+  --bg-button: #1c1f23;
+  --bg-button-hover: #252a30;
+  --bg-hover: #262a30;
+  --bg-row-hover: #1b1e22;
+  --bg-code: #101214;
+  --bg-selected: #1d2633;
+  --bg-danger: #3a1f22;
+
+  --border: #23272c;
+  --border-table: #262a30;
+  --border-row: #22262b;
+  --border-control: #2c3138;
+  --border-danger: #5a2a2e;
+
+  --text: #e6e8eb;
+  --text-strong: #ffffff;
+  --text-button: #d7dbe0;
+  --text-code: #c9ced5;
+  --text-secondary: #b7bdc6;
+  --text-muted: #9aa1ab;
+  --link: #8ab4ff;
+  --link-hover: #b3ceff;
+
+  --green: #3fb950;
+  --amber: #d29922;
+  --hollow: #8a919b;
+  --warn-text: #e3b341;
+  --error-text: #ff8f8f;
+
+  --badge-running-bg: #17301f;
+  --badge-running: #7ee28f;
+  --badge-blue-bg: #1d2a3d;
+  --badge-blue: #9cc3ff;
+  --badge-green-bg: #1f3324;
+  --badge-green: #7ee28f;
+  --badge-purple-bg: #2d2340;
+  --badge-purple: #d2b8ff;
+  --badge-grey-bg: #2a2a2a;
+  --badge-grey: #c9ced5;
+  --badge-amber-bg: #3a2d14;
+  --badge-amber: #e3b341;
+
+  --radius-card: 8px;
+  --radius-control: 6px;
+  --radius-small: 5px;
+  --radius-badge: 4px;
+
+  color-scheme: dark;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans);
+  font-size: 13px;
+}
+
+#app {
+  height: 100%;
+}
+
+a {
+  color: var(--link);
+  text-decoration: none;
+}
+
+a:hover {
+  color: var(--link-hover);
+  text-decoration: underline;
+}
+
+button {
+  font-family: inherit;
+}
+
+.mono {
+  font-family: var(--font-mono);
+}
+
+.muted {
+  color: var(--text-muted);
+}
+
+/* Tables */
+
+.t {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  overflow: clip;
+  border: 1px solid var(--border-table);
+  border-radius: var(--radius-card);
+  font-size: 13px;
+  table-layout: fixed;
+}
+
+.t th {
+  text-align: left;
+  font-weight: 500;
+  color: var(--text-muted);
+  font-size: 12px;
+  padding: 8px 12px;
+  background: var(--bg-th);
+  border-bottom: 1px solid var(--border-table);
+}
+
+.t tbody th {
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-row);
+}
+
+.t td {
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--border-row);
+  color: var(--text);
+  vertical-align: middle;
+}
+
+.t tbody tr:last-child td,
+.t tbody tr:last-child th {
+  border-bottom: 0;
+}
+
+.t tbody tr:not(.spacer):hover td,
+.t tbody tr:not(.spacer):hover th {
+  background: var(--bg-row-hover);
+}
+
+.t tr.spacer td {
+  padding: 0;
+  border: 0;
+}
+
+.t .muted {
+  color: var(--text-muted);
+}
+
+.t .ellipsis {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.t .right {
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* Buttons */
+
+.btn {
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-control);
+  border: 1px solid var(--border-control);
+  background: var(--bg-button);
+  color: var(--text-button);
+  font: 500 12px var(--font-sans);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  text-decoration: none;
+}
+
+.btn:hover:not(:disabled) {
+  background: var(--bg-button-hover);
+  color: var(--text-strong);
+  text-decoration: none;
+}
+
+.btn.del:hover:not(:disabled) {
+  background: var(--bg-danger);
+  color: var(--error-text);
+  border-color: var(--border-danger);
+}
+
+.btn.primary {
+  border-color: var(--accent);
+}
+
+.btn.small {
+  height: 28px;
+}
+
+.btn:disabled,
+.ib:disabled,
+.sib:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+.ib {
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-control);
+  border: 1px solid transparent;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+  padding: 0;
+}
+
+.ib:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-strong);
+}
+
+.ib.del:hover:not(:disabled) {
+  background: var(--bg-danger);
+  color: var(--error-text);
+}
+
+.ib.start {
+  color: var(--green);
+}
+
+.sib {
+  width: 24px;
+  height: 24px;
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-small);
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  padding: 0;
+}
+
+.sib:hover:not(:disabled) {
+  background: var(--bg-hover);
+  color: var(--text-strong);
+}
+
+/* Toolbar of a list screen */
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 16px 20px;
+}
+
+.toolbar .grow {
+  flex: 1;
+}
+
+/* Cards and command boxes */
+
+.card {
+  flex: 1 1 220px;
+  border: 1px solid var(--border-table);
+  border-radius: var(--radius-card);
+  background: var(--bg-bar);
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.cmd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-code);
+}
+
+.cmd code {
+  flex: 1;
+  min-width: 0;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+/* Badges */
+
+.badge {
+  display: inline-block;
+  font-size: 12px;
+  padding: 2px 8px;
+  border-radius: var(--radius-badge);
+  white-space: nowrap;
+}
+
+.badge.blue {
+  background: var(--badge-blue-bg);
+  color: var(--badge-blue);
+}
+
+.badge.green {
+  background: var(--badge-green-bg);
+  color: var(--badge-green);
+}
+
+.badge.purple {
+  background: var(--badge-purple-bg);
+  color: var(--badge-purple);
+}
+
+.badge.grey {
+  background: var(--badge-grey-bg);
+  color: var(--badge-grey);
+}
+
+.badge.amber {
+  background: var(--badge-amber-bg);
+  color: var(--badge-amber);
+}
+
+.note {
+  margin: 12px 0 0;
+  font-size: 12px;
+  color: var(--text-muted);
+}
+
+.empty {
+  padding: 24px 12px;
+  text-align: center;
+  color: var(--text-muted);
+}
+
+.load-error {
+  padding: 12px 14px;
+  border: 1px solid var(--border-danger);
+  border-radius: var(--radius-card);
+  background: var(--bg-danger);
+  color: var(--error-text);
+  font-size: 12px;
+}

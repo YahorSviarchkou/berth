@@ -1,0 +1,82 @@
+import { Clipboard } from '@wailsio/runtime'
+
+export function errorText(err: unknown): string {
+  if (err instanceof Error) return err.message
+  if (typeof err === 'string') return err
+  return String(err)
+}
+
+export type ToastKind = 'info' | 'error'
+export type Toast = { id: number; text: string; kind: ToastKind }
+
+class Toasts {
+  items: Toast[] = $state([])
+  private next = 1
+
+  show(text: string, kind: ToastKind = 'info') {
+    const id = this.next++
+    this.items.push({ id, text, kind })
+    setTimeout(() => this.dismiss(id), kind === 'error' ? 6000 : 3000)
+  }
+
+  error(err: unknown) {
+    this.show(errorText(err), 'error')
+  }
+
+  dismiss(id: number) {
+    this.items = this.items.filter((t) => t.id !== id)
+  }
+}
+
+export const toasts = new Toasts()
+
+export async function copyText(text: string, done = 'Copied') {
+  try {
+    await Clipboard.SetText(text)
+    toasts.show(done)
+  } catch (err) {
+    toasts.error(err)
+  }
+}
+
+// Runs a call that has nothing to return and shows its error as a toast.
+export async function attempt(call: () => Promise<unknown>): Promise<boolean> {
+  try {
+    await call()
+    return true
+  } catch (err) {
+    toasts.error(err)
+    return false
+  }
+}
+
+export type ConfirmRequest = {
+  title: string
+  message?: string
+  items: string[]
+  warning?: string
+  // When set, the confirm button stays disabled until this checkbox is ticked.
+  acknowledge?: string
+  confirmLabel: string
+}
+
+type Pending = ConfirmRequest & { resolve: (ok: boolean) => void }
+
+class Confirm {
+  current: Pending | null = $state(null)
+
+  ask(req: ConfirmRequest): Promise<boolean> {
+    this.current?.resolve(false)
+    return new Promise((resolve) => {
+      this.current = { ...req, resolve }
+    })
+  }
+
+  close(ok: boolean) {
+    const c = this.current
+    this.current = null
+    c?.resolve(ok)
+  }
+}
+
+export const confirm = new Confirm()
