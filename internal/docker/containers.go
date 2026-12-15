@@ -75,8 +75,6 @@ func (s *Service) Container(ctx context.Context, id string) (ContainerDetail, er
 		Tmpfs:        []string{},
 		Networks:     []string{},
 	}
-	// Inspect has no human status text ("Up 5 minutes"); the details screen
-	// derives it from State, StartedAt and FinishedAt.
 	if st := c.State; st != nil {
 		d.State = string(st.Status)
 		d.StartedAt = st.StartedAt

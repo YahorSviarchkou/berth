@@ -20,11 +20,14 @@ type Port struct {
 
 // Container is one row of the containers list.
 type Container struct {
-	ID      string            `json:"id"`
-	Name    string            `json:"name"`
-	Image   string            `json:"image"`
-	ImageID string            `json:"imageId"`
-	State   string            `json:"state"`
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Image   string `json:"image"`
+	ImageID string `json:"imageId"`
+	State   string `json:"state"`
+	// Status is Docker's text such as "Up 5 minutes". Only the list has it:
+	// in a ContainerDetail it is empty, and the frontend derives the text
+	// from State, StartedAt and FinishedAt.
 	Status  string            `json:"status"`
 	Created int64             `json:"created"`
 	Ports   []Port            `json:"ports"`
