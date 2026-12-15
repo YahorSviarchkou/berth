@@ -1,0 +1,174 @@
+# Berth
+
+A lightweight desktop GUI for the native Docker Engine on Ubuntu.
+
+[![CI](https://github.com/YahorSviarchkou/berth/actions/workflows/ci.yml/badge.svg)](https://github.com/YahorSviarchkou/berth/actions/workflows/ci.yml)
+
+## Why Berth
+
+On Linux the Docker Engine runs natively, so Docker Desktop and its VM are
+not needed to run containers, only to look at them. Berth is the small window
+for that everyday part: see your containers grouped by compose project,
+start, stop, restart and remove them, read logs, environment and mounts, and
+clean up images and volumes. It talks to the local Engine socket directly,
+opens no network port, keeps nothing running in the background except one
+Docker events stream, and lives in the tray when its window is closed.
+
+Built with Go, [Wails v3](https://v3.wails.io), Svelte with TypeScript and
+the official Docker Go SDK.
+
+## Features
+
+**Containers**
+
+- Containers grouped by compose project, with standalone containers apart.
+- Per project: running count, Restart all, Stop all, open the project folder,
+  copy the compose file path.
+- Start, stop, restart and remove each container; Remove stopped for the list.
+- Filter by state (all, running, stopped) and search by name, image or port.
+- CPU and memory per container while the list is on screen; published ports
+  as links.
+- Updates live from Docker events: no polling.
+
+**Container details**
+
+- Logs: follow, tail length, timestamps, text filter, copy, and Export .log
+  to the Downloads folder.
+- Environment: every variable, with secrets hidden until revealed.
+- Mounts: bind mounts with Open folder, volumes and tmpfs.
+- Shell & files: open `docker exec` in your terminal (sh, bash or ash), and a
+  ready `docker cp` command to copy files out without root.
+- Live CPU, memory, network and block I/O while the container is open.
+
+**Images**
+
+- Repository, tag, size, created, and which containers use each image.
+- The Dockerfile path for images built by compose or labelled with their
+  source, with Open build folder.
+- Filter by in use or dangling; remove an image, or Remove dangling with the
+  space it frees.
+
+**Volumes**
+
+- Driver, size, mountpoint (with Copy) and the containers that use each
+  volume; filter by in use or unused.
+- Remove a volume, Remove unused.
+
+**Tray**
+
+- Closing the window keeps Berth in the tray; the first close says so in a
+  notification.
+- The tray tooltip counts running and stopped containers; the menu has Open
+  Berth and Quit Berth.
+- While the window is hidden, only the Docker events stream stays open.
+
+Destructive actions always ask first and say what will be deleted.
+
+## Requirements
+
+- Ubuntu 22.04 (GNOME). Berth uses WebKit2GTK 4.1 through Wails' GTK3 build.
+- Docker Engine (`docker-ce`) running locally.
+- Your user in the `docker` group: `sudo usermod -aG docker $USER`, then log
+  out and back in.
+- Runtime packages: `sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0`
+  (present on a standard Ubuntu desktop).
+- Optional: the `docker` CLI, used only by Open in terminal.
+- For the tray icon: the Ubuntu AppIndicators extension (enabled by default
+  on Ubuntu).
+
+## Install
+
+Berth installs into your home folder and needs no sudo:
+
+| File | Installed to |
+|---|---|
+| Binary | `~/.local/bin/berth` |
+| Menu entry | `~/.local/share/applications/berth.desktop` |
+| Icon | `~/.local/share/icons/hicolor/256x256/apps/berth.png` |
+
+### From a release or a CI build
+
+Download `berth-linux-amd64.tar.gz` from the
+[Releases](https://github.com/YahorSviarchkou/berth/releases) page, or from
+the Artifacts of a [CI run](https://github.com/YahorSviarchkou/berth/actions/workflows/ci.yml)
+(needs a GitHub login; `gh run download -n berth-linux-amd64.tar.gz` works
+too). Then:
+
+```sh
+tar -xzf berth-linux-amd64.tar.gz
+./berth-linux-amd64/install.sh
+```
+
+Start Berth from the app menu. The installer warns about missing runtime
+packages, the `docker` group and the `docker` CLI; it installs either way.
+
+To remove it: `./berth-linux-amd64/uninstall.sh`.
+
+### From source
+
+Install the build dependencies, Go (the version in `go.mod`, from
+[go.dev](https://go.dev/dl/)), Node.js 24 and the Wails CLI:
+
+```sh
+sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+```
+
+Then, in the repository:
+
+```sh
+wails3 task build       # production build in bin/berth
+wails3 task install     # build and install into ~/.local, as above
+wails3 task uninstall
+```
+
+`wails3 task linux:tarball` builds the same tarball as CI, and
+`wails3 task linux:package` an optional `.deb` that installs system-wide.
+
+## Development
+
+Development happens on Windows with Docker Desktop; Windows runs
+`wails3 dev` only and gets no features of its own. Linux-only behaviour
+(folders, terminal, tray details) is checked on Ubuntu.
+
+```sh
+wails3 task dev                 # hot reload
+wails3 task check               # go vet, go test, frontend checks
+wails3 task test:integration    # tests against the local Docker
+```
+
+The `berth-dev` compose project in `testdata/compose` covers every screen:
+a web server with a published port, a cache with a volume, a locally built
+app with bind mounts and secrets in its environment, and a logger.
+
+```sh
+wails3 task stand:up            # docker compose ... up -d --build
+wails3 task stand:down          # removes it with its volumes
+```
+
+The manual test plan for Ubuntu is [docs/ubuntu-checklist.md](docs/ubuntu-checklist.md).
+
+## Project layout
+
+| Path | What |
+|---|---|
+| `main.go`, `app.go` | Wails entry point and the bindings the frontend calls |
+| `internal/` | Docker SDK access, events, stats, logs, compose paths, desktop integration |
+| `frontend/` | Svelte + TypeScript UI, one route per screen |
+| `build/` | Wails build config; `build/linux` has the desktop entry, icon and `.deb` config |
+| `scripts/` | `install.sh` and `uninstall.sh` for the user install |
+| `testdata/compose/` | The `berth-dev` test stand |
+
+[CLAUDE.md](CLAUDE.md) has the full map, commands and working agreements.
+
+<!-- screenshots: added after visual QA
+## Screenshots
+
+| Containers | Container logs |
+|---|---|
+| ![Containers grouped by compose project](docs/screenshots/containers.png) | ![Container details, Logs tab](docs/screenshots/details-logs.png) |
+
+| Images | Volumes |
+|---|---|
+| ![Images with Dockerfile paths](docs/screenshots/images.png) | ![Volumes with sizes](docs/screenshots/volumes.png) |
+-->

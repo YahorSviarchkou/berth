@@ -1,0 +1,181 @@
+# Ubuntu 22.04 test checklist
+
+The manual checks for the first runs of Berth on the target: Ubuntu 22.04
+with GNOME and `docker-ce`. Work top to bottom; note anything that fails
+next to its item, with what you saw.
+
+## Before you start
+
+- [ ] Record the setup: `lsb_release -d`, `echo $XDG_SESSION_TYPE` (Ubuntu
+      22.04 defaults to `wayland`; `x11` under "Ubuntu on Xorg"),
+      `docker version --format '{{.Server.Version}}'`,
+      `docker info --format '{{.Driver}}'`.
+- [ ] Your user is in the `docker` group: `id -nG | grep -w docker`. If not:
+      `sudo usermod -aG docker $USER`, log out and back in.
+- [ ] Clone the repository (the tarball has no test stand) and start the
+      `berth-dev` stand from its root (command below).
+
+The stand starts `web` (nginx, port 18080), `cache` (redis with the
+`cache-data` volume), `app` (built locally, bind mount `./config`, volume
+`uploads`, tmpfs `/tmp`, secrets in its environment) and `logger` (a line per
+second, with WARN and ERROR lines in between):
+
+```sh
+docker compose -f testdata/compose/compose.yaml up -d --build   # start
+docker compose -f testdata/compose/compose.yaml down -v         # remove at the end
+```
+
+## Install and launch
+
+- [ ] Download `berth-linux-amd64.tar.gz` (Release, or the CI run's
+      Artifacts), unpack it and run `./berth-linux-amd64/install.sh`
+      without sudo. It lists three installed files and only warns about
+      what is missing.
+- [ ] The three files exist: `~/.local/bin/berth`,
+      `~/.local/share/applications/berth.desktop` (its `Exec=` is the
+      absolute path of the binary),
+      `~/.local/share/icons/hicolor/256x256/apps/berth.png`.
+- [ ] Berth appears in the app menu (Activities, type "Berth" or "docker")
+      with its icon, and starts from there.
+- [ ] The window's dock icon is Berth's, not a generic one, and the dock
+      groups it under the Berth entry (StartupWMClass / Wayland app id).
+- [ ] Started from a terminal (`~/.local/bin/berth`), nothing alarming is
+      printed.
+- [ ] Running `install.sh` again while Berth is open replaces the binary
+      without "Text file busy".
+- [ ] `./berth-linux-amd64/uninstall.sh` removes the three files and the
+      menu entry disappears; install again for the rest of the list.
+
+## Docker connection
+
+- [ ] With Docker running, Berth opens on Containers and lists the stand.
+- [ ] Stop Docker with its socket, so nothing restarts it behind Berth's
+      back: `sudo systemctl stop docker.socket docker.service`. Berth shows
+      the "Docker is not running" screen, without a crash or a spinner
+      that never ends.
+- [ ] `sudo systemctl start docker`, then Try again (or wait): Berth
+      recovers and lists the containers again, and live updates work
+      (start or stop a container from a terminal).
+- [ ] Optional: started by a user outside the `docker` group, Berth shows
+      "No access to the Docker socket".
+
+## Containers
+
+- [ ] `berth-dev` is one group with its project's running count; other
+      containers show as standalone.
+- [ ] Project actions: Restart all, Stop all, then start again; Open
+      project folder opens `testdata/compose` in Files; Copy compose file
+      path copies the right path.
+- [ ] Row actions on a stand container: Stop, Start, Restart, Remove (the
+      confirmation names the container). Recreate it afterwards with the
+      `up -d` command above.
+- [ ] Remove stopped asks first and lists what it will remove.
+- [ ] Filter chips (All, Running, Stopped) and search by name, image and
+      port (`18080`) work.
+- [ ] CPU and memory fill in for running containers; the port link for
+      `web` opens `http://localhost:18080` in the browser.
+- [ ] `docker compose ... up -d` or `docker stop` from a terminal updates
+      the list within a second, without a manual refresh.
+
+## Container details
+
+- [ ] Open `logger`. Logs: lines follow live; tail length, timestamps and
+      the text filter work; WARN and ERROR lines are visible.
+- [ ] Copy the visible lines; Export .log writes a file to Downloads and
+      the toast names it.
+- [ ] Environment of `app`: `API_TOKEN` and `DB_PASSWORD` are hidden until
+      revealed; `APP_MODE` is shown.
+- [ ] Mounts of `app`: the `./config` bind mount has Open folder, which
+      opens it in Files; the `uploads` volume shows its mountpoint as text
+      with Copy (it is under `/var/lib/docker`, root only); tmpfs `/tmp`
+      is listed.
+- [ ] Shell & files: Open in terminal (sh, then bash where the image has
+      it) opens a terminal with an interactive `docker exec` session.
+- [ ] The `docker cp` command copies and works when pasted in a terminal.
+- [ ] CPU, memory, network and block I/O update while the container is
+      open; a stopped container shows none.
+
+## Images
+
+- [ ] The list shows repository, tag, size, created and the containers
+      using each image.
+- [ ] The locally built `app` image shows its Dockerfile path
+      (`testdata/compose/app/Dockerfile`), and Open build folder opens it.
+- [ ] Filters (All, In use, Dangling) and search work.
+- [ ] Remove dangling and removing one image ask first and say what goes.
+      Try removing an image a container uses and note what Berth says.
+
+## Volumes
+
+- [ ] `cache-data` and `uploads` are listed with driver, mountpoint (Copy)
+      and the container using each.
+- [ ] Sizes appear ("Measuring size" first, then a number), also on
+      `docker-ce`'s storage driver.
+- [ ] Filters (All, In use, Unused) and search work; Remove unused and
+      removing one volume ask first and name the volumes.
+
+## Tray
+
+- [ ] The Berth icon shows in the GNOME top bar (Ubuntu's AppIndicators
+      extension; `gnome-extensions list --enabled | grep -i appindicator`).
+- [ ] Its tooltip counts containers: "Berth · N running · M stopped", and
+      the counts change when a container stops or starts.
+- [ ] The menu has Open Berth and Quit Berth; both work. A left click on
+      the icon opens Berth (GNOME may open the menu instead: note which).
+- [ ] Closing the window hides Berth to the tray; it keeps running
+      (`pgrep -x berth`).
+- [ ] The first close in a run shows the notification "Berth is still
+      running"; later closes in the same run do not.
+
+## Minimise
+
+- [ ] Minimise the window, then restore it from the dock: the screen comes
+      back with current data.
+- [ ] While minimised, check whether the streams stopped (see Performance).
+      The GTK3 build may report no minimise; note the result.
+
+## Folders, terminal, exports
+
+- [ ] Open folder (project folder, bind mount, build folder) opens Files at
+      that folder, not another app.
+- [ ] Open in terminal: note which terminal opens (`x-terminal-emulator`,
+      else `gnome-terminal`); the session is interactive and closes cleanly
+      with `exit`.
+- [ ] Without the `docker` CLI on the PATH, Open in terminal says so instead
+      of opening an empty terminal (optional: test with a PATH without it).
+- [ ] Export .log lands in the Downloads folder, also when the desktop
+      language makes that folder localised (`xdg-user-dir DOWNLOAD`).
+
+## Performance
+
+- [ ] With the window hidden in the tray, `top -p "$(pgrep -x berth)"`
+      shows Berth near 0 % CPU over a minute.
+- [ ] Docker socket connections, counted on the daemon side:
+      `sudo ss -xp | grep -c docker.sock`. Take the count with Berth quit
+      (baseline), with Berth hidden in the tray (baseline + 1: the events
+      stream only), and with Berth open on a container's Logs tab (more).
+- [ ] After showing the window again, the streams come back (logs follow,
+      stats update).
+
+## Open TODO(linux) items in the code
+
+Line numbers are from `main` at `52966ab`; search for `TODO(linux)` if they
+moved. Tick each one and remove the TODO in the code once it is confirmed.
+
+- [ ] `internal/desktop/desktop_linux.go:26`: `xdg-open` shows the folder in
+      Files (Folders section above).
+- [ ] `internal/desktop/desktop_linux.go:41`: which terminal
+      `x-terminal-emulator` opens, and the `docker exec` session stays
+      interactive in it.
+- [ ] `internal/desktop/desktop_linux.go:59`: `xdg-user-dir DOWNLOAD`
+      resolves a localised Downloads folder.
+- [ ] `internal/desktop/desktop_linux.go:73`: the first-close notification
+      shows in GNOME.
+- [ ] `shell.go:37`: the tray icon shows in the GNOME top bar (AppIndicator
+      extension) and a click opens Berth.
+- [ ] `shell.go:59`: the GTK3 build reports no minimise or restore, so a
+      minimised window may keep its streams: check with the socket count.
+- [ ] `.claude/context/docker.md:36`: which image store `docker-ce` uses
+      (`docker info`: Storage Driver, `driver-type`), and what the container
+      root filesystem path looks like with it (`docker inspect --format
+      '{{json .GraphDriver}}' <container>`).
