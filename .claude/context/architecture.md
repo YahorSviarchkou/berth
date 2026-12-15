@@ -24,12 +24,30 @@ flowchart LR
 | `internal/stats` | Stats (`stream=false`) for running containers on the list, refreshed about every 5 s while the Containers screen is visible, at most 4 requests in flight; a stream for the open container only |
 | `internal/logs` | Log stream with `follow`, demultiplexing stdout and stderr, a ring buffer of the selected size, copy and export to a `.log` file read again from Docker |
 | `internal/compose` | Project name, working dir and config files from container labels; Dockerfile path for images built by compose from the service's `build.context` and `build.dockerfile` |
-| `internal/desktop` | Linux only: open a folder, open a terminal with `docker exec`, the Downloads folder, tray icon and menu; a stub elsewhere so development builds run |
+| `internal/desktop` | Linux only: open a folder, open a terminal with `docker exec`, desktop notifications, the Downloads folder; a stub elsewhere so development builds run (`Notify` returns `ErrUnsupported`, so Windows runs write no toast registry keys) |
+
+## Events
+
+Pushes from Go to the frontend; `main.go` registers their payload types.
+
+| Event | Payload | When |
+|---|---|---|
+| `docker:changed` | `events.Change` | Lists to reload, batched per ~100 ms; a container `create` or `destroy` also sets `volumes` |
+| `docker:state` | `DockerState` | The `/events` stream connected or broke |
+| `stats:list` | `[]stats.Sample` | A round of the list stats refresh |
+| `stats:container` | `stats.Sample` | A sample of the open container |
+| `logs:lines` | `LogBatch` | New log lines; `gen` is the generation `FollowLogs` returned, so batches of a replaced stream are dropped |
+| `stream:error` | `StreamError` | A logs or stats stream ended on an error after its binding returned (not when it was stopped) |
+| `app:visibility` | `bool` | The window was shown (`true`) or hidden or minimised (`false`) |
+
+## Volumes
+
+`Volumes()` returns the volume list and its users at once, with sizes unknown (`-1`). The Volumes screen then calls `VolumeSizes()`, which runs the slow `system df`, and fills sizes and totals when it returns. Only that screen calls it.
 
 ## Lifecycle
 
 - Start: connect to Docker, read the lists once, subscribe to `/events`.
 - Screen shown: open its streams (and, for Containers, the list stats refresh). Screen left: cancel their contexts.
 - Window minimized: cancel every stream and the stats refresh, keep `/events`. Restored: resync once.
-- Window closed: hide to the tray, cancel every stream and the stats refresh but `/events`, keep the tray tooltip current. First close shows a one-time notification.
+- Window closed: hide to the tray, cancel every stream and the stats refresh but `/events`, keep the tray tooltip current. First close shows a one-time notification through `desktop.Notify` (Linux only).
 - Tray "Open Berth": show the window, resync once. Tray "Quit Berth": cancel everything and exit.
