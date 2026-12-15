@@ -9,10 +9,13 @@ import (
 	"strings"
 
 	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/client"
 )
 
 const none = "<none>"
+
+var errImageInUse = errors.New("image is used by a container: remove the container first")
 
 // Images lists all images, with the containers that use each one.
 func (s *Service) Images(ctx context.Context) ([]Image, error) {
@@ -104,6 +107,15 @@ func (s *Service) RemoveImage(ctx context.Context, id string) error {
 	}
 	refs := []string{id}
 	if len(tags) > 1 {
+		// Untagging succeeds even for an image in use; only the last tag
+		// would fail, leaving the image with one tag. Check first.
+		cs, err := s.listContainers(ctx)
+		if err != nil {
+			return fmt.Errorf("remove image %s: %w", shortID(id), err)
+		}
+		if slices.ContainsFunc(cs, func(c container.Summary) bool { return c.ImageID == id || c.ImageID == "sha256:"+id }) {
+			return fmt.Errorf("remove image %s: %w", shortID(id), errImageInUse)
+		}
 		refs = tags
 	}
 	for _, ref := range refs {
@@ -152,7 +164,7 @@ func imageConflict(err error) error {
 	case strings.Contains(msg, "dependent child images"):
 		return errors.New("other images are built on this image: remove them first")
 	case strings.Contains(msg, "container"):
-		return errors.New("image is used by a container: remove the container first")
+		return errImageInUse
 	default:
 		return err
 	}

@@ -138,6 +138,7 @@ func TestServiceRemoveImageTags(t *testing.T) {
 		name       string
 		tags       []string
 		listErr    error
+		users      []string
 		removeErrs map[string]error
 		wantRefs   []string
 		wantErr    string
@@ -169,6 +170,18 @@ func TestServiceRemoveImageTags(t *testing.T) {
 			wantErr:    "remove image 0123456789ab: image is used by a container: remove the container first",
 		},
 		{
+			name:    "several tags, used by a container: no tag removed",
+			tags:    []string{"app:v1", "app:v2"},
+			users:   []string{id},
+			wantErr: "remove image 0123456789ab: image is used by a container: remove the container first",
+		},
+		{
+			name:     "one tag, used by a container: left to the Engine",
+			tags:     []string{"app:v1"},
+			users:    []string{id},
+			wantRefs: []string{id},
+		},
+		{
 			name:    "list fails",
 			listErr: errDown,
 			wantErr: "remove image 0123456789ab: list images: daemon down",
@@ -182,6 +195,7 @@ func TestServiceRemoveImageTags(t *testing.T) {
 					{ID: id, RepoTags: tt.tags},
 				}},
 				imagesErr:  tt.listErr,
+				containers: containersUsing(tt.users),
 				removeErrs: tt.removeErrs,
 			}
 			err := NewService(api).RemoveImage(context.Background(), id)
@@ -202,4 +216,14 @@ func TestServiceRemoveImageTags(t *testing.T) {
 			}
 		})
 	}
+}
+
+// containersUsing lists one container per image ID, plus one using another
+// image.
+func containersUsing(imageIDs []string) client.ContainerListResult {
+	res := client.ContainerListResult{Items: []container.Summary{{Names: []string{"/other"}, ImageID: "sha256:other"}}}
+	for _, id := range imageIDs {
+		res.Items = append(res.Items, container.Summary{Names: []string{"/user"}, ImageID: id})
+	}
+	return res
 }
