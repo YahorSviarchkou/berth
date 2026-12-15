@@ -5,13 +5,10 @@ package docker
 
 import (
 	"context"
-	"errors"
 	"fmt"
 
 	"github.com/moby/moby/client"
 )
-
-var errNotImplemented = errors.New("not implemented")
 
 // API is the subset of *client.Client that Service uses; tests pass a fake.
 type API interface {

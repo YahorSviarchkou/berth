@@ -1,0 +1,130 @@
+package docker
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"testing"
+
+	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/image"
+	"github.com/moby/moby/client"
+)
+
+func TestServiceImages(t *testing.T) {
+	api := &listAPI{
+		images: client.ImageListResult{Items: []image.Summary{
+			{ID: "sha256:old", Created: 10, Size: 1},
+			{ID: "sha256:pg", RepoTags: []string{"postgres:18", "postgres:latest"}, RepoDigests: []string{"postgres@sha256:d"}, Created: 5, Size: 2, Labels: map[string]string{"x": "y"}},
+			{ID: "sha256:new", RepoTags: []string{"<none>:<none>"}, Created: 20},
+			{ID: "sha256:app", RepoTags: []string{"localhost:5000/app:dev"}, Created: 7},
+			{ID: "sha256:alpine", RepoTags: []string{"alpine:3.20"}},
+		}},
+		containers: client.ContainerListResult{Items: []container.Summary{
+			{Names: []string{"/db2"}, ImageID: "sha256:pg"},
+			{Names: []string{"/db1"}, ImageID: "sha256:pg"},
+			{Names: []string{"/old"}, ImageID: "sha256:old"},
+		}},
+	}
+	got, err := NewService(api).Images(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty := []string{}
+	want := []Image{
+		{ID: "sha256:alpine", Repository: "alpine", Tag: "3.20", RepoTags: []string{"alpine:3.20"}, RepoDigests: empty, Labels: map[string]string{}, UsedBy: empty},
+		{ID: "sha256:app", Repository: "localhost:5000/app", Tag: "dev", RepoTags: []string{"localhost:5000/app:dev"}, RepoDigests: empty, Created: 7, Labels: map[string]string{}, UsedBy: empty},
+		{ID: "sha256:pg", Repository: "postgres", Tag: "18", RepoTags: []string{"postgres:18", "postgres:latest"}, RepoDigests: []string{"postgres@sha256:d"}, Created: 5, Size: 2, Labels: map[string]string{"x": "y"}, UsedBy: []string{"db1", "db2"}},
+		{ID: "sha256:new", Repository: "<none>", Tag: "<none>", RepoTags: []string{"<none>:<none>"}, RepoDigests: empty, Created: 20, Labels: map[string]string{}, Dangling: true, UsedBy: empty},
+		{ID: "sha256:old", Repository: "<none>", Tag: "<none>", RepoTags: empty, RepoDigests: empty, Created: 10, Size: 1, Labels: map[string]string{}, Dangling: true, UsedBy: []string{"old"}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+	if opts := api.calls[0].(client.ImageListOptions); opts.All {
+		t.Error("ImageList with All lists intermediate layers")
+	}
+	if opts := api.calls[1].(client.ContainerListOptions); !opts.All {
+		t.Error("UsedBy must count stopped containers too")
+	}
+}
+
+func TestSplitRepoTag(t *testing.T) {
+	tests := []struct {
+		tags      []string
+		repo, tag string
+	}{
+		{nil, "<none>", "<none>"},
+		{[]string{"<none>:<none>"}, "<none>", "<none>"},
+		{[]string{"redis:7-alpine"}, "redis", "7-alpine"},
+		{[]string{"ghcr.io/x/y:1.0", "y:latest"}, "ghcr.io/x/y", "1.0"},
+		{[]string{"localhost:5000/app"}, "localhost:5000/app", "<none>"},
+	}
+	for _, tt := range tests {
+		repo, tag := splitRepoTag(tt.tags)
+		if repo != tt.repo || tag != tt.tag {
+			t.Errorf("splitRepoTag(%q) = %q, %q; want %q, %q", tt.tags, repo, tag, tt.repo, tt.tag)
+		}
+	}
+}
+
+func TestServiceRemoveImage(t *testing.T) {
+	errDown := errors.New("daemon down")
+	tests := []struct {
+		name    string
+		err     error
+		wantMsg string
+		wantIs  error
+	}{
+		{name: "removed"},
+		{
+			name:    "used by a stopped container",
+			err:     cerrdefs.ErrConflict.WithMessage("conflict: unable to delete 0123456789ab (must be forced) - image is being used by stopped container 5f2c"),
+			wantMsg: "remove image 0123456789ab: image is used by a container: remove the container first",
+		},
+		{
+			name:    "used by a running container",
+			err:     cerrdefs.ErrConflict.WithMessage("conflict: unable to delete 0123456789ab (cannot be forced) - image is being used by running container 5f2c"),
+			wantMsg: "remove image 0123456789ab: image is used by a container: remove the container first",
+		},
+		{
+			name:    "several tags",
+			err:     cerrdefs.ErrConflict.WithMessage("conflict: unable to delete 0123456789ab (must be forced) - image is referenced in multiple repositories"),
+			wantMsg: "remove image 0123456789ab: image has several tags: untag it with docker rmi first",
+		},
+		{
+			name:    "child images",
+			err:     cerrdefs.ErrConflict.WithMessage("conflict: unable to delete 0123456789ab (cannot be forced) - image has dependent child images"),
+			wantMsg: "remove image 0123456789ab: other images are built on this image: remove them first",
+		},
+		{
+			name:    "other error",
+			err:     errDown,
+			wantMsg: "remove image 0123456789ab: daemon down",
+			wantIs:  errDown,
+		},
+	}
+	const id = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			api := &listAPI{actionErr: tt.err}
+			err := NewService(api).RemoveImage(context.Background(), id)
+			if want := []any{"remove image " + id, client.ImageRemoveOptions{}}; !reflect.DeepEqual(api.calls, want) {
+				t.Errorf("calls = %v, want %v", api.calls, want)
+			}
+			if tt.wantMsg == "" {
+				if err != nil {
+					t.Fatalf("err = %v", err)
+				}
+				return
+			}
+			if err == nil || err.Error() != tt.wantMsg {
+				t.Errorf("err = %v, want %q", err, tt.wantMsg)
+			}
+			if tt.wantIs != nil && !errors.Is(err, tt.wantIs) {
+				t.Errorf("err = %v, want it to wrap %v", err, tt.wantIs)
+			}
+		})
+	}
+}
