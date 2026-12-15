@@ -22,6 +22,8 @@ type listAPI struct {
 	volumes       client.VolumeListResult
 	volumesErr    error
 	actionErr     error
+	// removeErrs fails ImageRemove for the given references only.
+	removeErrs map[string]error
 	// calls records list options, and each action as "method id" followed
 	// by its options.
 	calls []any
@@ -72,6 +74,9 @@ func (f *listAPI) ContainerRemove(_ context.Context, id string, o client.Contain
 
 func (f *listAPI) ImageRemove(_ context.Context, id string, o client.ImageRemoveOptions) (client.ImageRemoveResult, error) {
 	f.calls = append(f.calls, "remove image "+id, o)
+	if err, ok := f.removeErrs[id]; ok {
+		return client.ImageRemoveResult{}, err
+	}
 	return client.ImageRemoveResult{}, f.actionErr
 }
 

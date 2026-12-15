@@ -92,15 +92,53 @@ func isDangling(tags []string) bool {
 
 // RemoveImage removes one image by ID. It neither forces the removal nor
 // removes untagged parent images.
+//
+// The Engine refuses to remove an image with several tags by ID unless
+// forced, so such an image is removed the way `docker rmi tag1 tag2` does:
+// one tag at a time, the last untag deleting the image. It stops at the
+// first error.
 func (s *Service) RemoveImage(ctx context.Context, id string) error {
-	_, err := s.api.ImageRemove(ctx, id, client.ImageRemoveOptions{})
-	if err == nil {
-		return nil
+	tags, err := s.imageTags(ctx, id)
+	if err != nil {
+		return fmt.Errorf("remove image %s: %w", shortID(id), err)
 	}
-	if cerrdefs.IsConflict(err) {
-		return fmt.Errorf("remove image %s: %w", shortID(id), imageConflict(err))
+	refs := []string{id}
+	if len(tags) > 1 {
+		refs = tags
 	}
-	return fmt.Errorf("remove image %s: %w", shortID(id), err)
+	for _, ref := range refs {
+		_, err := s.api.ImageRemove(ctx, ref, client.ImageRemoveOptions{})
+		if err == nil {
+			continue
+		}
+		if cerrdefs.IsConflict(err) {
+			err = imageConflict(err)
+		}
+		return fmt.Errorf("remove image %s: %w", shortID(id), err)
+	}
+	return nil
+}
+
+// imageTags returns the real repo tags of image id; none when the image is
+// not listed, so that removing it by ID reports the Engine's own error.
+func (s *Service) imageTags(ctx context.Context, id string) ([]string, error) {
+	res, err := s.api.ImageList(ctx, client.ImageListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("list images: %w", err)
+	}
+	for _, img := range res.Items {
+		if img.ID != id && img.ID != "sha256:"+id {
+			continue
+		}
+		var tags []string
+		for _, t := range img.RepoTags {
+			if t != none+":"+none {
+				tags = append(tags, t)
+			}
+		}
+		return tags, nil
+	}
+	return nil, nil
 }
 
 // imageConflict turns the Engine's 409 on image removal into a sentence the
@@ -109,9 +147,7 @@ func imageConflict(err error) error {
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "referenced in multiple repositories"):
-		// TODO(discuss): removing by ID fails for an image with several tags
-		// unless forced. Should Berth untag each repo tag in turn (what
-		// `docker rmi repo:tag` does) or offer a forced removal?
+		// Only when a tag was added between listing the tags and removing.
 		return errors.New("image has several tags: untag it with docker rmi first")
 	case strings.Contains(msg, "dependent child images"):
 		return errors.New("other images are built on this image: remove them first")

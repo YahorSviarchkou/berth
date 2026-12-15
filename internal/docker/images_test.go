@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	cerrdefs "github.com/containerd/errdefs"
@@ -110,7 +111,7 @@ func TestServiceRemoveImage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			api := &listAPI{actionErr: tt.err}
 			err := NewService(api).RemoveImage(context.Background(), id)
-			if want := []any{"remove image " + id, client.ImageRemoveOptions{}}; !reflect.DeepEqual(api.calls, want) {
+			if want := []any{client.ImageListOptions{}, "remove image " + id, client.ImageRemoveOptions{}}; !reflect.DeepEqual(api.calls, want) {
 				t.Errorf("calls = %v, want %v", api.calls, want)
 			}
 			if tt.wantMsg == "" {
@@ -124,6 +125,80 @@ func TestServiceRemoveImage(t *testing.T) {
 			}
 			if tt.wantIs != nil && !errors.Is(err, tt.wantIs) {
 				t.Errorf("err = %v, want it to wrap %v", err, tt.wantIs)
+			}
+		})
+	}
+}
+
+func TestServiceRemoveImageTags(t *testing.T) {
+	const id = "sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	inUse := cerrdefs.ErrConflict.WithMessage("conflict: unable to delete 0123456789ab (must be forced) - image is being used by stopped container 5f2c")
+	errDown := errors.New("daemon down")
+	tests := []struct {
+		name       string
+		tags       []string
+		listErr    error
+		removeErrs map[string]error
+		wantRefs   []string
+		wantErr    string
+	}{
+		{
+			name:     "several tags: untag each, the last one deletes",
+			tags:     []string{"app:v1", "app:latest", "registry.local:5000/app:v1"},
+			wantRefs: []string{"app:v1", "app:latest", "registry.local:5000/app:v1"},
+		},
+		{
+			name:     "one tag: by id",
+			tags:     []string{"app:v1"},
+			wantRefs: []string{id},
+		},
+		{
+			name:     "dangling: by id",
+			tags:     []string{"<none>:<none>"},
+			wantRefs: []string{id},
+		},
+		{
+			name:     "untagged: by id",
+			wantRefs: []string{id},
+		},
+		{
+			name:       "error on the second tag stops",
+			tags:       []string{"app:v1", "app:v2", "app:v3"},
+			removeErrs: map[string]error{"app:v2": inUse},
+			wantRefs:   []string{"app:v1", "app:v2"},
+			wantErr:    "remove image 0123456789ab: image is used by a container: remove the container first",
+		},
+		{
+			name:    "list fails",
+			listErr: errDown,
+			wantErr: "remove image 0123456789ab: list images: daemon down",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			api := &listAPI{
+				images: client.ImageListResult{Items: []image.Summary{
+					{ID: "sha256:other", RepoTags: []string{"other:1", "other:2"}},
+					{ID: id, RepoTags: tt.tags},
+				}},
+				imagesErr:  tt.listErr,
+				removeErrs: tt.removeErrs,
+			}
+			err := NewService(api).RemoveImage(context.Background(), id)
+			var refs []string
+			for i, c := range api.calls {
+				if s, ok := c.(string); ok {
+					refs = append(refs, strings.TrimPrefix(s, "remove image "))
+					if o := api.calls[i+1]; !reflect.DeepEqual(o, client.ImageRemoveOptions{}) {
+						t.Errorf("remove %s with %+v, want no force and no prune", s, o)
+					}
+				}
+			}
+			if !reflect.DeepEqual(refs, tt.wantRefs) {
+				t.Errorf("removed %q, want %q", refs, tt.wantRefs)
+			}
+			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || err.Error() != tt.wantErr) {
+				t.Errorf("err = %v, want %q", err, tt.wantErr)
 			}
 		})
 	}
