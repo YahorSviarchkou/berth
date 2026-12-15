@@ -1,0 +1,92 @@
+name: CI
+
+# Every branch push and pull request is checked and built on the target
+# release (Ubuntu 22.04). A pushed tag v* also attaches the tarball to a
+# GitHub Release.
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Check and build (Ubuntu 22.04)
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # Ubuntu 22.04 has WebKit2GTK 4.1 only: Wails' GTK3 path, -tags gtk3.
+      - name: Install GTK3 and WebKit2GTK 4.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - name: Install frontend dependencies
+        run: npm ci --prefix frontend
+
+      - name: Check frontend
+        run: npm --prefix frontend run check
+
+      # Packages that import Wails need -tags gtk3 to compile on 22.04.
+      - name: Go vet
+        run: go vet -tags gtk3 ./...
+
+      - name: Go unit tests
+        run: go test -tags gtk3 ./...
+
+      - name: Go integration tests (Docker on the runner)
+        run: go test -tags gtk3,integration ./...
+
+      - name: Install the Wails CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      # Production build through the Taskfile (adds -tags gtk3), then
+      # bin/berth-linux-amd64.tar.gz with the binary, desktop file, icon
+      # and install scripts.
+      - name: Build the Linux tarball
+        run: wails3 task linux:tarball
+
+      - name: Upload the tarball
+        uses: actions/upload-artifact@v7
+        with:
+          path: bin/berth-linux-amd64.tar.gz
+          # Upload the .tar.gz as is, not wrapped in a zip; the artifact
+          # takes the file name.
+          archive: false
+          if-no-files-found: error
+
+  release:
+    name: Attach to the GitHub Release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: berth-linux-amd64.tar.gz
+
+      - name: Create or update the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" berth-linux-amd64.tar.gz --clobber
+          else
+            gh release create "$TAG" berth-linux-amd64.tar.gz --title "Berth $TAG" --generate-notes
+          fi
