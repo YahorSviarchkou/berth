@@ -7,6 +7,9 @@ vars:
   VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
   # Target OS: Linux is the product, Windows only runs `wails3 dev` while development happens there.
   GOOS: '{{.GOOS | default OS}}'
+  # Go packages that import Wails need the GTK3 tag on Linux (Ubuntu 22.04
+  # has no GTK4/WebKitGTK 6.0), see .claude/rules/platform.md.
+  GO_TAGS: '{{if eq OS "linux"}}gtk3{{end}}'
 
 includes:
   common: ./build/Taskfile.yml
@@ -47,13 +50,13 @@ tasks:
   test:
     summary: Runs Go unit tests and vet
     cmds:
-      - go vet ./...
-      - go test ./...
+      - go vet {{if .GO_TAGS}}-tags {{.GO_TAGS}} {{end}}./...
+      - go test {{if .GO_TAGS}}-tags {{.GO_TAGS}} {{end}}./...
 
   test:integration:
     summary: Runs Go integration tests against the local Docker (only the berth-dev project)
     cmds:
-      - go test -tags integration ./...
+      - go test -tags integration{{if .GO_TAGS}},{{.GO_TAGS}}{{end}} ./...
 
   check:
     summary: Runs every check that the CI runs
