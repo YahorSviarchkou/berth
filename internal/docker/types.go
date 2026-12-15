@@ -1,0 +1,96 @@
+package docker
+
+// Engine describes the Docker Engine Berth is connected to.
+type Engine struct {
+	Version       string `json:"version"`
+	APIVersion    string `json:"apiVersion"`
+	OS            string `json:"os"`
+	Arch          string `json:"arch"`
+	Host          string `json:"host"`
+	StorageDriver string `json:"storageDriver"`
+}
+
+// Port is one published or exposed container port.
+type Port struct {
+	IP          string `json:"ip"`
+	PrivatePort uint16 `json:"privatePort"`
+	PublicPort  uint16 `json:"publicPort"`
+	Type        string `json:"type"`
+}
+
+// Container is one row of the containers list.
+type Container struct {
+	ID      string            `json:"id"`
+	Name    string            `json:"name"`
+	Image   string            `json:"image"`
+	ImageID string            `json:"imageId"`
+	State   string            `json:"state"`
+	Status  string            `json:"status"`
+	Created int64             `json:"created"`
+	Ports   []Port            `json:"ports"`
+	Labels  map[string]string `json:"labels"`
+}
+
+// EnvVar is one environment variable of a container. Secret marks values the
+// UI hides until the user reveals them.
+type EnvVar struct {
+	Name   string `json:"name"`
+	Value  string `json:"value"`
+	Secret bool   `json:"secret"`
+}
+
+// Mount is one volume, bind or tmpfs mount of a container.
+type Mount struct {
+	Type        string `json:"type"`
+	Name        string `json:"name"`
+	Source      string `json:"source"`
+	Destination string `json:"destination"`
+	ReadOnly    bool   `json:"readOnly"`
+}
+
+// ContainerDetail is the inspected state of one container for the details
+// screen.
+type ContainerDetail struct {
+	Container
+	StartedAt    string   `json:"startedAt"`
+	FinishedAt   string   `json:"finishedAt"`
+	ExitCode     int      `json:"exitCode"`
+	RestartCount int      `json:"restartCount"`
+	Command      string   `json:"command"`
+	Env          []EnvVar `json:"env"`
+	Mounts       []Mount  `json:"mounts"`
+	Tmpfs        []string `json:"tmpfs"`
+	Networks     []string `json:"networks"`
+	// RootFS is the host path of the container's merged filesystem; empty
+	// when the storage driver does not expose one.
+	RootFS string `json:"rootFs"`
+}
+
+// Image is one row of the images list. UsedBy holds the names of containers
+// created from the image.
+type Image struct {
+	ID          string            `json:"id"`
+	Repository  string            `json:"repository"`
+	Tag         string            `json:"tag"`
+	RepoTags    []string          `json:"repoTags"`
+	RepoDigests []string          `json:"repoDigests"`
+	Created     int64             `json:"created"`
+	Size        int64             `json:"size"`
+	Labels      map[string]string `json:"labels"`
+	Dangling    bool              `json:"dangling"`
+	UsedBy      []string          `json:"usedBy"`
+}
+
+// Volume is one row of the volumes list. UsedBy holds the names of
+// containers that mount the volume.
+type Volume struct {
+	Name       string `json:"name"`
+	Driver     string `json:"driver"`
+	Mountpoint string `json:"mountpoint"`
+	Created    string `json:"created"`
+	// Size is in bytes, -1 when the Engine did not report it.
+	Size      int64             `json:"size"`
+	Labels    map[string]string `json:"labels"`
+	Anonymous bool              `json:"anonymous"`
+	UsedBy    []string          `json:"usedBy"`
+}
