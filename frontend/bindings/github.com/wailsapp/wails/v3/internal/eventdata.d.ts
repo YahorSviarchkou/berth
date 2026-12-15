@@ -18,6 +18,7 @@ import type * as stats$0 from "../../../../YahorSviarchkou/berth/internal/stats/
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
+            "app:visibility": boolean;
             "docker:changed": events$0.Change;
             "docker:state": main$0.DockerState;
             "logs:lines": main$0.LogBatch;

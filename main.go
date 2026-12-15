@@ -15,6 +15,9 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+//go:embed build/trayicon.png
+var trayIcon []byte
+
 // The binding generator reads these calls to type the events for the
 // frontend, so they stay in init with constant names.
 func init() {
@@ -23,6 +26,9 @@ func init() {
 	application.RegisterEvent[[]stats.Sample]("stats:list")
 	application.RegisterEvent[stats.Sample]("stats:container")
 	application.RegisterEvent[LogBatch]("logs:lines")
+	// true when the window is shown again, false when it hides to the tray
+	// or minimises.
+	application.RegisterEvent[bool]("app:visibility")
 }
 
 func main() {
@@ -41,18 +47,19 @@ func run() error {
 		defer cli.Close()
 	}
 
+	berth := NewApp(cli, err, desktop.New())
 	app := application.New(application.Options{
 		Name:        "Berth",
 		Description: "Lightweight desktop GUI for the Docker Engine",
 		Services: []application.Service{
-			application.NewService(NewApp(cli, err, desktop.New())),
+			application.NewService(berth),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
 	})
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "Berth",
 		Width:            1280,
 		Height:           800,
@@ -61,6 +68,9 @@ func run() error {
 		BackgroundColour: application.NewRGB(0x14, 0x16, 0x19),
 		URL:              "/",
 	})
+
+	sh := newShell(app, window, berth, trayIcon)
+	berth.attach(func(name string, data any) { app.Event.Emit(name, data) }, sh.setTooltip)
 
 	return app.Run()
 }
