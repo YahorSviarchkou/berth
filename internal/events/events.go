@@ -5,6 +5,7 @@ package events
 import (
 	"context"
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/moby/moby/api/types/events"
@@ -38,6 +39,11 @@ func (c Change) merge(o Change) Change {
 func changeFor(m events.Message) Change {
 	switch m.Type {
 	case events.ContainerEventType:
+		// Exec events (healthchecks, `docker exec`) change no list. Their
+		// action may carry the command: "exec_start: sh -c ...".
+		if strings.HasPrefix(string(m.Action), "exec_") {
+			return Change{}
+		}
 		return Change{Containers: true}
 	case events.ImageEventType:
 		return Change{Images: true}

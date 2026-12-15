@@ -193,6 +193,44 @@ func TestHubMapsEventTypes(t *testing.T) {
 	}
 }
 
+func TestChangeFor(t *testing.T) {
+	tests := []struct {
+		typ    events.Type
+		action events.Action
+		want   Change
+	}{
+		{events.ContainerEventType, events.ActionStart, Change{Containers: true}},
+		{events.ContainerEventType, events.ActionDie, Change{Containers: true}},
+		{events.ContainerEventType, "health_status: healthy", Change{Containers: true}},
+		{events.ContainerEventType, events.ActionExecCreate, Change{}},
+		{events.ContainerEventType, events.ActionExecStart, Change{}},
+		{events.ContainerEventType, events.ActionExecDie, Change{}},
+		{events.ContainerEventType, "exec_start: sh -c echo hi", Change{}},
+		{events.ContainerEventType, "exec_create: /bin/true", Change{}},
+		{events.ImageEventType, events.ActionPull, Change{Images: true}},
+		{events.VolumeEventType, events.ActionCreate, Change{Volumes: true}},
+		{events.NetworkEventType, events.ActionConnect, Change{}},
+	}
+	for _, tt := range tests {
+		if got := changeFor(events.Message{Type: tt.typ, Action: tt.action}); got != tt.want {
+			t.Errorf("changeFor(%s %q) = %+v, want %+v", tt.typ, tt.action, got, tt.want)
+		}
+	}
+}
+
+func TestHubIgnoresExecEvents(t *testing.T) {
+	h := start(t, 5*time.Millisecond, time.Hour)
+	s := h.connect(t)
+	for _, a := range []events.Action{events.ActionExecCreate, "exec_start: sh -c true", events.ActionExecDie} {
+		select {
+		case s.msgs <- events.Message{Type: events.ContainerEventType, Action: a}:
+		case <-time.After(waitTimeout):
+			t.Fatal("Hub did not read the event")
+		}
+	}
+	h.noChange(t, 50*time.Millisecond)
+}
+
 func TestHubNeverEmitsEmptyChange(t *testing.T) {
 	h := start(t, 5*time.Millisecond, time.Hour)
 	s := h.connect(t)
