@@ -8,6 +8,7 @@ import (
 	"log"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/moby/moby/client"
@@ -45,9 +46,11 @@ type DockerState struct {
 }
 
 // LogBatch is the payload of the logs:lines event: new lines of the followed
-// container.
+// container. Gen is the generation FollowLogs returned for the stream that
+// read them, so the frontend can drop batches of a stream it replaced.
 type LogBatch struct {
 	ContainerID string      `json:"containerId"`
+	Gen         uint64      `json:"gen"`
 	Lines       []logs.Line `json:"lines"`
 }
 
@@ -76,6 +79,8 @@ type App struct {
 	tooltip func(text string)
 	// refresh asks the tooltip loop to recount containers.
 	refresh chan struct{}
+	// logGen numbers the log streams FollowLogs starts.
+	logGen atomic.Uint64
 
 	mu      sync.Mutex
 	visible bool
@@ -458,26 +463,30 @@ func (a *App) CloseContainer() {
 }
 
 // FollowLogs streams the last tail lines of a container and then new ones as
-// logs:lines events, replacing the previous stream.
-func (a *App) FollowLogs(id string, tail int) error {
+// logs:lines events, replacing the previous stream. It returns the
+// generation of the new stream, which every batch it sends carries; the
+// generations of one run only increase. It returns 0 and starts nothing
+// while the window is hidden.
+func (a *App) FollowLogs(id string, tail int) (uint64, error) {
 	if err := a.ready(); err != nil {
-		return err
+		return 0, err
 	}
 	if err := requireID(id); err != nil {
-		return err
+		return 0, err
 	}
 	if !a.isVisible() {
-		return nil
+		return 0, nil
 	}
+	gen := a.logGen.Add(1)
 	a.streams.start(streamLogs, func(ctx context.Context) {
 		err := a.logs.Follow(ctx, id, tail, func(lines []logs.Line) {
 			if ctx.Err() == nil {
-				a.emit(eventLogsLines, LogBatch{ContainerID: id, Lines: lines})
+				a.emit(eventLogsLines, LogBatch{ContainerID: id, Gen: gen, Lines: lines})
 			}
 		})
 		logStreamEnd(ctx, "logs", id, err)
 	})
-	return nil
+	return gen, nil
 }
 
 // StopLogs stops the log stream.

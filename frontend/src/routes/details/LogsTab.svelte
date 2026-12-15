@@ -3,12 +3,13 @@
   import { onDestroy, onMount } from 'svelte'
   import { LogsLines } from '../../../bindings/events'
   import { App } from '../../../bindings/github.com/YahorSviarchkou/berth'
+  import type { LogBatch } from '../../../bindings/github.com/YahorSviarchkou/berth'
   import type { Line } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/logs'
   import Icon from '../../lib/components/Icon.svelte'
   import SearchBox from '../../lib/components/SearchBox.svelte'
   import { docker } from '../../lib/docker.svelte'
   import { formatLogTime } from '../../lib/format'
-  import { attempt, copyText, toasts } from '../../lib/ui.svelte'
+  import { copyText, toasts } from '../../lib/ui.svelte'
 
   let { id }: { id: string } = $props()
 
@@ -30,6 +31,12 @@
   let maxLen = 0
   let version = $state(0)
   let streaming = false
+  // Generation of the stream FollowLogs started, 0 until the call returns.
+  // Batches of a replaced stream can still arrive and carry another one.
+  let gen = 0
+  // Batches that arrive before FollowLogs has returned the generation.
+  let early: LogBatch[] = []
+  let calls = 0
 
   let pane: HTMLDivElement | undefined = $state()
   let scrollTop = $state(0)
@@ -55,28 +62,46 @@
   function startStream() {
     clear()
     streaming = true
-    void attempt(() => App.FollowLogs(id, tail))
+    gen = 0
+    early = []
+    const call = ++calls
+    App.FollowLogs(id, tail).then(
+      (g) => {
+        if (call !== calls || !streaming) return
+        gen = g
+        const held = early
+        early = []
+        for (const b of held) if (b.gen === g) append(b)
+      },
+      (err) => {
+        if (call === calls) toasts.error(err)
+      },
+    )
   }
 
   function stopStream() {
     if (!streaming) return
     streaming = false
+    early = []
     void App.StopLogs().catch(() => {})
   }
 
-  const sameContainer = (other: string) => other === id || other.startsWith(id) || id.startsWith(other)
+  function append(batch: LogBatch) {
+    for (const l of batch.lines ?? []) {
+      lines.push(l)
+      if (l.text.length > maxLen) maxLen = l.text.length
+    }
+    trim()
+    version++
+  }
 
   onMount(() => {
     if (follow) startStream()
     const offLines = Events.On(LogsLines, (ev) => {
       const batch = ev.data
-      if (!streaming || !sameContainer(batch.containerId)) return
-      for (const l of batch.lines ?? []) {
-        lines.push(l)
-        if (l.text.length > maxLen) maxLen = l.text.length
-      }
-      trim()
-      version++
+      if (!streaming) return
+      if (gen === 0) early.push(batch)
+      else if (batch.gen === gen) append(batch)
     })
     const offResume = docker.onResume(() => {
       if (follow) startStream()

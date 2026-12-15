@@ -62,9 +62,12 @@ export function ExportLogs(id: string): $CancellablePromise<string> {
 
 /**
  * FollowLogs streams the last tail lines of a container and then new ones as
- * logs:lines events, replacing the previous stream.
+ * logs:lines events, replacing the previous stream. It returns the
+ * generation of the new stream, which every batch it sends carries; the
+ * generations of one run only increase. It returns 0 and starts nothing
+ * while the window is hidden.
  */
-export function FollowLogs(id: string, tail: number): $CancellablePromise<void> {
+export function FollowLogs(id: string, tail: number): $CancellablePromise<number> {
     return $Call.ByID(3849673179, id, tail);
 }
 

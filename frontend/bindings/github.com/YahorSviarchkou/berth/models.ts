@@ -36,9 +36,11 @@ export interface ImageView {
 
 /**
  * LogBatch is the payload of the logs:lines event: new lines of the followed
- * container.
+ * container. Gen is the generation FollowLogs returned for the stream that
+ * read them, so the frontend can drop batches of a stream it replaced.
  */
 export interface LogBatch {
     "containerId": string;
+    "gen": number;
     "lines": logs$0.Line[] | null;
 }
