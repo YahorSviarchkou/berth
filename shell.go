@@ -1,14 +1,15 @@
 package main
 
 import (
-	"context"
+	"errors"
 	"log"
 	"sync"
 	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
-	"github.com/wailsapp/wails/v3/pkg/services/notifications"
+
+	"github.com/YahorSviarchkou/berth/internal/desktop"
 )
 
 // shell ties the window and the tray icon to the App: closing the window
@@ -19,7 +20,8 @@ type shell struct {
 	window *application.WebviewWindow
 	tray   *application.SystemTray
 	berth  *App
-	notice closeNotice
+	// notice shows the first-close notification once per run.
+	notice sync.Once
 	// quitting lets the window close for real once Quit Berth was chosen.
 	quitting atomic.Bool
 }
@@ -65,7 +67,6 @@ func newShell(app *application.App, window *application.WebviewWindow, berth *Ap
 	window.OnWindowEvent(events.Common.WindowRestore, shown)
 	window.OnWindowEvent(events.Common.WindowShow, shown)
 
-	app.OnShutdown(s.notice.close)
 	return s
 }
 
@@ -86,7 +87,7 @@ func (s *shell) show() {
 func (s *shell) hide() {
 	s.window.Hide()
 	s.berth.setVisible(false)
-	s.notice.show(s.app.Context())
+	s.notice.Do(func() { go s.notifyStillRunning() })
 }
 
 func (s *shell) quit() {
@@ -95,54 +96,12 @@ func (s *shell) quit() {
 	s.app.Quit()
 }
 
-// closeNotice tells the user, once per run, that closing the window left
-// Berth running in the tray. The notification service starts on first use
-// only: on Windows it registers a toast activator, on Linux it connects to
-// D-Bus, and most runs never need either.
-type closeNotice struct {
-	once sync.Once
-	mu   sync.Mutex
-	svc  *notifications.NotificationService
-}
-
-func (n *closeNotice) show(ctx context.Context) {
-	n.once.Do(func() {
-		go n.send(ctx)
-	})
-}
-
-// TODO(linux): check on Ubuntu that the notification shows in GNOME.
-func (n *closeNotice) send(ctx context.Context) {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if ctx.Err() != nil {
-		return
+// notifyStillRunning tells the user that closing the window left Berth
+// running in the tray. Only Linux shows it.
+func (s *shell) notifyStillRunning() {
+	err := s.berth.desktop.Notify("Berth is still running",
+		"It lives in the tray now. Open it from the tray icon, or choose Quit there to exit.")
+	if err != nil && !errors.Is(err, desktop.ErrUnsupported) {
+		log.Printf("notification: %v", err)
 	}
-	svc := notifications.New()
-	if err := svc.ServiceStartup(ctx, application.ServiceOptions{}); err != nil {
-		log.Printf("notifications: %v", err)
-		return
-	}
-	n.svc = svc
-	err := svc.SendNotification(notifications.NotificationOptions{
-		ID:    "berth-still-running",
-		Title: "Berth is still running",
-		Body:  "It lives in the tray now. Open it from the tray icon, or choose Quit there to exit.",
-	})
-	if err != nil {
-		log.Printf("notifications: %v", err)
-	}
-}
-
-// close shuts the notification service down if it was started.
-func (n *closeNotice) close() {
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if n.svc == nil {
-		return
-	}
-	if err := n.svc.ServiceShutdown(); err != nil {
-		log.Printf("notifications: %v", err)
-	}
-	n.svc = nil
 }
