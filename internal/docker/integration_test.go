@@ -60,6 +60,17 @@ func TestServiceIntegration(t *testing.T) {
 		}
 		return cs[i]
 	}
+	// The list can trail a stop or start that has already returned (seen on
+	// Docker 28 on CI), so wait briefly for the state instead of reading once.
+	waitState := func(want string) string {
+		t.Helper()
+		st := own().State
+		for deadline := time.Now().Add(10 * time.Second); st != want && time.Now().Before(deadline); {
+			time.Sleep(100 * time.Millisecond)
+			st = own().State
+		}
+		return st
+	}
 
 	c := own()
 	if c.State != "running" || c.Labels["berth.test"] != "true" || c.Image != "alpine:3.20" {
@@ -87,13 +98,13 @@ func TestServiceIntegration(t *testing.T) {
 	if err := s.Stop(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	if st := own().State; st != "exited" {
+	if st := waitState("exited"); st != "exited" {
 		t.Errorf("after Stop state = %s, want exited", st)
 	}
 	if err := s.Start(ctx, id); err != nil {
 		t.Fatal(err)
 	}
-	if st := own().State; st != "running" {
+	if st := waitState("running"); st != "running" {
 		t.Errorf("after Start state = %s, want running", st)
 	}
 	before, err := s.Container(ctx, id)
