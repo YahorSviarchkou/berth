@@ -91,7 +91,7 @@ type Volume struct {
 	Driver     string `json:"driver"`
 	Mountpoint string `json:"mountpoint"`
 	Created    string `json:"created"`
-	// Size is in bytes, -1 when the Engine did not report it.
+	// Size is always -1 here: VolumeSizes measures volumes separately.
 	Size      int64             `json:"size"`
 	Labels    map[string]string `json:"labels"`
 	Anonymous bool              `json:"anonymous"`

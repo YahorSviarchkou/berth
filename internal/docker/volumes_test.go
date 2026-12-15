@@ -30,11 +30,11 @@ func volumeContainers() client.ContainerListResult {
 
 func TestServiceVolumes(t *testing.T) {
 	api := &listAPI{
-		du: client.DiskUsageResult{Volumes: client.VolumesDiskUsage{Items: []volume.Volume{
-			{Name: "data", Driver: "local", Mountpoint: "/var/lib/docker/volumes/data/_data", CreatedAt: "2026-12-16T10:00:00Z", Labels: map[string]string{"a": "b"}, UsageData: &volume.UsageData{Size: 4096, RefCount: 2}},
-			{Name: anon, Driver: "local", UsageData: &volume.UsageData{Size: -1, RefCount: -1}},
+		volumes: client.VolumeListResult{Items: []volume.Volume{
+			{Name: "data", Driver: "local", Mountpoint: "/var/lib/docker/volumes/data/_data", CreatedAt: "2026-12-16T10:00:00Z", Labels: map[string]string{"a": "b"}},
+			{Name: anon, Driver: "local"},
 			{Name: "cache", Driver: "local"},
-		}}},
+		}},
 		containers: volumeContainers(),
 	}
 	got, err := NewService(api).Volumes(context.Background())
@@ -44,27 +44,8 @@ func TestServiceVolumes(t *testing.T) {
 	want := []Volume{
 		{Name: anon, Driver: "local", Size: -1, Labels: map[string]string{}, Anonymous: true, UsedBy: []string{"app"}},
 		{Name: "cache", Driver: "local", Size: -1, Labels: map[string]string{}, UsedBy: []string{}},
-		{Name: "data", Driver: "local", Mountpoint: "/var/lib/docker/volumes/data/_data", Created: "2026-12-16T10:00:00Z", Size: 4096, Labels: map[string]string{"a": "b"}, UsedBy: []string{"app", "web"}},
+		{Name: "data", Driver: "local", Mountpoint: "/var/lib/docker/volumes/data/_data", Created: "2026-12-16T10:00:00Z", Size: -1, Labels: map[string]string{"a": "b"}, UsedBy: []string{"app", "web"}},
 	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("got  %+v\nwant %+v", got, want)
-	}
-	if want := (client.DiskUsageOptions{Volumes: true, Verbose: true}); api.duOpts != want {
-		t.Errorf("DiskUsage options = %+v, want %+v", api.duOpts, want)
-	}
-}
-
-func TestServiceVolumesFallback(t *testing.T) {
-	api := &listAPI{
-		duErr:      errors.New("system df is busy"),
-		volumes:    client.VolumeListResult{Items: []volume.Volume{{Name: "data", Driver: "local"}}},
-		containers: volumeContainers(),
-	}
-	got, err := NewService(api).Volumes(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	want := []Volume{{Name: "data", Driver: "local", Size: -1, Labels: map[string]string{}, UsedBy: []string{"app", "web"}}}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
@@ -76,7 +57,7 @@ func TestServiceVolumesErrors(t *testing.T) {
 		name string
 		api  *listAPI
 	}{
-		{"df and list fail", &listAPI{duErr: errDown, volumesErr: errDown}},
+		{"list fails", &listAPI{volumesErr: errDown}},
 		{"containers fail", &listAPI{containersErr: errDown}},
 	}
 	for _, tt := range tests {
@@ -85,6 +66,35 @@ func TestServiceVolumesErrors(t *testing.T) {
 				t.Errorf("err = %v, want %v", err, errDown)
 			}
 		})
+	}
+}
+
+func TestServiceVolumeSizes(t *testing.T) {
+	api := &listAPI{
+		du: client.DiskUsageResult{Volumes: client.VolumesDiskUsage{Items: []volume.Volume{
+			{Name: "data", UsageData: &volume.UsageData{Size: 4096, RefCount: 2}},
+			{Name: "empty", UsageData: &volume.UsageData{Size: 0, RefCount: 0}},
+			{Name: anon, UsageData: &volume.UsageData{Size: -1, RefCount: -1}},
+			{Name: "cache"},
+		}}},
+	}
+	got, err := NewService(api).VolumeSizes(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int64{"data": 4096, "empty": 0, anon: -1, "cache": -1}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("got  %v\nwant %v", got, want)
+	}
+	if want := (client.DiskUsageOptions{Volumes: true, Verbose: true}); api.duOpts != want {
+		t.Errorf("DiskUsage options = %+v, want %+v", api.duOpts, want)
+	}
+}
+
+func TestServiceVolumeSizesError(t *testing.T) {
+	errDown := errors.New("system df is busy")
+	if _, err := NewService(&listAPI{duErr: errDown}).VolumeSizes(context.Background()); !errors.Is(err, errDown) {
+		t.Errorf("err = %v, want %v", err, errDown)
 	}
 }
 

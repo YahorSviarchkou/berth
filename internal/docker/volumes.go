@@ -7,24 +7,15 @@ import (
 	"slices"
 
 	"github.com/moby/moby/api/types/mount"
-	"github.com/moby/moby/api/types/volume"
 	"github.com/moby/moby/client"
 )
 
-// Volumes lists all volumes with their sizes (from system df) and the
-// containers that mount each one. When system df fails, it falls back to the
-// plain volume list with unknown sizes rather than failing the screen.
+// Volumes lists all volumes and the containers that mount each one. It
+// leaves Size at -1: sizes come from VolumeSizes, which is slow.
 func (s *Service) Volumes(ctx context.Context) ([]Volume, error) {
-	var items []volume.Volume
-	du, err := s.api.DiskUsage(ctx, client.DiskUsageOptions{Volumes: true, Verbose: true})
-	if err == nil {
-		items = du.Volumes.Items
-	} else {
-		res, err := s.api.VolumeList(ctx, client.VolumeListOptions{})
-		if err != nil {
-			return nil, fmt.Errorf("list volumes: %w", err)
-		}
-		items = res.Items
+	res, err := s.api.VolumeList(ctx, client.VolumeListOptions{})
+	if err != nil {
+		return nil, fmt.Errorf("list volumes: %w", err)
 	}
 	cs, err := s.listContainers(ctx)
 	if err != nil {
@@ -39,12 +30,8 @@ func (s *Service) Volumes(ctx context.Context) ([]Volume, error) {
 			}
 		}
 	}
-	out := make([]Volume, 0, len(items))
-	for _, v := range items {
-		size := int64(-1)
-		if v.UsageData != nil {
-			size = v.UsageData.Size
-		}
+	out := make([]Volume, 0, len(res.Items))
+	for _, v := range res.Items {
 		users := slices.Clone(usedBy[v.Name])
 		slices.Sort(users)
 		out = append(out, Volume{
@@ -52,7 +39,7 @@ func (s *Service) Volumes(ctx context.Context) ([]Volume, error) {
 			Driver:     v.Driver,
 			Mountpoint: v.Mountpoint,
 			Created:    v.CreatedAt,
-			Size:       size,
+			Size:       -1,
 			Labels:     orEmptyMap(v.Labels),
 			Anonymous:  IsAnonymousVolume(v.Name),
 			UsedBy:     orEmpty(slices.Compact(users)),
@@ -60,6 +47,25 @@ func (s *Service) Volumes(ctx context.Context) ([]Volume, error) {
 	}
 	slices.SortFunc(out, func(a, b Volume) int { return cmp.Compare(a.Name, b.Name) })
 	return out, nil
+}
+
+// VolumeSizes returns the size in bytes of each volume by name, from system
+// df, which walks the volume data and can take long. A size the Engine did
+// not report is -1.
+func (s *Service) VolumeSizes(ctx context.Context) (map[string]int64, error) {
+	du, err := s.api.DiskUsage(ctx, client.DiskUsageOptions{Volumes: true, Verbose: true})
+	if err != nil {
+		return nil, fmt.Errorf("measure volumes: %w", err)
+	}
+	sizes := make(map[string]int64, len(du.Volumes.Items))
+	for _, v := range du.Volumes.Items {
+		size := int64(-1)
+		if v.UsageData != nil && v.UsageData.Size >= 0 {
+			size = v.UsageData.Size
+		}
+		sizes[v.Name] = size
+	}
+	return sizes, nil
 }
 
 // RemoveVolume removes one volume by name. It does not force the removal of
