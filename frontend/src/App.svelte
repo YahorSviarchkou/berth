@@ -1,52 +1,210 @@
 <script lang="ts">
-  import { App as Backend } from '../bindings/github.com/YahorSviarchkou/berth'
+  import ConfirmDialog from './lib/components/ConfirmDialog.svelte'
+  import ErrorScreen from './lib/components/ErrorScreen.svelte'
+  import Toasts from './lib/components/Toasts.svelte'
+  import { docker } from './lib/docker.svelte'
+  import { formatBytes } from './lib/format'
+  import { href, router } from './lib/router.svelte'
+  import ContainerDetails from './routes/ContainerDetails.svelte'
+  import Containers from './routes/Containers.svelte'
+  import Images from './routes/Images.svelte'
+  import Volumes from './routes/Volumes.svelte'
 
-  let engine: string = $state('Connecting to Docker…')
-  let failed: boolean = $state(false)
+  docker.start()
 
-  Backend.Engine()
-    .then((e) => {
-      engine = `Docker Engine ${e.version}`
-    })
-    .catch((err: unknown) => {
-      failed = true
-      engine = err instanceof Error ? err.message : String(err)
-    })
+  const route = $derived(router.route)
+  const section = $derived(route.name === 'container' ? 'containers' : route.name)
+
+  const containerMemory = $derived(Object.values(docker.listStats).reduce((sum, s) => sum + s.memUsage, 0))
+
+  const imageTotals = $derived.by(() => {
+    const items = docker.images.items
+    const size = items.reduce((sum, i) => sum + i.size, 0)
+    const reclaimable = items
+      .filter((i) => i.dangling && (i.usedBy ?? []).length === 0)
+      .reduce((sum, i) => sum + i.size, 0)
+    return { count: items.length, size, reclaimable }
+  })
+
+  const volumeTotals = $derived.by(() => {
+    const items = docker.volumes.items
+    const known = (n: number) => (n > 0 ? n : 0)
+    const size = items.reduce((sum, v) => sum + known(v.size), 0)
+    const reclaimable = items
+      .filter((v) => (v.usedBy ?? []).length === 0)
+      .reduce((sum, v) => sum + known(v.size), 0)
+    return { count: items.length, size, reclaimable }
+  })
+
+  function plural(n: number, word: string): string {
+    return `${n} ${word}${n === 1 ? '' : 's'}`
+  }
 </script>
 
-<header>
-  <span class="title">Berth</span>
-  <span class="engine" class:failed>{engine}</span>
-</header>
+<div class="shell">
+  <header>
+    <div class="brand">
+      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="1" y="1" width="22" height="22" rx="5" fill="none" stroke="var(--accent)" stroke-width="2" />
+        <rect x="8.5" y="6" width="7" height="5" rx="1" fill="var(--accent)" />
+        <rect x="5" y="12" width="7" height="5" rx="1" fill="var(--accent)" />
+        <rect x="12" y="12" width="7" height="5" rx="1" fill="var(--accent)" />
+        <path d="M4 19.5h16" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round" />
+      </svg>
+      <span>Berth</span>
+    </div>
+    <nav>
+      <a href={href.containers} class:active={section === 'containers'}>Containers</a>
+      <a href={href.images} class:active={section === 'images'}>Images</a>
+      <a href={href.volumes} class:active={section === 'volumes'}>Volumes</a>
+    </nav>
+  </header>
+
+  <div class="content" data-scroller>
+    {#if docker.connection === 'down'}
+      <ErrorScreen error={docker.downError} onretry={() => docker.connect()} />
+    {:else if docker.connection === 'connected'}
+      {#if route.name === 'containers'}
+        <Containers />
+      {:else if route.name === 'container'}
+        {#key route.id}
+          <ContainerDetails id={route.id} tab={route.tab} />
+        {/key}
+      {:else if route.name === 'images'}
+        <Images />
+      {:else if route.name === 'volumes'}
+        <Volumes />
+      {/if}
+    {/if}
+  </div>
+
+  <footer>
+    {#if docker.connection === 'connected' && docker.engine}
+      <span class="engine">
+        <span class="dot ok"></span>Docker Engine {docker.engine.version} · <span class="mono">{docker.engine.host}</span>
+      </span>
+    {:else if docker.connection === 'down'}
+      <span class="engine"><span class="dot down"></span>Not connected to Docker</span>
+    {:else}
+      <span class="engine"><span class="dot"></span>Connecting to Docker…</span>
+    {/if}
+
+    {#if docker.connection === 'connected'}
+      {#if section === 'containers'}
+        <span>{docker.runningCount} running · {docker.stoppedCount} stopped</span>
+        {#if route.name === 'containers'}
+          <div class="grow"></div>
+          <span>Container memory: {formatBytes(containerMemory)}</span>
+        {/if}
+      {:else if section === 'images' && docker.images.loaded}
+        <span>{plural(imageTotals.count, 'image')} · {formatBytes(imageTotals.size)}</span>
+        <div class="grow"></div>
+        <span>Reclaimable: {formatBytes(imageTotals.reclaimable)}</span>
+      {:else if section === 'volumes' && docker.volumes.loaded}
+        <span>{plural(volumeTotals.count, 'volume')} · {formatBytes(volumeTotals.size)}</span>
+        <div class="grow"></div>
+        <span>Reclaimable: {formatBytes(volumeTotals.reclaimable)}</span>
+      {/if}
+    {/if}
+  </footer>
+</div>
+
+<ConfirmDialog />
+<Toasts />
 
 <style>
-  :global(html, body) {
-    margin: 0;
+  .shell {
     height: 100%;
-    background: #141619;
-    color: #e6e8eb;
-    font-family: system-ui, sans-serif;
-    font-size: 14px;
+    display: flex;
+    flex-direction: column;
   }
 
   header {
+    flex: none;
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 16px;
-    height: 48px;
-    padding: 0 16px;
-    border-bottom: 1px solid #2a2d33;
+    gap: 24px;
+    padding: 0 20px;
+    min-height: 52px;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg-bar);
   }
 
-  .title {
+  .brand {
+    display: flex;
+    align-items: center;
+    gap: 10px;
     font-weight: 600;
+    font-size: 14px;
+  }
+
+  nav {
+    display: flex;
+    gap: 4px;
+    font-size: 13px;
+  }
+
+  nav a {
+    padding: 16px 10px;
+    color: var(--text-muted);
+    border-bottom: 2px solid transparent;
+  }
+
+  nav a:hover {
+    color: var(--text);
+    text-decoration: none;
+  }
+
+  nav a.active {
+    color: var(--text-strong);
+    border-bottom-color: var(--accent);
+  }
+
+  .content {
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    display: flex;
+    flex-direction: column;
+  }
+
+  footer {
+    flex: none;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 20px;
+    padding: 0 20px;
+    min-height: 30px;
+    border-top: 1px solid var(--border);
+    background: var(--bg-bar);
+    font-size: 12px;
+    color: var(--text-muted);
   }
 
   .engine {
-    color: #9aa0a8;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
   }
 
-  .failed {
-    color: #f07171;
+  .dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+    background: var(--hollow);
+  }
+
+  .dot.ok {
+    background: var(--green);
+  }
+
+  .dot.down {
+    background: var(--error-text);
+  }
+
+  .grow {
+    flex: 1;
   }
 </style>

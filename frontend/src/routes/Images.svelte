@@ -1,0 +1,269 @@
+<script lang="ts">
+  import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
+  import type { ImageView } from '../../bindings/github.com/YahorSviarchkou/berth'
+  import FilterChips from '../lib/components/FilterChips.svelte'
+  import Icon from '../lib/components/Icon.svelte'
+  import SearchBox from '../lib/components/SearchBox.svelte'
+  import Spinner from '../lib/components/Spinner.svelte'
+  import VirtualRows from '../lib/components/VirtualRows.svelte'
+  import { isStopped } from '../lib/containers'
+  import { docker } from '../lib/docker.svelte'
+  import { abbreviateHome, dirname, formatBytes, relativeTime, shortId } from '../lib/format'
+  import { fullName, imageLabel, isUntagged, registryLabel } from '../lib/images'
+  import { href } from '../lib/router.svelte'
+  import { attempt, confirm } from '../lib/ui.svelte'
+
+  type Filter = 'all' | 'used' | 'dangling'
+
+  let filter: Filter = $state('all')
+  let query = $state('')
+
+  const images = docker.images
+
+  $effect(() => {
+    void images.load()
+    // Removing a container frees its image, so container changes reload too.
+    const offChange = docker.onChange((c) => {
+      if (c.images || c.containers || c.resync) void images.load()
+    })
+    const offResume = docker.onResume(() => void images.load())
+    return () => {
+      offChange()
+      offResume()
+    }
+  })
+
+  const used = (i: ImageView) => (i.usedBy ?? []).length > 0
+
+  const chips = $derived([
+    { key: 'all' as const, label: 'All', count: images.items.length },
+    { key: 'used' as const, label: 'In use', count: images.items.filter(used).length },
+    { key: 'dangling' as const, label: 'Dangling', count: images.items.filter((i) => i.dangling).length },
+  ])
+
+  const rows = $derived.by(() => {
+    const q = query.trim().toLowerCase()
+    return images.items.filter((i) => {
+      if (filter === 'used' && !used(i)) return false
+      if (filter === 'dangling' && !i.dangling) return false
+      if (!q) return true
+      return i.repository.toLowerCase().includes(q) || i.tag.toLowerCase().includes(q)
+    })
+  })
+
+  // Docker refuses to remove an image a container still uses, so the bulk
+  // action takes only the dangling images nothing uses.
+  const removable = $derived(images.items.filter((i) => i.dangling && !used(i)))
+  const removableSize = $derived(removable.reduce((sum, i) => sum + i.size, 0))
+
+  async function removeDangling() {
+    const list = removable
+    if (list.length === 0) return
+    const ok = await confirm.ask({
+      title: `Remove ${list.length} dangling ${list.length === 1 ? 'image' : 'images'}?`,
+      message: `These untagged images are deleted and free ${formatBytes(list.reduce((s, i) => s + i.size, 0))}.`,
+      items: list.map(imageLabel),
+      confirmLabel: 'Remove dangling',
+    })
+    if (ok) await attempt(() => App.RemoveImages(list.map((i) => i.id)))
+  }
+
+  async function removeImage(img: ImageView) {
+    const ok = await confirm.ask({
+      title: 'Remove image?',
+      message: `The image is deleted and frees up to ${formatBytes(img.size)}. It can be pulled or built again.`,
+      items: [imageLabel(img)],
+      confirmLabel: 'Remove',
+    })
+    if (ok) await attempt(() => App.RemoveImages([img.id]))
+  }
+
+  function containerLink(name: string) {
+    const c = docker.containerByName(name)
+    return { href: c ? href.container(c.id) : undefined, exited: c ? isStopped(c.state) : false }
+  }
+</script>
+
+<div class="toolbar">
+  <SearchBox bind:value={query} placeholder="Search by repository or tag" label="Search images" />
+  <FilterChips options={chips} bind:value={filter} label="Filter images" />
+  <div class="grow"></div>
+  <button class="btn" disabled={removable.length === 0} onclick={removeDangling}>
+    <Icon name="trash" size={14} />Remove dangling · {formatBytes(removableSize)}
+  </button>
+</div>
+
+<main>
+  {#if images.error}
+    <div class="load-error">Could not load images: {images.error}</div>
+  {/if}
+
+  <div class="scroll-x">
+    <table class="t">
+      <thead>
+        <tr>
+          <th scope="col" style:width="19%">Repository</th>
+          <th scope="col" style:width="8%">Tag</th>
+          <th scope="col" style:width="25%">Source</th>
+          <th scope="col" style:width="10%">Image ID</th>
+          <th scope="col" style:width="9%">Created</th>
+          <th scope="col" style:width="7%">Size</th>
+          <th scope="col" style:width="17%">Used by</th>
+          <th scope="col" style:width="5%" class="right">Actions</th>
+        </tr>
+      </thead>
+      <tbody>
+        {#if !images.loaded && images.loading}
+          <tr><td colspan="8" class="empty"><Spinner /> Loading images…</td></tr>
+        {:else if images.loaded && rows.length === 0}
+          <tr><td colspan="8" class="empty">{images.items.length === 0 ? 'No images.' : 'No images match the filter.'}</td></tr>
+        {/if}
+        <VirtualRows items={rows} key={(i) => `${i.id}|${i.repository}|${i.tag}`} rowHeight={61} colspan={8}>
+          {#snippet row(img: ImageView)}
+            {@const users = img.usedBy ?? []}
+            {@const untagged = isUntagged(img)}
+            <tr class="row">
+              <th scope="row" class="ellipsis" class:dim={untagged} title={img.repository}>{untagged ? '<none>' : img.repository}</th>
+              <td class="mono ellipsis" class:dim={untagged} title={img.tag}>{img.tag || '<none>'}</td>
+              <td>
+                <div class="source">
+                  {#if img.source.kind === 'registry'}
+                    <span class="badge blue src">{registryLabel(img.source.registry)}</span>
+                    <span class="mono sub ellipsis" title={fullName(img)}>{fullName(img)}</span>
+                  {:else if img.source.kind === 'compose'}
+                    <span class="badge green src">Built locally · compose</span>
+                    {#if img.source.path}
+                      <span class="path-line">
+                        <span class="mono sub strong ellipsis" title={img.source.path}>{abbreviateHome(img.source.path)}</span>
+                        <button
+                          class="sib tiny"
+                          aria-label="Open build folder"
+                          title="Open build folder"
+                          onclick={() => attempt(() => App.OpenFolder(dirname(img.source.path)))}
+                        >
+                          <Icon name="folder" size={12} />
+                        </button>
+                      </span>
+                    {:else}
+                      <span class="sub">path unknown</span>
+                    {/if}
+                  {:else if img.source.kind === 'label'}
+                    <span class="badge green src">Built locally</span>
+                    <span class="mono sub ellipsis" title={img.source.path}>{img.source.path}</span>
+                  {:else}
+                    <span class="badge green src">Built locally</span>
+                    <span class="sub">path unknown · plain docker build</span>
+                  {/if}
+                </div>
+              </td>
+              <td class="mono muted">{shortId(img.id)}</td>
+              <td class="muted ellipsis">{relativeTime(img.created)}</td>
+              <td class="mono">{formatBytes(img.size)}</td>
+              <td class="ellipsis" title={users.join(', ')}>
+                {#if users.length > 0}
+                  {#each users as name, i (name)}
+                    {@const link = containerLink(name)}
+                    {#if i > 0}{', '}{/if}{#if link.href}<a href={link.href}>{name}</a>{:else}{name}{/if}{#if link.exited}
+                      <span class="muted">&nbsp;(exited)</span>{/if}
+                  {/each}
+                {:else if img.dangling}
+                  <span class="badge amber">dangling</span>
+                {:else}
+                  <span class="muted">—</span>
+                {/if}
+              </td>
+              <td class="right">
+                <button
+                  class="ib del"
+                  aria-label="Remove image"
+                  title={users.length > 0 ? `Used by ${users.join(', ')}. Remove the container first.` : 'Remove image'}
+                  disabled={users.length > 0}
+                  onclick={() => removeImage(img)}
+                >
+                  <Icon name="trash" />
+                </button>
+              </td>
+            </tr>
+          {/snippet}
+        </VirtualRows>
+      </tbody>
+    </table>
+  </div>
+  <div class="notes">
+    <p>
+      Source: an image with a registry digest was pulled from that registry. An image with none was built on this machine; its
+      Dockerfile is known when it was built by compose or carries an OCI source label.
+    </p>
+    <p>An image used by a container, even an exited one, can be removed only after that container is removed.</p>
+  </div>
+</main>
+
+<style>
+  main {
+    padding: 0 20px 20px;
+  }
+
+  .scroll-x {
+    overflow-x: auto;
+  }
+
+  .t {
+    min-width: 1060px;
+  }
+
+  .row {
+    height: 61px;
+  }
+
+  .dim {
+    color: var(--text-muted);
+  }
+
+  .source {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .src {
+    font-size: 11px;
+    padding: 2px 7px;
+    align-self: flex-start;
+  }
+
+  .sub {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .sub.strong {
+    color: var(--text-secondary);
+  }
+
+  .path-line {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+  }
+
+  .sib.tiny {
+    width: 20px;
+    height: 20px;
+    border-radius: var(--radius-badge);
+  }
+
+  .notes {
+    margin-top: 12px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .notes p {
+    margin: 0;
+  }
+</style>
