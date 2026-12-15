@@ -35,12 +35,15 @@ Details: `.claude/context/architecture.md` (layers, data flow), `.claude/context
 
 ## Commands
 
-The Wails CLI is `wails` (v2) or `wails3` (v3); the version is picked in stage 1 of the plan. Update this section then.
+Wails v3, CLI `wails3`.
 
-- Run with hot reload: `wails dev` / `wails3 dev`
-- Build: `wails build` / `wails3 build`
-- Go tests: `go test ./...`; vet: `go vet ./...`; format: `gofmt -w .`
+- Run with hot reload: `wails3 dev` (or `wails3 task dev`)
+- Build: `wails3 task build` (output in `bin/`); Linux builds add `-tags gtk3` through `build/linux/Taskfile.yml`
+- Go tests and vet: `wails3 task test`, or `go test ./...` and `go vet ./...`; format: `gofmt -w .`
+- Integration tests (real Docker, `berth-dev` only): `go test -tags integration ./...`
 - Frontend checks: `npm --prefix frontend run check`
+- Bindings: `wails3 task common:generate:bindings` regenerates `frontend/bindings` (tracked)
+- Test compose stand: `wails3 task stand:up` / `wails3 task stand:down`
 
 ## Working agreements
 
