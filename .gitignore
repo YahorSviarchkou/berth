@@ -1,0 +1,25 @@
+# Wails / Go
+/build/bin/
+*.exe
+*.test
+*.out
+
+# Frontend
+/frontend/node_modules/
+/frontend/dist/
+
+# Exported logs during manual testing
+*.log
+
+# IDE: shared .idea files are tracked; personal ones are ignored here
+# and by .idea/.gitignore
+/.idea/workspace.xml
+/.idea/shelf/
+/.idea/usage.statistics.xml
+/.vscode/
+
+# Private notes and links
+/local/
+
+# Claude Code personal settings
+/.claude/settings.local.json
