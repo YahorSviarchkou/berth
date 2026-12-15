@@ -44,6 +44,11 @@ func changeFor(m events.Message) Change {
 		if strings.HasPrefix(string(m.Action), "exec_") {
 			return Change{}
 		}
+		// A container that appears or goes away changes the "Used by" of
+		// the volumes it mounts; the Engine sends no volume event for that.
+		if m.Action == events.ActionCreate || m.Action == events.ActionDestroy {
+			return Change{Containers: true, Volumes: true}
+		}
 		return Change{Containers: true}
 	case events.ImageEventType:
 		return Change{Images: true}

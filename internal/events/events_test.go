@@ -201,6 +201,9 @@ func TestChangeFor(t *testing.T) {
 	}{
 		{events.ContainerEventType, events.ActionStart, Change{Containers: true}},
 		{events.ContainerEventType, events.ActionDie, Change{Containers: true}},
+		{events.ContainerEventType, events.ActionCreate, Change{Containers: true, Volumes: true}},
+		{events.ContainerEventType, events.ActionDestroy, Change{Containers: true, Volumes: true}},
+		{events.ContainerEventType, events.ActionRemove, Change{Containers: true}},
 		{events.ContainerEventType, "health_status: healthy", Change{Containers: true}},
 		{events.ContainerEventType, events.ActionExecCreate, Change{}},
 		{events.ContainerEventType, events.ActionExecStart, Change{}},
