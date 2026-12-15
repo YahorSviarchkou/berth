@@ -10,6 +10,12 @@ export interface Container {
     "image": string;
     "imageId": string;
     "state": string;
+
+    /**
+     * Status is Docker's text such as "Up 5 minutes". Only the list has it:
+     * in a ContainerDetail it is empty, and the frontend derives the text
+     * from State, StartedAt and FinishedAt.
+     */
     "status": string;
     "created": number;
     "ports": Port[] | null;
@@ -26,6 +32,12 @@ export interface ContainerDetail {
     "image": string;
     "imageId": string;
     "state": string;
+
+    /**
+     * Status is Docker's text such as "Up 5 minutes". Only the list has it:
+     * in a ContainerDetail it is empty, and the frontend derives the text
+     * from State, StartedAt and FinishedAt.
+     */
     "status": string;
     "created": number;
     "ports": Port[] | null;

@@ -43,13 +43,15 @@ export interface Source {
     "kind": string;
 
     /**
-     * Registry is the registry host for Kind "registry".
+     * Registry is the full repository name for Kind "registry", with the
+     * registry host: docker.io/library/postgres, ghcr.io/owner/app.
      */
     "registry": string;
 
     /**
-     * Path is the Dockerfile path for Kind "compose", or the
-     * org.opencontainers.image.source value for Kind "label".
+     * Path is the Dockerfile path for Kind "compose" (empty when the compose
+     * files do not tell it), or the org.opencontainers.image.source value
+     * for Kind "label".
      */
     "path": string;
 }
