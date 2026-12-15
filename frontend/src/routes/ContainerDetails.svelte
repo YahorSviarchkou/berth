@@ -6,6 +6,7 @@
   import type { Sample } from '../../bindings/github.com/YahorSviarchkou/berth/internal/stats'
   import { removeContainer } from '../lib/actions'
   import Icon from '../lib/components/Icon.svelte'
+  import PortLinks from '../lib/components/PortLinks.svelte'
   import Sparkline from '../lib/components/Sparkline.svelte'
   import Spinner from '../lib/components/Spinner.svelte'
   import StatusDot from '../lib/components/StatusDot.svelte'
@@ -118,7 +119,7 @@
           <div class="meta">
             <span>Image <span class="mono value">{detail.image}</span></span>
             <span>ID <span class="mono value">{shortId(detail.id)}</span></span>
-            {#if ports.length > 0}<span>Ports <span class="mono value">{ports.join(', ')}</span></span>{/if}
+            {#if ports.length > 0}<span>Ports <span class="mono value"><PortLinks {ports} /></span></span>{/if}
             {#if (detail.networks ?? []).length > 0}
               <span>Network <span class="mono value">{(detail.networks ?? []).join(', ')}</span></span>
             {/if}

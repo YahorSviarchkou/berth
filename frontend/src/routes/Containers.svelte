@@ -6,6 +6,7 @@
   import { removeContainer, removeStopped } from '../lib/actions'
   import FilterChips from '../lib/components/FilterChips.svelte'
   import Icon from '../lib/components/Icon.svelte'
+  import PortLinks from '../lib/components/PortLinks.svelte'
   import SearchBox from '../lib/components/SearchBox.svelte'
   import StatusDot from '../lib/components/StatusDot.svelte'
   import VirtualRows from '../lib/components/VirtualRows.svelte'
@@ -45,7 +46,7 @@
     return (
       c.name.toLowerCase().includes(q) ||
       c.image.toLowerCase().includes(q) ||
-      publishedPorts(c.ports).some((p) => p.includes(q))
+      publishedPorts(c.ports).some((p) => p.text.includes(q))
     )
   }
 
@@ -57,8 +58,6 @@
 
   const stopped = $derived(docker.containers.filter((c) => isStopped(c.state)))
 
-  // TODO(discuss): the design shows published ports as links. Open http://localhost:<port> in the
-  // browser (Wails Browser.OpenURL), or keep them as text? Not every port speaks HTTP.
 
   function groupKey(g: Group): string {
     return g.standalone ? '\u0000standalone' : g.project.name
@@ -189,8 +188,8 @@
                   <td class="ellipsis" title={c.status}>
                     <span class="status"><StatusDot tone={stateTone(c.state)} />{listStatus(c.state, c.status)}</span>
                   </td>
-                  <td class="mono ellipsis" title={ports.join(', ')}>
-                    {#if ports.length > 0}{ports.join(', ')}{:else}<span class="muted">—</span>{/if}
+                  <td class="mono ellipsis" title={ports.map((p) => p.text).join(', ')}>
+                    {#if ports.length > 0}<PortLinks {ports} />{:else}<span class="muted">—</span>{/if}
                   </td>
                   <td class="mono">{#if s}{formatPercent(s.cpuPercent)}{:else}<span class="muted">—</span>{/if}</td>
                   <td class="mono">{#if s}{formatBytes(s.memUsage)}{:else}<span class="muted">—</span>{/if}</td>

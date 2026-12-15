@@ -83,16 +83,19 @@ export function detailStatus(state: string, startedAt: string, finishedAt: strin
   }
 }
 
+export type PublishedPort = { text: string; publicPort: number; tcp: boolean }
+
 // Docker lists a published port once per address family; show it once.
-export function publishedPorts(ports: Port[] | null): string[] {
+export function publishedPorts(ports: Port[] | null): PublishedPort[] {
   const seen = new Set<string>()
-  const out: string[] = []
+  const out: PublishedPort[] = []
   for (const p of ports ?? []) {
     if (!p.publicPort) continue
-    const text = `${p.publicPort}:${p.privatePort}${p.type && p.type !== 'tcp' ? `/${p.type}` : ''}`
+    const tcp = !p.type || p.type === 'tcp'
+    const text = `${p.publicPort}:${p.privatePort}${tcp ? '' : `/${p.type}`}`
     if (!seen.has(text)) {
       seen.add(text)
-      out.push(text)
+      out.push({ text, publicPort: p.publicPort, tcp })
     }
   }
   return out
