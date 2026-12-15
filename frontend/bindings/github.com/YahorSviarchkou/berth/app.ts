@@ -3,7 +3,9 @@
 
 /**
  * App is the Wails service whose exported methods the frontend calls. Each
- * binding validates its input and hands the work to a service.
+ * binding validates its input and hands the work to a service. Bindings
+ * take the per-call context Wails cancels with the call; streams run on the
+ * application context from ServiceStartup.
  * @module
  */
 
@@ -177,7 +179,8 @@ export function Volumes(): $CancellablePromise<docker$0.Volume[] | null> {
 
 /**
  * WatchListStats turns the stats refresh of the containers list on while the
- * Containers screen is visible, and off when it goes away.
+ * Containers screen is visible, and off when it goes away. It stays off
+ * while the window is hidden.
  */
 export function WatchListStats(on: boolean): $CancellablePromise<void> {
     return $Call.ByID(3603714235, on);

@@ -4,6 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log"
+	"slices"
+	"sync"
+	"time"
 
 	"github.com/moby/moby/client"
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -11,11 +16,26 @@ import (
 	"github.com/YahorSviarchkou/berth/internal/compose"
 	"github.com/YahorSviarchkou/berth/internal/desktop"
 	"github.com/YahorSviarchkou/berth/internal/docker"
+	"github.com/YahorSviarchkou/berth/internal/events"
 	"github.com/YahorSviarchkou/berth/internal/logs"
 	"github.com/YahorSviarchkou/berth/internal/stats"
 )
 
-var errNotImplemented = errors.New("not implemented")
+// Event names; main.go registers their payload types.
+const (
+	eventDockerChanged  = "docker:changed"
+	eventDockerState    = "docker:state"
+	eventStatsList      = "stats:list"
+	eventStatsContainer = "stats:container"
+	eventLogsLines      = "logs:lines"
+	eventVisibility     = "app:visibility"
+)
+
+const (
+	eventsWindow      = 100 * time.Millisecond
+	listStatsInterval = 5 * time.Second
+	tooltipTimeout    = 10 * time.Second
+)
 
 // DockerState is the payload of the docker:state event: whether the /events
 // stream is connected, and the error that broke it.
@@ -38,36 +58,170 @@ type ImageView struct {
 }
 
 // App is the Wails service whose exported methods the frontend calls. Each
-// binding validates its input and hands the work to a service.
+// binding validates its input and hands the work to a service. Bindings
+// take the per-call context Wails cancels with the call; streams run on the
+// application context from ServiceStartup.
 type App struct {
-	// ctx lives as long as the application; see ServiceStartup.
-	ctx     context.Context
 	docker  *docker.Service
 	stats   *stats.Service
 	logs    *logs.Service
+	events  events.Source
 	desktop desktop.Desktop
 	// dockerErr is why the Docker client could not be created; the services
 	// are nil then.
 	dockerErr error
+
+	streams *streams
+	emit    func(name string, data any)
+	tooltip func(text string)
+	// refresh asks the tooltip loop to recount containers.
+	refresh chan struct{}
+
+	mu      sync.Mutex
+	visible bool
+	// running caches the IDs of running containers for the list stats
+	// refresh; Containers and the tooltip loop update it.
+	running []string
 }
 
 // NewApp builds the services over cli. A nil cli means Docker could not be
 // set up: every Docker binding then returns dockerErr.
 func NewApp(cli *client.Client, dockerErr error, d desktop.Desktop) *App {
-	a := &App{ctx: context.Background(), desktop: d, dockerErr: dockerErr}
+	a := &App{
+		desktop:   d,
+		dockerErr: dockerErr,
+		streams:   newStreams(context.Background()),
+		emit:      func(string, any) {},
+		tooltip:   func(string) {},
+		refresh:   make(chan struct{}, 1),
+		visible:   true,
+	}
 	if cli != nil {
 		a.docker = docker.NewService(cli)
 		a.stats = stats.NewService(cli)
 		a.logs = logs.NewService(cli)
+		a.events = cli
 	}
 	return a
 }
 
-// ServiceStartup keeps the application context for the bindings; Wails
-// cancels it on shutdown.
+// attach connects the App to the event bus and the tray tooltip. main calls
+// it before the application runs.
+func (a *App) attach(emit func(name string, data any), tooltip func(text string)) {
+	a.emit = emit
+	a.tooltip = tooltip
+}
+
+// ServiceStartup starts the Docker events hub and the tray tooltip loop on
+// the application context; Wails cancels it on shutdown.
 func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
-	a.ctx = ctx
+	a.streams = newStreams(ctx)
+	go a.tooltipLoop(ctx)
+	a.refreshTooltip()
+	if a.events != nil {
+		hub := events.NewHub(a.events, eventsWindow, a.onChange, a.onState)
+		go hub.Run(ctx)
+	}
 	return nil
+}
+
+// ServiceShutdown stops every stream.
+func (a *App) ServiceShutdown() error {
+	a.streams.stopAll()
+	return nil
+}
+
+func (a *App) onChange(c events.Change) {
+	a.emit(eventDockerChanged, c)
+	if c.Containers || c.Resync {
+		a.refreshTooltip()
+	}
+}
+
+func (a *App) onState(connected bool, err error) {
+	state := DockerState{Connected: connected}
+	if err != nil {
+		state.Error = err.Error()
+	}
+	a.emit(eventDockerState, state)
+	a.refreshTooltip()
+}
+
+// refreshTooltip asks the tooltip loop to recount; requests that arrive
+// while one is pending merge into it.
+func (a *App) refreshTooltip() {
+	select {
+	case a.refresh <- struct{}{}:
+	default:
+	}
+}
+
+// tooltipLoop recounts containers for the tray tooltip on request, one
+// ContainerList at a time, so a burst of changes never queues requests.
+func (a *App) tooltipLoop(ctx context.Context) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-a.refresh:
+		}
+		a.tooltip(a.countTooltip(ctx))
+	}
+}
+
+func (a *App) countTooltip(ctx context.Context) string {
+	if a.docker == nil {
+		return "Berth · Docker is not available"
+	}
+	ctx, cancel := context.WithTimeout(ctx, tooltipTimeout)
+	defer cancel()
+	cs, err := a.docker.Containers(ctx)
+	if err != nil {
+		return "Berth · Docker is not connected"
+	}
+	a.setRunning(cs)
+	return trayTooltip(cs)
+}
+
+// setVisible stops every stream but the events hub when the window hides
+// or minimises, and asks the frontend to reload when it comes back. Repeated
+// calls with the same value do nothing, so every platform signal for the
+// same change can call it.
+func (a *App) setVisible(visible bool) {
+	a.mu.Lock()
+	if a.visible == visible {
+		a.mu.Unlock()
+		return
+	}
+	a.visible = visible
+	a.mu.Unlock()
+
+	if !visible {
+		a.streams.stopAll()
+		a.emit(eventVisibility, false)
+		return
+	}
+	a.emit(eventVisibility, true)
+	a.emit(eventDockerChanged, events.Change{Containers: true, Images: true, Volumes: true, Resync: true})
+}
+
+func (a *App) isVisible() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.visible
+}
+
+func (a *App) setRunning(cs []docker.Container) {
+	ids := runningIDs(cs)
+	a.mu.Lock()
+	a.running = ids
+	a.mu.Unlock()
+}
+
+func (a *App) runningIDs() []string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return slices.Clone(a.running)
 }
 
 func (a *App) ready() error {
@@ -85,92 +239,95 @@ func requireID(id string) error {
 }
 
 // Engine returns the version and platform of the connected Docker Engine.
-func (a *App) Engine() (docker.Engine, error) {
+func (a *App) Engine(ctx context.Context) (docker.Engine, error) {
 	if err := a.ready(); err != nil {
 		return docker.Engine{}, err
 	}
-	return a.docker.Engine(a.ctx)
+	return a.docker.Engine(ctx)
 }
 
 // Containers returns all containers grouped by compose project.
-func (a *App) Containers() ([]compose.Group, error) {
+func (a *App) Containers(ctx context.Context) ([]compose.Group, error) {
 	if err := a.ready(); err != nil {
 		return nil, err
 	}
-	cs, err := a.docker.Containers(a.ctx)
+	cs, err := a.docker.Containers(ctx)
 	if err != nil {
 		return nil, err
 	}
+	a.setRunning(cs)
 	return compose.GroupContainers(cs), nil
 }
 
 // Container returns the details of one container.
-func (a *App) Container(id string) (docker.ContainerDetail, error) {
+func (a *App) Container(ctx context.Context, id string) (docker.ContainerDetail, error) {
 	if err := a.ready(); err != nil {
 		return docker.ContainerDetail{}, err
 	}
 	if err := requireID(id); err != nil {
 		return docker.ContainerDetail{}, err
 	}
-	return a.docker.Container(a.ctx, id)
+	return a.docker.Container(ctx, id)
 }
 
 // StartContainer starts one container.
-func (a *App) StartContainer(id string) error {
-	return a.each([]string{id}, a.docker.Start)
+func (a *App) StartContainer(ctx context.Context, id string) error {
+	return a.each(ctx, []string{id}, a.docker.Start)
 }
 
 // StopContainer stops one container.
-func (a *App) StopContainer(id string) error {
-	return a.each([]string{id}, a.docker.Stop)
+func (a *App) StopContainer(ctx context.Context, id string) error {
+	return a.each(ctx, []string{id}, a.docker.Stop)
 }
 
 // RestartContainer restarts one container.
-func (a *App) RestartContainer(id string) error {
-	return a.each([]string{id}, a.docker.Restart)
+func (a *App) RestartContainer(ctx context.Context, id string) error {
+	return a.each(ctx, []string{id}, a.docker.Restart)
 }
 
 // RemoveContainer removes one container; force also removes it while it
 // runs. The frontend confirms first.
-func (a *App) RemoveContainer(id string, force bool) error {
-	return a.each([]string{id}, func(ctx context.Context, id string) error {
+func (a *App) RemoveContainer(ctx context.Context, id string, force bool) error {
+	return a.each(ctx, []string{id}, func(ctx context.Context, id string) error {
 		return a.docker.Remove(ctx, id, force)
 	})
 }
 
 // StopContainers stops the given containers, for example a compose project.
-func (a *App) StopContainers(ids []string) error {
-	return a.each(ids, a.docker.Stop)
+func (a *App) StopContainers(ctx context.Context, ids []string) error {
+	return a.each(ctx, ids, a.docker.Stop)
 }
 
 // RestartContainers restarts the given containers.
-func (a *App) RestartContainers(ids []string) error {
-	return a.each(ids, a.docker.Restart)
+func (a *App) RestartContainers(ctx context.Context, ids []string) error {
+	return a.each(ctx, ids, a.docker.Restart)
 }
 
 // RemoveContainers removes the given stopped containers. The frontend
 // confirms first.
-func (a *App) RemoveContainers(ids []string) error {
-	return a.each(ids, func(ctx context.Context, id string) error {
+func (a *App) RemoveContainers(ctx context.Context, ids []string) error {
+	return a.each(ctx, ids, func(ctx context.Context, id string) error {
 		return a.docker.Remove(ctx, id, false)
 	})
 }
 
 // each runs action for every id and joins the errors, so one failing
 // container does not stop the others.
-func (a *App) each(ids []string, action func(ctx context.Context, id string) error) error {
+func (a *App) each(ctx context.Context, ids []string, action func(ctx context.Context, id string) error) error {
 	if err := a.ready(); err != nil {
 		return err
 	}
 	if len(ids) == 0 {
 		return errors.New("no containers selected")
 	}
-	var errs []error
 	for _, id := range ids {
 		if err := requireID(id); err != nil {
 			return err
 		}
-		if err := action(a.ctx, id); err != nil {
+	}
+	var errs []error
+	for _, id := range ids {
+		if err := action(ctx, id); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -178,15 +335,15 @@ func (a *App) each(ids []string, action func(ctx context.Context, id string) err
 }
 
 // Images returns all images with their sources.
-func (a *App) Images() ([]ImageView, error) {
+func (a *App) Images(ctx context.Context) ([]ImageView, error) {
 	if err := a.ready(); err != nil {
 		return nil, err
 	}
-	imgs, err := a.docker.Images(a.ctx)
+	imgs, err := a.docker.Images(ctx)
 	if err != nil {
 		return nil, err
 	}
-	cs, err := a.docker.Containers(a.ctx)
+	cs, err := a.docker.Containers(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -204,7 +361,7 @@ func (a *App) Images() ([]ImageView, error) {
 }
 
 // RemoveImages removes the given images. The frontend confirms first.
-func (a *App) RemoveImages(ids []string) error {
+func (a *App) RemoveImages(ctx context.Context, ids []string) error {
 	if err := a.ready(); err != nil {
 		return err
 	}
@@ -213,7 +370,7 @@ func (a *App) RemoveImages(ids []string) error {
 	}
 	var errs []error
 	for _, id := range ids {
-		if err := a.docker.RemoveImage(a.ctx, id); err != nil {
+		if err := a.docker.RemoveImage(ctx, id); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -221,15 +378,15 @@ func (a *App) RemoveImages(ids []string) error {
 }
 
 // Volumes returns all volumes with their sizes.
-func (a *App) Volumes() ([]docker.Volume, error) {
+func (a *App) Volumes(ctx context.Context) ([]docker.Volume, error) {
 	if err := a.ready(); err != nil {
 		return nil, err
 	}
-	return a.docker.Volumes(a.ctx)
+	return a.docker.Volumes(ctx)
 }
 
 // RemoveVolumes removes the given volumes. The frontend confirms first.
-func (a *App) RemoveVolumes(names []string) error {
+func (a *App) RemoveVolumes(ctx context.Context, names []string) error {
 	if err := a.ready(); err != nil {
 		return err
 	}
@@ -238,7 +395,7 @@ func (a *App) RemoveVolumes(names []string) error {
 	}
 	var errs []error
 	for _, name := range names {
-		if err := a.docker.RemoveVolume(a.ctx, name); err != nil {
+		if err := a.docker.RemoveVolume(ctx, name); err != nil {
 			errs = append(errs, err)
 		}
 	}
@@ -246,34 +403,109 @@ func (a *App) RemoveVolumes(names []string) error {
 }
 
 // WatchListStats turns the stats refresh of the containers list on while the
-// Containers screen is visible, and off when it goes away.
+// Containers screen is visible, and off when it goes away. It stays off
+// while the window is hidden.
 func (a *App) WatchListStats(on bool) {
+	if !on || a.stats == nil || !a.isVisible() {
+		a.streams.stop(streamListStats)
+		return
+	}
+	a.streams.start(streamListStats, func(ctx context.Context) {
+		a.stats.Poll(ctx, listStatsInterval, a.runningIDs, func(samples []stats.Sample) {
+			if ctx.Err() == nil {
+				a.emit(eventStatsList, samples)
+			}
+		})
+	})
 }
 
 // OpenContainer starts the stats stream of the container shown on the
 // details screen, replacing the previous one.
 func (a *App) OpenContainer(id string) error {
-	return errNotImplemented
+	if err := a.ready(); err != nil {
+		return err
+	}
+	if err := requireID(id); err != nil {
+		return err
+	}
+	if !a.isVisible() {
+		return nil
+	}
+	a.streams.start(streamContainerStats, func(ctx context.Context) {
+		err := a.stats.Stream(ctx, id, func(s stats.Sample) {
+			if ctx.Err() == nil {
+				a.emit(eventStatsContainer, s)
+			}
+		})
+		logStreamEnd(ctx, "stats", id, err)
+	})
+	return nil
 }
 
 // CloseContainer stops the streams of the details screen.
 func (a *App) CloseContainer() {
+	a.streams.stop(streamContainerStats)
 }
 
 // FollowLogs streams the last tail lines of a container and then new ones as
 // logs:lines events, replacing the previous stream.
 func (a *App) FollowLogs(id string, tail int) error {
-	return errNotImplemented
+	if err := a.ready(); err != nil {
+		return err
+	}
+	if err := requireID(id); err != nil {
+		return err
+	}
+	if !a.isVisible() {
+		return nil
+	}
+	a.streams.start(streamLogs, func(ctx context.Context) {
+		err := a.logs.Follow(ctx, id, tail, func(lines []logs.Line) {
+			if ctx.Err() == nil {
+				a.emit(eventLogsLines, LogBatch{ContainerID: id, Lines: lines})
+			}
+		})
+		logStreamEnd(ctx, "logs", id, err)
+	})
+	return nil
 }
 
 // StopLogs stops the log stream.
 func (a *App) StopLogs() {
+	a.streams.stop(streamLogs)
+}
+
+// logStreamEnd logs why a stream ended unless it was stopped on purpose.
+//
+// TODO(discuss): stream errors after the binding returned (no such
+// container, Engine gone) only reach the log; the frontend sees the stream
+// go quiet. Should they be pushed as an event, e.g. stream:error?
+func logStreamEnd(ctx context.Context, kind, id string, err error) {
+	if err != nil && ctx.Err() == nil {
+		log.Printf("%s stream of %s: %v", kind, id, err)
+	}
 }
 
 // ExportLogs writes the whole log of a container to a .log file in the
 // Downloads folder and returns its path.
-func (a *App) ExportLogs(id string) (string, error) {
-	return "", errNotImplemented
+func (a *App) ExportLogs(ctx context.Context, id string) (string, error) {
+	if err := a.ready(); err != nil {
+		return "", err
+	}
+	if err := requireID(id); err != nil {
+		return "", err
+	}
+	c, err := a.docker.Container(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	dir, err := a.desktop.DownloadsDir()
+	if err != nil {
+		return "", err
+	}
+	return exportLogFile(dir, exportFileName(c.Name, id, time.Now()), func(w io.Writer) error {
+		return a.logs.Export(ctx, id, w)
+	})
 }
 
 // OpenFolder opens a host folder, such as a bind mount source or a compose
@@ -286,12 +518,19 @@ func (a *App) OpenFolder(path string) error {
 }
 
 // OpenTerminal opens a terminal with a shell inside a running container.
-func (a *App) OpenTerminal(id string, shell string) error {
+func (a *App) OpenTerminal(ctx context.Context, id string, shell string) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
 	if err := requireID(id); err != nil {
 		return err
 	}
-	if shell == "" {
-		return errors.New("no shell selected")
+	if err := checkShell(shell); err != nil {
+		return err
 	}
-	return a.desktop.OpenTerminal([]string{"docker", "exec", "-it", id, shell})
+	c, err := a.docker.Container(ctx, id)
+	if err != nil {
+		return err
+	}
+	return a.desktop.OpenTerminal(execCommand(containerName(c.Name, id), shell))
 }
