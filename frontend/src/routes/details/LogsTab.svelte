@@ -1,7 +1,7 @@
 <script lang="ts">
   import { Events } from '@wailsio/runtime'
   import { onDestroy, onMount } from 'svelte'
-  import { LogsLines } from '../../../bindings/events'
+  import { LogsLines, StreamError } from '../../../bindings/events'
   import { App } from '../../../bindings/github.com/YahorSviarchkou/berth'
   import type { LogBatch } from '../../../bindings/github.com/YahorSviarchkou/berth'
   import type { Line } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/logs'
@@ -24,6 +24,8 @@
   let tail: number = $state(500)
   let filter = $state('')
   let exporting = $state(false)
+  // Why the stream stopped on its own, shown after the last line.
+  let stoppedError = $state('')
   let savedPath = $state('')
 
   // The buffer is mutated in place; `version` tells Svelte it changed.
@@ -61,6 +63,7 @@
   // `tail` lines again, so the buffer starts over.
   function startStream() {
     clear()
+    stoppedError = ''
     streaming = true
     gen = 0
     early = []
@@ -86,6 +89,8 @@
     void App.StopLogs().catch(() => {})
   }
 
+  const sameContainer = (other: string) => other === id || other.startsWith(id) || id.startsWith(other)
+
   function append(batch: LogBatch) {
     for (const l of batch.lines ?? []) {
       lines.push(l)
@@ -103,11 +108,21 @@
       if (gen === 0) early.push(batch)
       else if (batch.gen === gen) append(batch)
     })
+    const offError = Events.On(StreamError, (ev) => {
+      const e = ev.data
+      if (e.kind !== 'logs' || !streaming || !sameContainer(e.containerId)) return
+      // StopLogs is a no-op for the stream that failed, and stops a newer
+      // one in case the error was on its way while Follow restarted it.
+      stopStream()
+      follow = false
+      stoppedError = e.error
+    })
     const offResume = docker.onResume(() => {
       if (follow) startStream()
     })
     return () => {
       offLines()
+      offError()
       offResume()
     }
   })
@@ -229,15 +244,20 @@
   <div class="pane mono" bind:this={pane} onscroll={onScroll}>
     {#if view.list.length === 0}
       <div class="placeholder">
-        {#if lines.length > 0}No lines match the filter.{:else if follow}Waiting for log lines…{:else}Follow is off.{/if}
+        {#if lines.length > 0}No lines match the filter.{:else if stoppedError}Log stream stopped: {stoppedError}{:else if follow}Waiting
+          for log lines…{:else}Follow is off.{/if}
       </div>
     {:else}
-      <div class="sizer" style:height="{view.list.length * rowHeight + 24}px" style:min-width={width}>
+      {@const extra = stoppedError ? 1 : 0}
+      <div class="sizer" style:height="{(view.list.length + extra) * rowHeight + 24}px" style:min-width={width}>
         <div class="rows" style:transform="translateY({range.start * rowHeight}px)">
           {#each shown as l}
             <div class="line {levelClass(l.level)}">{#if timestamps}<span class="ts">{formatLogTime(l.time)}  </span>{/if}{l.text}</div>
           {/each}
         </div>
+        {#if stoppedError}
+          <div class="line stopped" style:top="{12 + view.list.length * rowHeight}px">Log stream stopped: {stoppedError}</div>
+        {/if}
       </div>
     {/if}
   </div>
@@ -342,6 +362,13 @@
 
   .ts {
     color: var(--text-muted);
+  }
+
+  .stopped {
+    position: absolute;
+    left: 14px;
+    color: var(--text-muted);
+    font-family: var(--font-sans);
   }
 
   .line.warn .ts,

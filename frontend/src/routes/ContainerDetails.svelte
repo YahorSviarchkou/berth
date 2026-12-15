@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Events } from '@wailsio/runtime'
-  import { StatsContainer } from '../../bindings/events'
+  import { StatsContainer, StreamError } from '../../bindings/events'
   import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
   import type { ContainerDetail } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
   import type { Sample } from '../../bindings/github.com/YahorSviarchkou/berth/internal/stats'
@@ -30,6 +30,8 @@
   let busy = $state(false)
   let sample = $state.raw<Sample | null>(null)
   let cpuHistory = $state.raw<number[]>([])
+  // The stats stream stopped on an error: the cards keep its last values.
+  let statsStale = $state(false)
 
   async function load() {
     try {
@@ -49,7 +51,12 @@
       const s = ev.data
       if (!sameContainer(s.id)) return
       sample = s
+      statsStale = false
       cpuHistory = [...cpuHistory, s.cpuPercent].slice(-historyLength)
+    })
+    const offError = Events.On(StreamError, (ev) => {
+      const e = ev.data
+      if (e.kind === 'stats' && sameContainer(e.containerId)) statsStale = true
     })
     const offChange = docker.onChange((c) => {
       if (c.containers || c.resync) void load()
@@ -60,6 +67,7 @@
     })
     return () => {
       offStats()
+      offError()
       offChange()
       offResume()
       void App.CloseContainer().catch(() => {})
@@ -75,6 +83,7 @@
   const envCount = $derived(detail?.env?.length ?? 0)
   const mountCount = $derived((detail?.mounts?.length ?? 0) + (detail?.tmpfs?.length ?? 0))
   const stats = $derived(running ? sample : null)
+  const stale = $derived(statsStale && stats !== null)
 
   const tabLabels = $derived<{ key: Tab; label: string }[]>([
     { key: 'logs', label: 'Logs' },
@@ -156,7 +165,7 @@
         </div>
       </div>
 
-      <div class="cards">
+      <div class="cards" class:stale title={stale ? 'Stats stopped updating' : undefined}>
         <div class="card">
           <div class="card-head"><span>CPU</span>{#if stats}<span>{stats.onlineCpus} {stats.onlineCpus === 1 ? 'core' : 'cores'}</span>{/if}</div>
           <div class="mono big">{stats ? formatPercent(stats.cpuPercent) : '—'}</div>
@@ -308,6 +317,10 @@
     display: flex;
     flex-wrap: wrap;
     gap: 12px;
+  }
+
+  .cards.stale {
+    opacity: 0.45;
   }
 
   .card-head {

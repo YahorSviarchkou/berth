@@ -24,6 +24,7 @@ declare module "@wailsio/runtime" {
             "logs:lines": main$0.LogBatch;
             "stats:container": stats$0.Sample;
             "stats:list": stats$0.Sample[] | null;
+            "stream:error": main$0.StreamError;
         }
     }
 }

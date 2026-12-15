@@ -75,3 +75,26 @@ func TestSetVisible(t *testing.T) {
 		t.Fatalf("show emitted %v, want %v", got, want)
 	}
 }
+
+func TestStreamEnded(t *testing.T) {
+	a := NewApp(nil, errors.New("no docker"), nil)
+	rec := &recorder{}
+	a.attach(rec.emit, func(string) {})
+
+	live := context.Background()
+	stopped, cancel := context.WithCancel(context.Background())
+	cancel()
+	errGone := errors.New("no such container: abc")
+
+	a.streamEnded(live, streamKindLogs, "abc", nil)
+	a.streamEnded(stopped, streamKindLogs, "abc", errGone)
+	if got := rec.take(); len(got) != 0 {
+		t.Fatalf("clean end or cancellation emitted %v", got)
+	}
+
+	a.streamEnded(live, streamKindStats, "abc", errGone)
+	want := []emitted{{eventStreamError, StreamError{Kind: "stats", ContainerID: "abc", Error: "no such container: abc"}}}
+	if got := rec.take(); !reflect.DeepEqual(got, want) {
+		t.Fatalf("error emitted %v, want %v", got, want)
+	}
+}

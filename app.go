@@ -29,7 +29,14 @@ const (
 	eventStatsList      = "stats:list"
 	eventStatsContainer = "stats:container"
 	eventLogsLines      = "logs:lines"
+	eventStreamError    = "stream:error"
 	eventVisibility     = "app:visibility"
+)
+
+// Kinds of stream a StreamError names.
+const (
+	streamKindLogs  = "logs"
+	streamKindStats = "stats"
 )
 
 const (
@@ -52,6 +59,16 @@ type LogBatch struct {
 	ContainerID string      `json:"containerId"`
 	Gen         uint64      `json:"gen"`
 	Lines       []logs.Line `json:"lines"`
+}
+
+// StreamError is the payload of the stream:error event: a stream stopped on
+// an error after its binding had returned. Kind is "logs" or "stats".
+// "list-stats" is kept for the list refresh, which today skips containers
+// that fail and never stops on an error, so it is not sent.
+type StreamError struct {
+	Kind        string `json:"kind"`
+	ContainerID string `json:"containerId"`
+	Error       string `json:"error"`
 }
 
 // ImageView is an image as the Images screen shows it, with its source.
@@ -452,7 +469,7 @@ func (a *App) OpenContainer(id string) error {
 				a.emit(eventStatsContainer, s)
 			}
 		})
-		logStreamEnd(ctx, "stats", id, err)
+		a.streamEnded(ctx, streamKindStats, id, err)
 	})
 	return nil
 }
@@ -484,7 +501,7 @@ func (a *App) FollowLogs(id string, tail int) (uint64, error) {
 				a.emit(eventLogsLines, LogBatch{ContainerID: id, Gen: gen, Lines: lines})
 			}
 		})
-		logStreamEnd(ctx, "logs", id, err)
+		a.streamEnded(ctx, streamKindLogs, id, err)
 	})
 	return gen, nil
 }
@@ -494,15 +511,14 @@ func (a *App) StopLogs() {
 	a.streams.stop(streamLogs)
 }
 
-// logStreamEnd logs why a stream ended unless it was stopped on purpose.
-//
-// TODO(discuss): stream errors after the binding returned (no such
-// container, Engine gone) only reach the log; the frontend sees the stream
-// go quiet. Should they be pushed as an event, e.g. stream:error?
-func logStreamEnd(ctx context.Context, kind, id string, err error) {
-	if err != nil && ctx.Err() == nil {
-		log.Printf("%s stream of %s: %v", kind, id, err)
+// streamEnded reports the error that ended a stream as a stream:error event,
+// unless the stream was stopped on purpose.
+func (a *App) streamEnded(ctx context.Context, kind, id string, err error) {
+	if err == nil || ctx.Err() != nil {
+		return
 	}
+	log.Printf("%s stream of %s: %v", kind, id, err)
+	a.emit(eventStreamError, StreamError{Kind: kind, ContainerID: id, Error: err.Error()})
 }
 
 // ExportLogs writes the whole log of a container to a .log file in the

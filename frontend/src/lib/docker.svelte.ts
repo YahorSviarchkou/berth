@@ -1,13 +1,13 @@
 import { Events } from '@wailsio/runtime'
 import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
 import type { ImageView } from '../../bindings/github.com/YahorSviarchkou/berth'
-import { DockerChanged, DockerState, StatsList } from '../../bindings/events'
+import { DockerChanged, DockerState, StatsList, StreamError } from '../../bindings/events'
 import type { Group } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
 import type { Container, Engine, Volume } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
 import type { Change } from '../../bindings/github.com/YahorSviarchkou/berth/internal/events'
 import type { Sample } from '../../bindings/github.com/YahorSviarchkou/berth/internal/stats'
 import { isStopped } from './containers'
-import { errorText } from './ui.svelte'
+import { errorText, toasts } from './ui.svelte'
 
 // Emitted by Go when the window is shown (true) or hidden to the tray (false).
 const AppVisibility = 'app:visibility'
@@ -135,6 +135,13 @@ class Docker {
       const next = { ...this.listStats }
       for (const s of ev.data ?? []) next[s.id] = s
       this.listStats = next
+    })
+
+    // The screen that owns the stream marks its own view; the toast says why.
+    Events.On(StreamError, (ev) => {
+      const e = ev.data
+      const what = e.kind === 'logs' ? 'Log stream' : 'Stats stream'
+      toasts.show(`${what} stopped: ${e.error}`, 'error')
     })
 
     Events.On(AppVisibility, (ev) => {

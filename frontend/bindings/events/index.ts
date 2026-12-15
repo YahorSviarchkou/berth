@@ -38,3 +38,8 @@ export const StatsContainer = "stats:container";
  */
 export const StatsList = "stats:list";
 
+/**
+ * Name of the custom event "stream:error".
+ */
+export const StreamError = "stream:error";
+

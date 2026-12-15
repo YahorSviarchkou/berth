@@ -44,3 +44,15 @@ export interface LogBatch {
     "gen": number;
     "lines": logs$0.Line[] | null;
 }
+
+/**
+ * StreamError is the payload of the stream:error event: a stream stopped on
+ * an error after its binding had returned. Kind is "logs" or "stats".
+ * "list-stats" is kept for the list refresh, which today skips containers
+ * that fail and never stops on an error, so it is not sent.
+ */
+export interface StreamError {
+    "kind": string;
+    "containerId": string;
+    "error": string;
+}

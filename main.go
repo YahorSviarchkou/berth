@@ -26,6 +26,7 @@ func init() {
 	application.RegisterEvent[[]stats.Sample]("stats:list")
 	application.RegisterEvent[stats.Sample]("stats:container")
 	application.RegisterEvent[LogBatch]("logs:lines")
+	application.RegisterEvent[StreamError]("stream:error")
 	// true when the window is shown again, false when it hides to the tray
 	// or minimises.
 	application.RegisterEvent[bool]("app:visibility")
