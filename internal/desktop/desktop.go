@@ -1,5 +1,6 @@
 // Package desktop holds everything that depends on the operating system:
-// opening folders and terminals, and the Downloads folder. Berth implements
+// opening folders and terminals, desktop notifications, and the Downloads
+// folder. Berth implements
 // it for Linux only; other systems get a stub so development builds run.
 package desktop
 
@@ -17,9 +18,12 @@ type Desktop interface {
 	OpenTerminal(command []string) error
 	// DownloadsDir returns the folder exports are written to.
 	DownloadsDir() (string, error)
+	// Notify shows a desktop notification. It needs the running Wails
+	// application.
+	Notify(title, body string) error
 }
 
 // New returns the Desktop for the current operating system.
 func New() Desktop {
-	return platform{}
+	return newPlatform()
 }

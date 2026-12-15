@@ -1,15 +1,27 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"sync"
+	"sync/atomic"
+
+	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
 
-type platform struct{}
+type platform struct {
+	notifier *notifier
+}
+
+func newPlatform() platform {
+	return platform{notifier: &notifier{}}
+}
 
 // TODO(linux): check on Ubuntu that xdg-open shows the folder in Files.
 func (platform) OpenFolder(path string) error {
@@ -56,6 +68,47 @@ func (platform) DownloadsDir() (string, error) {
 		out = nil
 	}
 	return downloadsDir(string(out), home), nil
+}
+
+// TODO(linux): check on Ubuntu that the notification shows in GNOME.
+func (p platform) Notify(title, body string) error {
+	return p.notifier.send(title, body)
+}
+
+// notifier sends notifications through the Wails notifications service over
+// D-Bus. The service is not registered with the application: it starts on
+// the first notification, since most runs never send one, and its D-Bus
+// connection then lives until the process exits.
+type notifier struct {
+	once  sync.Once
+	svc   *notifications.NotificationService
+	err   error
+	count atomic.Uint64
+}
+
+func (n *notifier) send(title, body string) error {
+	n.once.Do(func() {
+		svc := notifications.New()
+		if err := svc.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
+			n.err = fmt.Errorf("start notifications: %w", err)
+			return
+		}
+		n.svc = svc
+	})
+	if n.err != nil {
+		return n.err
+	}
+	err := n.svc.SendNotification(notifications.NotificationOptions{
+		// Each notification gets its own ID, so a new one never replaces an
+		// earlier one still on screen.
+		ID:    fmt.Sprintf("berth-%d", n.count.Add(1)),
+		Title: title,
+		Body:  body,
+	})
+	if err != nil {
+		return fmt.Errorf("send notification: %w", err)
+	}
+	return nil
 }
 
 // openFolderCommand is the command line that shows path in the file

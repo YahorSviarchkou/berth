@@ -10,11 +10,21 @@ import (
 
 type platform struct{}
 
+func newPlatform() platform {
+	return platform{}
+}
+
 func (platform) OpenFolder(path string) error {
 	return ErrUnsupported
 }
 
 func (platform) OpenTerminal(command []string) error {
+	return ErrUnsupported
+}
+
+// Notify does nothing here: on Windows the Wails notifications write toast
+// activator keys to the registry, which a development build should not do.
+func (platform) Notify(title, body string) error {
 	return ErrUnsupported
 }
 
