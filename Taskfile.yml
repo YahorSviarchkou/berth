@@ -29,6 +29,16 @@ tasks:
     cmds:
       - task: "{{.GOOS}}:run"
 
+  install:
+    summary: Builds Berth and installs it for the current user under ~/.local (Linux, no sudo)
+    cmds:
+      - task: linux:install
+
+  uninstall:
+    summary: Removes the files `install` put under ~/.local (Linux)
+    cmds:
+      - task: linux:uninstall
+
   dev:
     summary: Runs the application in development mode
     cmds:

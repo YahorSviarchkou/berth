@@ -5,6 +5,8 @@
 *.exe
 *.test
 *.out
+# Copied from build/linux/desktop by `wails3 task linux:generate:dotdesktop`
+/build/linux/berth.desktop
 
 # Frontend
 /frontend/node_modules/
