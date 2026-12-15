@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Name=Berth
+Comment=Lightweight desktop GUI for the Docker Engine
+Exec=berth
+Terminal=false
+Type=Application
+Icon=berth
+Categories=Development;Utility;
+StartupWMClass=berth

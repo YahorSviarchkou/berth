@@ -1,12 +1,16 @@
 # Wails / Go
-/build/bin/
+/bin/
+.task/
+.wails/
 *.exe
 *.test
 *.out
 
 # Frontend
 /frontend/node_modules/
-/frontend/dist/
+# dist stays as a folder so go:embed compiles before the first frontend build
+/frontend/dist/*
+!/frontend/dist/.gitkeep
 
 # Exported logs during manual testing
 *.log

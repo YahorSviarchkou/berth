@@ -1,0 +1,63 @@
+version: '3'
+
+vars:
+  APP_NAME: "berth"
+  BIN_DIR: "bin"
+  PACKAGE_MANAGER: '{{.PACKAGE_MANAGER | default "npm"}}'
+  VITE_PORT: '{{.WAILS_VITE_PORT | default 9245}}'
+  # Target OS: Linux is the product, Windows only runs `wails3 dev` while development happens there.
+  GOOS: '{{.GOOS | default OS}}'
+
+includes:
+  common: ./build/Taskfile.yml
+  windows: ./build/windows/Taskfile.yml
+  linux: ./build/linux/Taskfile.yml
+
+tasks:
+  build:
+    summary: Builds the application
+    cmds:
+      - task: "{{.GOOS}}:build"
+
+  package:
+    summary: Packages a production build of the application
+    cmds:
+      - task: "{{.GOOS}}:package"
+
+  run:
+    summary: Runs the application
+    cmds:
+      - task: "{{.GOOS}}:run"
+
+  dev:
+    summary: Runs the application in development mode
+    cmds:
+      - wails3 dev -config ./build/config.yml -port {{.VITE_PORT}}
+
+  test:
+    summary: Runs Go unit tests and vet
+    cmds:
+      - go vet ./...
+      - go test ./...
+
+  test:integration:
+    summary: Runs Go integration tests against the local Docker (only the berth-dev project)
+    cmds:
+      - go test -tags integration ./...
+
+  check:
+    summary: Runs every check that the CI runs
+    cmds:
+      - task: test
+      - task: common:install:frontend:deps
+      - npm --prefix frontend run check
+
+  stand:up:
+    summary: Starts the berth-dev test compose project
+    cmds:
+      - docker compose -f testdata/compose/compose.yaml up -d --build
+
+  stand:down:
+    summary: Removes the berth-dev test compose project and its volumes
+    cmds:
+      - docker compose -f testdata/compose/compose.yaml down -v
