@@ -58,6 +58,38 @@ class List<T> {
   }
 }
 
+// Volume sizes by name, measured by a separate slow call (system df).
+class VolumeSizes {
+  byName: Partial<Record<string, number>> = $state.raw({})
+  loading = $state(false)
+  // A load finished; known says it succeeded, so the sizes can be summed.
+  settled = $state(false)
+  known = $state(false)
+  readonly load = serial(async () => {
+    this.loading = true
+    try {
+      this.byName = (await App.VolumeSizes()) ?? {}
+      this.known = true
+    } catch {
+      // The sizes show as unknown; the list itself still works.
+      this.byName = {}
+      this.known = false
+    } finally {
+      this.loading = false
+      this.settled = true
+    }
+  })
+
+  // Bytes, or -1 when unknown.
+  of(name: string): number {
+    return this.byName[name] ?? -1
+  }
+
+  get pending(): boolean {
+    return this.loading || !this.settled
+  }
+}
+
 class Docker {
   connection: Connection = $state('connecting')
   engine: Engine | null = $state.raw(null)
@@ -66,6 +98,7 @@ class Docker {
   groups = new List<Group>(() => App.Containers())
   images = new List<ImageView>(() => App.Images())
   volumes = new List<Volume>(() => App.Volumes())
+  volumeSizes = new VolumeSizes()
 
   listStats: Record<string, Sample> = $state.raw({})
 

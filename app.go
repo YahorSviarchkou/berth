@@ -377,12 +377,22 @@ func (a *App) RemoveImages(ctx context.Context, ids []string) error {
 	return errors.Join(errs...)
 }
 
-// Volumes returns all volumes with their sizes.
+// Volumes returns all volumes without their sizes; VolumeSizes measures
+// them.
 func (a *App) Volumes(ctx context.Context) ([]docker.Volume, error) {
 	if err := a.ready(); err != nil {
 		return nil, err
 	}
 	return a.docker.Volumes(ctx)
+}
+
+// VolumeSizes returns the size of each volume by name, -1 when unknown. It
+// is slow, so only the Volumes screen calls it.
+func (a *App) VolumeSizes(ctx context.Context) (map[string]int64, error) {
+	if err := a.ready(); err != nil {
+		return nil, err
+	}
+	return a.docker.VolumeSizes(ctx)
 }
 
 // RemoveVolumes removes the given volumes. The frontend confirms first.

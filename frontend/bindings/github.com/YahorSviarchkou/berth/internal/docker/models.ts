@@ -113,7 +113,7 @@ export interface Volume {
     "created": string;
 
     /**
-     * Size is in bytes, -1 when the Engine did not report it.
+     * Size is always -1 here: VolumeSizes measures volumes separately.
      */
     "size": number;
     "labels": { [_ in string]?: string } | null;

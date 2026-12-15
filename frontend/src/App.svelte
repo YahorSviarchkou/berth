@@ -28,12 +28,15 @@
 
   const volumeTotals = $derived.by(() => {
     const items = docker.volumes.items
+    const sizes = docker.volumeSizes
     const known = (n: number) => (n > 0 ? n : 0)
-    const size = items.reduce((sum, v) => sum + known(v.size), 0)
+    const size = items.reduce((sum, v) => sum + known(sizes.of(v.name)), 0)
     const reclaimable = items
       .filter((v) => (v.usedBy ?? []).length === 0)
-      .reduce((sum, v) => sum + known(v.size), 0)
-    return { count: items.length, size, reclaimable }
+      .reduce((sum, v) => sum + known(sizes.of(v.name)), 0)
+    // Counts show at once; sizes only once system df has answered.
+    const sized = !sizes.pending && sizes.known
+    return { count: items.length, size, reclaimable, sized }
   })
 
   function plural(n: number, word: string): string {
@@ -101,9 +104,11 @@
         <div class="grow"></div>
         <span>Reclaimable: {formatBytes(imageTotals.reclaimable)}</span>
       {:else if section === 'volumes' && docker.volumes.loaded}
-        <span>{plural(volumeTotals.count, 'volume')} · {formatBytes(volumeTotals.size)}</span>
-        <div class="grow"></div>
-        <span>Reclaimable: {formatBytes(volumeTotals.reclaimable)}</span>
+        <span>{plural(volumeTotals.count, 'volume')}{volumeTotals.sized ? ` · ${formatBytes(volumeTotals.size)}` : ''}</span>
+        {#if volumeTotals.sized}
+          <div class="grow"></div>
+          <span>Reclaimable: {formatBytes(volumeTotals.reclaimable)}</span>
+        {/if}
       {/if}
     {/if}
   </footer>

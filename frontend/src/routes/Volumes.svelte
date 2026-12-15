@@ -18,15 +18,22 @@
   let query = $state('')
 
   const volumes = docker.volumes
+  const sizes = docker.volumeSizes
 
-  // Volumes() reads system df, which is slow: load only while this screen is
-  // open, and again only when Go says volumes changed.
-  $effect(() => {
+  // VolumeSizes() reads system df, which is slow: measure only while this
+  // screen is open, and again only when Go says volumes changed. The rows
+  // come from the fast Volumes() and show before the sizes.
+  function load() {
     void volumes.load()
+    void sizes.load()
+  }
+
+  $effect(() => {
+    load()
     const offChange = docker.onChange((c) => {
-      if (c.volumes || c.resync) void volumes.load()
+      if (c.volumes || c.resync) load()
     })
-    const offResume = docker.onResume(() => void volumes.load())
+    const offResume = docker.onResume(load)
     return () => {
       offChange()
       offResume()
@@ -52,7 +59,8 @@
   })
 
   const unused = $derived(volumes.items.filter((v) => !used(v)))
-  const unusedSize = $derived(unused.reduce((sum, v) => sum + known(v.size), 0))
+  const unusedSize = $derived(unused.reduce((sum, v) => sum + known(sizes.of(v.name)), 0))
+  const showUnusedSize = $derived(!sizes.pending && sizes.known && !volumes.loading)
 
   function displayName(v: Volume): string {
     return v.anonymous && v.name.length > 16 ? `${v.name.slice(0, 16)}…` : v.name
@@ -91,7 +99,7 @@
   <FilterChips options={chips} bind:value={filter} label="Filter volumes" />
   <div class="grow"></div>
   <button class="btn" disabled={unused.length === 0 || volumes.loading} onclick={removeUnused}>
-    <Icon name="trash" size={14} />Remove unused{volumes.loading ? '' : ` · ${formatBytes(unusedSize)}`}
+    <Icon name="trash" size={14} />Remove unused{showUnusedSize ? ` · ${formatBytes(unusedSize)}` : ''}
   </button>
 </div>
 
@@ -115,13 +123,14 @@
       </thead>
       <tbody>
         {#if !volumes.loaded && volumes.loading}
-          <tr><td colspan="7" class="empty"><Spinner /> Loading volumes and their sizes…</td></tr>
+          <tr><td colspan="7" class="empty"><Spinner /> Loading volumes…</td></tr>
         {:else if volumes.loaded && rows.length === 0}
           <tr><td colspan="7" class="empty">{volumes.items.length === 0 ? 'No volumes.' : 'No volumes match the filter.'}</td></tr>
         {/if}
         <VirtualRows items={rows} key={(v) => v.name} rowHeight={53} colspan={7}>
           {#snippet row(v: Volume)}
             {@const users = v.usedBy ?? []}
+            {@const size = sizes.of(v.name)}
             <tr class="row">
               <th scope="row" class="mono ellipsis" title={v.name}>
                 {displayName(v)}{#if v.anonymous}<span class="anon">&nbsp;anonymous</span>{/if}
@@ -138,7 +147,7 @@
                 </span>
               </td>
               <td class="mono">
-                {#if volumes.loading}<Spinner label="Measuring size" />{:else if v.size < 0}<span class="muted">—</span>{:else}{formatBytes(v.size)}{/if}
+                {#if sizes.pending}<Spinner label="Measuring size" />{:else if size < 0}<span class="muted">—</span>{:else}{formatBytes(size)}{/if}
               </td>
               <td class="ellipsis" title={users.join(', ')}>
                 {#if users.length > 0}

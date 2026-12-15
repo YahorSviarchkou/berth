@@ -171,7 +171,16 @@ export function StopLogs(): $CancellablePromise<void> {
 }
 
 /**
- * Volumes returns all volumes with their sizes.
+ * VolumeSizes returns the size of each volume by name, -1 when unknown. It
+ * is slow, so only the Volumes screen calls it.
+ */
+export function VolumeSizes(): $CancellablePromise<{ [_ in string]?: number } | null> {
+    return $Call.ByID(725013143);
+}
+
+/**
+ * Volumes returns all volumes without their sizes; VolumeSizes measures
+ * them.
  */
 export function Volumes(): $CancellablePromise<docker$0.Volume[] | null> {
     return $Call.ByID(416804156);
