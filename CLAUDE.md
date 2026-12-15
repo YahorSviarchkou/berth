@@ -1,0 +1,52 @@
+# Berth
+
+Lightweight desktop GUI for the native Docker Engine: see containers grouped by compose project, start, stop, restart and remove them, read logs, environment and mounts, clean up images and volumes. It replaces Docker Desktop for everyday work on an Ubuntu machine without a VM. Go, Wails, Svelte with TypeScript, the official Docker Go SDK.
+
+Private notes and links live in `local/`, which git ignores: `local/links.md` has the development plan and the UI design (every screen and the tray), `local/notes.md` working notes. Read them when a task needs that context. Never copy links or anything else from `local/` into tracked files.
+
+## Platforms
+
+- Target, and the only supported platform: Ubuntu with `docker-ce`. Berth is a Linux app; there is no Windows or macOS release.
+- Development, for now: Windows with Docker Desktop, with compose projects as test data. Berth must build and run there under `wails dev`, and everything that goes through the Docker API must work there, but Windows gets no features of its own.
+- OS-specific behaviour (opening folders, the terminal, the Downloads folder, the GNOME tray, `/var/lib/docker` paths) is written for Linux only, behind the split in `.claude/rules/platform.md`, and verified on Ubuntu.
+
+## Language
+
+English for everything in the repository and in the app: code, identifiers, comments, commit messages, docs, UI texts, agent config. The owner may write to you in Russian; answer in the owner's language.
+
+## Map
+
+Planned layout; folders appear as the stages of the plan land.
+
+| Path | What |
+|---|---|
+| `main.go`, `app.go` | Wails entry point and the bindings the frontend calls |
+| `internal/docker` | Lists and actions over the Docker SDK |
+| `internal/events` | One `/events` subscription, batching, fan-out to the frontend |
+| `internal/stats` | Stats for the list, refreshed while it is visible; a stream for the open container |
+| `internal/logs` | Log stream, ring buffer, copy and export |
+| `internal/compose` | Compose project paths from labels, Dockerfile paths from `build.context` and `build.dockerfile` |
+| `internal/desktop` | Linux only: open a folder, open a terminal, the Downloads folder, tray (`_linux.go`; `_other.go` stub for development builds) |
+| `frontend/` | Svelte + TypeScript + Vite UI (no SvelteKit), one route per screen of the design |
+| `.claude/` | Agent rules (`rules/`) and reference context (`context/`) |
+| `local/` | Private notes and links, ignored by git |
+
+Details: `.claude/context/architecture.md` (layers, data flow), `.claude/context/docker.md` (API endpoints and labels Berth relies on). Read them when the task touches those areas.
+
+## Commands
+
+The Wails CLI is `wails` (v2) or `wails3` (v3); the version is picked in stage 1 of the plan. Update this section then.
+
+- Run with hot reload: `wails dev` / `wails3 dev`
+- Build: `wails build` / `wails3 build`
+- Go tests: `go test ./...`; vet: `go vet ./...`; format: `gofmt -w .`
+- Frontend checks: `npm --prefix frontend run check`
+
+## Working agreements
+
+- Keep it light: streams only while their screen is visible, and no polling timers except one: the list stats refresh (about every 5 s, only while the Containers screen is visible and the window is shown). See the plan, section "Performance". A change that adds background work needs a reason in the PR.
+- Never call the Docker socket from the frontend and never open a network port: the frontend talks to Go through the Wails bindings only. The local `wails dev` server is the one exception, and only in development.
+- Destructive actions (remove, prune) always confirm and say what will be deleted.
+- Run `git status` before editing and never discard or stash changes you did not make.
+- No issue tracker: tasks come from the plan and the owner's requests. The agent runs git for the project: branches, commits, push, merges into `main` and history rewrites, without asking. Rules and conventions: `.claude/rules/git.md`.
+- Doubts found during a task go into a `// TODO(discuss): …` comment right away and into the task summary.
