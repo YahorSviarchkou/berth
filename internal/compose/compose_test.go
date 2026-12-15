@@ -1,0 +1,125 @@
+package compose
+
+import (
+	"reflect"
+	"testing"
+
+	"github.com/YahorSviarchkou/berth/internal/docker"
+)
+
+func TestProjectFromLabels(t *testing.T) {
+	tests := []struct {
+		name   string
+		labels map[string]string
+		want   Project
+		wantOK bool
+	}{
+		{name: "no labels", labels: nil},
+		{name: "no project label", labels: map[string]string{labelWorkingDir: "/srv/app"}},
+		{name: "empty project label", labels: map[string]string{labelProject: ""}},
+		{
+			name:   "project only",
+			labels: map[string]string{labelProject: "shop"},
+			want:   Project{Name: "shop", ConfigFiles: []string{}},
+			wantOK: true,
+		},
+		{
+			name: "full labels",
+			labels: map[string]string{
+				labelProject:     "shop",
+				labelWorkingDir:  "/srv/shop",
+				labelConfigFiles: "/srv/shop/compose.yaml, /srv/shop/compose.override.yaml,,",
+			},
+			want:   Project{Name: "shop", WorkingDir: "/srv/shop", ConfigFiles: []string{"/srv/shop/compose.yaml", "/srv/shop/compose.override.yaml"}},
+			wantOK: true,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := ProjectFromLabels(tt.labels)
+			if ok != tt.wantOK || !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got %+v, %v; want %+v, %v", got, ok, tt.want, tt.wantOK)
+			}
+		})
+	}
+}
+
+func ctr(name, project, service string, extra ...string) docker.Container {
+	labels := map[string]string{}
+	if project != "" {
+		labels[labelProject] = project
+	}
+	if service != "" {
+		labels[labelService] = service
+	}
+	for i := 0; i+1 < len(extra); i += 2 {
+		labels[extra[i]] = extra[i+1]
+	}
+	return docker.Container{Name: name, Labels: labels}
+}
+
+func names(g Group) []string {
+	out := []string{}
+	for _, c := range g.Containers {
+		out = append(out, c.Name)
+	}
+	return out
+}
+
+func TestGroupContainers(t *testing.T) {
+	type group struct {
+		project    Project
+		standalone bool
+		names      []string
+	}
+	tests := []struct {
+		name string
+		in   []docker.Container
+		want []group
+	}{
+		{name: "nothing", in: nil, want: []group{}},
+		{
+			name: "standalone only",
+			in:   []docker.Container{ctr("b", "", ""), ctr("a", "", "")},
+			want: []group{{standalone: true, names: []string{"b", "a"}}},
+		},
+		{
+			name: "projects by name, services inside, standalone last",
+			in: []docker.Container{
+				ctr("solo", "", ""),
+				ctr("shop-web-2", "shop", "web", labelWorkingDir, "/srv/shop", labelConfigFiles, "/srv/shop/compose.yaml"),
+				ctr("shop-db-1", "shop", "db"),
+				ctr("shop-web-1", "shop", "web"),
+				ctr("blog-app-1", "blog", "app", labelWorkingDir, "/srv/blog"),
+			},
+			want: []group{
+				{project: Project{Name: "blog", WorkingDir: "/srv/blog", ConfigFiles: []string{}}, names: []string{"blog-app-1"}},
+				{project: Project{Name: "shop", WorkingDir: "/srv/shop", ConfigFiles: []string{"/srv/shop/compose.yaml"}}, names: []string{"shop-db-1", "shop-web-1", "shop-web-2"}},
+				{standalone: true, names: []string{"solo"}},
+			},
+		},
+		{
+			name: "paths from a later container when the first lacks them",
+			in: []docker.Container{
+				ctr("x-a-1", "x", "a"),
+				ctr("x-b-1", "x", "b", labelWorkingDir, "/srv/x"),
+				ctr("x-c-1", "x", "c", labelWorkingDir, "/srv/other"),
+			},
+			want: []group{
+				{project: Project{Name: "x", WorkingDir: "/srv/x", ConfigFiles: []string{}}, names: []string{"x-a-1", "x-b-1", "x-c-1"}},
+			},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gs := GroupContainers(tt.in)
+			got := []group{}
+			for _, g := range gs {
+				got = append(got, group{project: g.Project, standalone: g.Standalone, names: names(g)})
+			}
+			if !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("got  %+v\nwant %+v", got, tt.want)
+			}
+		})
+	}
+}

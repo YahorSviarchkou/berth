@@ -1,0 +1,12 @@
+# Override fixture: later files win key by key inside build.
+services:
+  overridden:
+    build:
+      dockerfile: Dockerfile.override
+
+  overridden-string:
+    build: ./after
+
+  added-by-override:
+    build:
+      context: ./added

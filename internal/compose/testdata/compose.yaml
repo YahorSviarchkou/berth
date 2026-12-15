@@ -1,0 +1,72 @@
+# Fixture for DockerfilePath: one service per case.
+name: fixture
+
+x-build: &shared-build
+  context: ./shared
+  dockerfile: build/Dockerfile
+
+services:
+  image-only:
+    image: nginx:1.27-alpine
+
+  string-build:
+    build: ./app
+
+  map-build:
+    build:
+      context: ./src
+      dockerfile: docker/Dockerfile.dev
+
+  map-defaults:
+    build: {}
+
+  map-no-context:
+    build:
+      dockerfile: Dockerfile.prod
+
+  anchored:
+    build: *shared-build
+
+  overridden:
+    build:
+      context: ./base
+      dockerfile: Dockerfile
+
+  overridden-string:
+    build:
+      context: ./before
+      dockerfile: Dockerfile.custom
+
+  added-by-override:
+    image: example/added
+
+  inline:
+    build:
+      context: .
+      dockerfile_inline: |
+        FROM alpine:3.20
+
+  url-context:
+    build: https://github.com/example/app.git#main
+
+  git-context:
+    build:
+      context: git@github.com:example/app.git
+
+  interpolated-context:
+    build:
+      context: ${APP_DIR:-./app}
+
+  interpolated-dockerfile:
+    build:
+      context: ./app
+      dockerfile: Dockerfile.${ENV}
+
+  numeric-dockerfile:
+    build:
+      context: ./app
+      dockerfile: 42
+
+  list-build:
+    build:
+      - ./app

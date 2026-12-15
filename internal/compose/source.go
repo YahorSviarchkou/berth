@@ -1,0 +1,70 @@
+package compose
+
+import (
+	"strings"
+
+	"github.com/YahorSviarchkou/berth/internal/docker"
+)
+
+// Kinds of Source.
+const (
+	kindRegistry = "registry"
+	kindCompose  = "compose"
+	kindLabel    = "label"
+	kindLocal    = "local"
+)
+
+// Source tells where an image comes from.
+type Source struct {
+	// Kind is "registry", "compose", "label" or "local".
+	Kind string `json:"kind"`
+	// Registry is the full repository name for Kind "registry", with the
+	// registry host: docker.io/library/postgres, ghcr.io/owner/app.
+	Registry string `json:"registry"`
+	// Path is the Dockerfile path for Kind "compose" (empty when the compose
+	// files do not tell it), or the org.opencontainers.image.source value
+	// for Kind "label".
+	Path string `json:"path"`
+}
+
+// ImageSource detects where img comes from; projects maps compose project
+// names to projects, so images built by compose can point at their
+// Dockerfile.
+//
+// A repo digest means the image came from (or went to) a registry. Without
+// one, compose labels point at the Dockerfile of the service, then the OCI
+// source label is used, and anything else counts as built locally.
+func ImageSource(img docker.Image, projects map[string]Project) Source {
+	if len(img.RepoDigests) > 0 {
+		repo, _, _ := strings.Cut(img.RepoDigests[0], "@")
+		return Source{Kind: kindRegistry, Registry: normalizeRepository(repo)}
+	}
+	project, service := img.Labels[labelProject], img.Labels[labelService]
+	if project != "" && service != "" {
+		// An unknown path stays empty; the UI shows the source without it.
+		path, _ := DockerfilePath(projects[project], service)
+		return Source{Kind: kindCompose, Path: path}
+	}
+	if src := img.Labels[labelOCISource]; src != "" {
+		return Source{Kind: kindLabel, Path: src}
+	}
+	return Source{Kind: kindLocal}
+}
+
+// normalizeRepository expands a familiar repository name the way Docker
+// does: postgres → docker.io/library/postgres, dpage/pgadmin4 →
+// docker.io/dpage/pgadmin4. A first part with a dot or a port, or
+// "localhost", is a registry host and stays.
+func normalizeRepository(repo string) string {
+	host, rest, ok := strings.Cut(repo, "/")
+	if !ok || (!strings.ContainsAny(host, ".:") && host != "localhost") {
+		host, rest = "docker.io", repo
+	}
+	if host == "index.docker.io" {
+		host = "docker.io"
+	}
+	if host == "docker.io" && !strings.Contains(rest, "/") {
+		rest = "library/" + rest
+	}
+	return host + "/" + rest
+}
