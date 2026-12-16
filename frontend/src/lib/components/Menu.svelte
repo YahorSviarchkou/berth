@@ -20,8 +20,15 @@
     label,
     busy = false,
     busyTitle = '',
+    onopen,
     children,
-  }: { label: string; busy?: boolean; busyTitle?: string; children: Snippet<[() => void]> } = $props()
+  }: {
+    label: string
+    busy?: boolean
+    busyTitle?: string
+    onopen?: () => void
+    children: Snippet<[() => void]>
+  } = $props()
 
   const id = nextId++
   const popId = `menu-${id}`
@@ -44,6 +51,7 @@
       return
     }
     openMenu = id
+    onopen?.()
     await tick()
     place()
     // Opened from the keyboard: start on the first item.
@@ -71,7 +79,11 @@
   }
 
   $effect(() => {
-    if (!open) return
+    if (!open || !pop) return
+    // Items that change while it is open (a run starts, scenarios load)
+    // change its size.
+    const sized = new ResizeObserver(() => place())
+    sized.observe(pop)
     const away = (e: PointerEvent) => {
       if (root && !root.contains(e.target as Node)) close(false)
     }
@@ -80,6 +92,7 @@
     window.addEventListener('resize', reflow)
     window.addEventListener('scroll', reflow, true)
     return () => {
+      sized.disconnect()
       document.removeEventListener('pointerdown', away)
       window.removeEventListener('resize', reflow)
       window.removeEventListener('scroll', reflow, true)
@@ -137,7 +150,8 @@
       style:top="{pos.top}px"
       style:max-height={pos.maxHeight ? `${pos.maxHeight}px` : undefined}
     >
-      {@render children(() => close(false))}
+      <!-- An item closes the menu and hands focus back to the trigger, so a dialog it opens returns there. -->
+      {@render children(() => close(true))}
     </div>
   {/if}
 </div>

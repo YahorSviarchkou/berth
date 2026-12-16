@@ -245,6 +245,7 @@
             <GroupMenu
               project={group.project}
               running={running.length}
+              {partial}
               busy={busyIn(group)}
               onrestart={() => act(running.map((c) => c.id), () => App.RestartContainers(running.map((c) => c.id)))}
               onremove={() => askRemove(group)}

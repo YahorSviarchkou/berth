@@ -74,7 +74,7 @@
         <button
           class="btn small"
           disabled={busy}
-          title={busy ? 'A run of this project is going' : 'docker compose up -d: every service without a profile; stops nothing'}
+          title={busy ? 'A run of this project is going' : 'docker compose up -d: the services without a profile, and COMPOSE_PROFILES; stops nothing'}
           onclick={() => scenarios.upAll(g.project)}
         >
           <Icon name="play" size={14} />Up all

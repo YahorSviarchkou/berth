@@ -4,5 +4,6 @@
 export type {
     Done,
     Output,
+    Run,
     Scenario
 } from "./models.js";

@@ -3,7 +3,7 @@ import { SvelteSet } from 'svelte/reactivity'
 import { ScenarioDone, ScenarioOutput } from '../../bindings/events'
 import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
 import type { Project, Service } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
-import type { Scenario } from '../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
+import type { Run, Scenario } from '../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
 import { isRunning } from './containers'
 import { docker } from './docker.svelte'
 import { confirm, errorText, layout, toasts } from './ui.svelte'
@@ -16,7 +16,8 @@ export type RunAction = 'up' | 'stop' | 'up-all'
 
 export type RunState = {
   id: string
-  // Empty until the call that started the run has returned.
+  // Empty until the call that started the run has returned, or until
+  // ScenarioRuns names it after a reload.
   scenario: string
   project: string
   action: RunAction
@@ -99,12 +100,32 @@ class Scenarios {
       const run = this.run(ev.data.runId)
       run.done = true
       run.error = ev.data.error
-      // Not started by this window yet: begin() shows it in the panel.
-      if (!run.project) return
-      this.settle(run)
+      if (run.project) this.settle(run)
+      // Unknown: a begin() that is still waiting may own it, else nobody.
+      else if (this.starting.size === 0) this.drop(run.id)
     })
 
     void this.load()
+    void this.loadRuns()
+  }
+
+  // Runs that were going before the window was reloaded: they hold their
+  // projects in Go, so busy() has to see them.
+  private async loadRuns() {
+    let list: Run[]
+    try {
+      list = (await App.ScenarioRuns()) ?? []
+    } catch {
+      return
+    }
+    for (const r of list) {
+      const run = this.run(r.id)
+      if (run.project) continue
+      run.scenario = r.name
+      run.project = r.project
+      run.action = r.action as RunAction
+      if (run.done) this.settle(run)
+    }
   }
 
   async load() {
@@ -160,8 +181,16 @@ class Scenarios {
   }
 
   // The run of the project that is going, if any.
-  activeRun(project?: string): RunState | undefined {
-    return Object.values(this.runs).find((r) => !r.done && r.project !== '' && (!project || r.project === project))
+  activeRun(project: string): RunState | undefined {
+    return Object.values(this.runs).find((r) => !r.done && r.project === project)
+  }
+
+  // The newest run that is going while the panel shows another one or
+  // nothing: the footer leads to it.
+  get hiddenRun(): RunState | undefined {
+    return Object.values(this.runs)
+      .filter((r) => !r.done && r.project !== '' && r.id !== this.shown)
+      .sort((a, b) => Number(b.id) - Number(a.id))[0]
   }
 
   // Projects a new scenario can be made for: those with containers, and
@@ -202,6 +231,10 @@ class Scenarios {
       toasts.error(err)
     } finally {
       this.starting.delete(project)
+      // Ends of runs no window claimed, kept while a start was pending.
+      if (this.starting.size === 0) {
+        for (const r of Object.values(this.runs)) if (r.done && !r.project) this.drop(r.id)
+      }
     }
   }
 

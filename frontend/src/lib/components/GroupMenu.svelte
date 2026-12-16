@@ -14,6 +14,7 @@
   let {
     project,
     running,
+    partial = false,
     busy,
     onrestart,
     onremove,
@@ -21,6 +22,8 @@
     project: Project
     // Containers of the group that run.
     running: number
+    // A search or filter hides some of the group: Restart all says how many.
+    partial?: boolean
     // An action on the group's containers is under way.
     busy: boolean
     onrestart: () => void
@@ -42,7 +45,7 @@
     fn()
   }
 
-  const upAllTitle = 'docker compose up -d: every service without a profile; stops nothing'
+  const upAllTitle = 'docker compose up -d: the services without a profile, and COMPOSE_PROFILES; stops nothing'
 
   function scenarioTitle(sc: Scenario): string {
     if (runBusy) return 'A run of this project is going'
@@ -51,7 +54,13 @@
   }
 </script>
 
-<Menu label="More actions for {project.name}" busy={runBusy} busyTitle="A run of {project.name} is going">
+<!-- Opening re-reads the scenarios, so a file edited by hand shows. -->
+<Menu
+  label="More actions for {project.name}"
+  busy={runBusy}
+  busyTitle="A run of {project.name} is going"
+  onopen={() => void scenarios.load()}
+>
   {#snippet children(close)}
     {#if active}
       <button class="menu-item" onclick={() => pick(false, close, () => scenarios.show(active.id))}>
@@ -66,7 +75,7 @@
       title={running === 0 ? 'Nothing in this project runs' : busy ? 'An action is under way' : undefined}
       onclick={() => pick(running === 0 || busy, close, onrestart)}
     >
-      <span class="lead"><Icon name="restart" size={13} /></span>Restart all
+      <span class="lead"><Icon name="restart" size={13} /></span>Restart all{partial && running > 0 ? ` ${running}` : ''}
     </button>
     <button
       class="menu-item"

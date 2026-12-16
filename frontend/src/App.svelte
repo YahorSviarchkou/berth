@@ -31,10 +31,7 @@
   const section = $derived(route.name === 'container' ? 'containers' : route.name)
 
   // A run the panel does not show: the footer leads back to it.
-  const hiddenRun = $derived.by(() => {
-    const run = scenarios.activeRun()
-    return run && scenarios.shown !== run.id ? run : undefined
-  })
+  const hiddenRun = $derived(scenarios.hiddenRun)
 
   const containerMemory = $derived(Object.values(docker.listStats).reduce((sum, s) => sum + s.memUsage, 0))
 

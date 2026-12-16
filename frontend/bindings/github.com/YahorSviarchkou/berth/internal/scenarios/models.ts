@@ -24,6 +24,25 @@ export interface Output {
 }
 
 /**
+ * Run names a started run.
+ */
+export interface Run {
+    "id": string;
+    "scenarioId": string;
+
+    /**
+     * Name is the scenario's name, or the project's for Up all.
+     */
+    "name": string;
+    "project": string;
+
+    /**
+     * Action is "up", "stop" or "up-all".
+     */
+    "action": string;
+}
+
+/**
  * Scenario is a saved subset of the services of one compose project that
  * comes up with one click.
  */
@@ -39,8 +58,9 @@ export interface Scenario {
     "services": string[] | null;
 
     /**
-     * StopOthers stops the project's other services after Up, all but the
-     * scenario's services and what they depend on.
+     * StopOthers makes Up first stop the project's other services, all but
+     * the scenario's services and what they depend on, and then bring the
+     * scenario up.
      */
     "stopOthers": boolean;
 }

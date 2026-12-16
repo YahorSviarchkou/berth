@@ -221,6 +221,14 @@ export function SaveScenario(sc: scenarios$0.Scenario): $CancellablePromise<scen
 }
 
 /**
+ * ScenarioRuns returns the scenario runs that are going, oldest first; a
+ * window that was reloaded picks up the runs it started before.
+ */
+export function ScenarioRuns(): $CancellablePromise<scenarios$0.Run[] | null> {
+    return $Call.ByID(699509513);
+}
+
+/**
  * Scenarios returns every saved scenario, by project and name.
  */
 export function Scenarios(): $CancellablePromise<scenarios$0.Scenario[] | null> {
@@ -273,9 +281,9 @@ export function StopScenario(id: string): $CancellablePromise<string> {
 }
 
 /**
- * UpAll brings up a compose project as `docker compose up -d` does: every
- * service not behind a profile, with its dependencies, stopping nothing.
- * It returns the ID of the run, as RunScenario does, and shares its one run
+ * UpAll brings up a compose project with a plain `docker compose up -d`:
+ * compose picks the services, so COMPOSE_PROFILES applies; nothing is
+ * stopped. It returns the ID of the run, as RunScenario does, and shares its one run
  * per project.
  */
 export function UpAll(project: compose$0.Project): $CancellablePromise<string> {
