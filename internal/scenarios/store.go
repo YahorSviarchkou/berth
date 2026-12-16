@@ -14,10 +14,16 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/YahorSviarchkou/berth/internal/apps"
+	"github.com/YahorSviarchkou/berth/internal/compose"
 )
 
 // fileVersion is the format of the scenarios file this Berth writes.
-const fileVersion = 1
+// Version 2 added projects and apps; a version 1 file reads as one without
+// them and is written as version 2 on the next change, which an older
+// Berth then refuses instead of dropping them.
+const fileVersion = 2
 
 // ErrNotFound means no scenario has the given ID.
 var ErrNotFound = errors.New("scenario not found")
@@ -25,11 +31,15 @@ var ErrNotFound = errors.New("scenario not found")
 type file struct {
 	Version   int        `json:"version"`
 	Scenarios []Scenario `json:"scenarios"`
+	// Projects are compose projects opened with Open…, so they can be
+	// brought up while nothing of them runs.
+	Projects []compose.Project `json:"projects"`
+	Apps     []apps.App        `json:"apps"`
 }
 
-// DefaultPath is where scenarios live: berth/scenarios.json in the user's
-// config folder (~/.config on Linux). They are personal, so never in the
-// project's own files.
+// DefaultPath is where scenarios, opened projects and Dockerfile apps
+// live: berth/scenarios.json in the user's config folder (~/.config on
+// Linux). They are personal, so never in the project's own files.
 func DefaultPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
@@ -38,7 +48,8 @@ func DefaultPath() (string, error) {
 	return filepath.Join(dir, "berth", "scenarios.json"), nil
 }
 
-// Store keeps scenarios in one JSON file. Every call reads the file again
+// Store keeps scenarios, opened projects and Dockerfile apps in one JSON
+// file. Every call reads the file again
 // when its time or size changed, so edits made by hand while Berth runs are
 // kept; every change writes it whole, through a temporary file and a
 // rename, so a crash never leaves half a file. A file it cannot read stays
@@ -49,7 +60,7 @@ type Store struct {
 	mu     sync.Mutex
 	loaded bool
 	stamp  stamp
-	items  []Scenario
+	data   file
 	newID  func() string
 }
 
@@ -95,7 +106,7 @@ func (s *Store) List() ([]Scenario, error) {
 	if err := s.load(); err != nil {
 		return nil, err
 	}
-	out := slices.Clone(s.items)
+	out := slices.Clone(s.data.Scenarios)
 	slices.SortFunc(out, func(a, b Scenario) int {
 		return cmp.Or(
 			cmp.Compare(a.Project.Name, b.Project.Name),
@@ -117,7 +128,7 @@ func (s *Store) Get(id string) (Scenario, error) {
 	if i < 0 {
 		return Scenario{}, ErrNotFound
 	}
-	sc := s.items[i]
+	sc := s.data.Scenarios[i]
 	sc.Services = slices.Clone(sc.Services)
 	return sc, nil
 }
@@ -133,7 +144,7 @@ func (s *Store) Save(sc Scenario) (Scenario, error) {
 	if err := s.load(); err != nil {
 		return Scenario{}, err
 	}
-	items := slices.Clone(s.items)
+	items := slices.Clone(s.data.Scenarios)
 	i := -1
 	if sc.ID == "" {
 		sc.ID = s.newID()
@@ -150,10 +161,11 @@ func (s *Store) Save(sc Scenario) (Scenario, error) {
 	} else {
 		items[i] = sc
 	}
-	if err := s.write(items); err != nil {
+	f := s.data
+	f.Scenarios = items
+	if err := s.write(f); err != nil {
 		return Scenario{}, err
 	}
-	s.items = items
 	return sc, nil
 }
 
@@ -168,16 +180,13 @@ func (s *Store) Delete(id string) error {
 	if i < 0 {
 		return ErrNotFound
 	}
-	items := slices.Delete(slices.Clone(s.items), i, i+1)
-	if err := s.write(items); err != nil {
-		return err
-	}
-	s.items = items
-	return nil
+	f := s.data
+	f.Scenarios = slices.Delete(slices.Clone(s.data.Scenarios), i, i+1)
+	return s.write(f)
 }
 
 func (s *Store) index(id string) int {
-	return slices.IndexFunc(s.items, func(sc Scenario) bool { return sc.ID == id })
+	return slices.IndexFunc(s.data.Scenarios, func(sc Scenario) bool { return sc.ID == id })
 }
 
 // load reads the file unless it is unchanged since the last read or
@@ -197,7 +206,7 @@ func (s *Store) load() error {
 	}
 	s.loaded = false
 	if !st.exists {
-		s.items, s.stamp, s.loaded = nil, st, true
+		s.data, s.stamp, s.loaded = file{}, st, true
 		return nil
 	}
 	data, err := os.ReadFile(s.path)
@@ -211,36 +220,46 @@ func (s *Store) load() error {
 	if f.Version > fileVersion {
 		return fmt.Errorf("scenarios file %s is from a newer Berth (version %d): update Berth", s.path, f.Version)
 	}
-	s.items, s.stamp, s.loaded = f.Scenarios, st, true
-	if s.fixIDs(s.items) {
+	s.data, s.stamp, s.loaded = f, st, true
+	if fixIDs(s.data.Scenarios, s.newID, func(sc *Scenario) *string { return &sc.ID }) ||
+		fixIDs(s.data.Apps, s.newID, func(a *apps.App) *string { return &a.ID }) {
 		// Written back at once, so the new IDs survive a reload and a
 		// restart. If the write fails they still hold until the file
 		// changes; the next Save tries again.
-		_ = s.write(s.items)
+		_ = s.write(s.data)
 	}
 	return nil
 }
 
-// fixIDs gives scenarios of a hand-edited file without an ID, or with one
-// another scenario already has, a new ID, and reports whether it did.
-func (s *Store) fixIDs(items []Scenario) bool {
+// fixIDs gives items of a hand-edited file without an ID, or with one
+// another item already has, a new ID, and reports whether it did.
+func fixIDs[T any](items []T, newID func() string, id func(*T) *string) bool {
 	seen := make(map[string]bool, len(items))
 	fixed := false
 	for i := range items {
-		for items[i].ID == "" || seen[items[i].ID] {
-			items[i].ID = s.newID()
+		p := id(&items[i])
+		for *p == "" || seen[*p] {
+			*p = newID()
 			fixed = true
 		}
-		seen[items[i].ID] = true
+		seen[*p] = true
 	}
 	return fixed
 }
 
-func (s *Store) write(items []Scenario) error {
-	if items == nil {
-		items = []Scenario{}
+// write writes f whole and makes it the store's state.
+func (s *Store) write(f file) error {
+	f.Version = fileVersion
+	if f.Scenarios == nil {
+		f.Scenarios = []Scenario{}
 	}
-	data, err := json.MarshalIndent(file{Version: fileVersion, Scenarios: items}, "", "  ")
+	if f.Projects == nil {
+		f.Projects = []compose.Project{}
+	}
+	if f.Apps == nil {
+		f.Apps = []apps.App{}
+	}
+	data, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {
 		return fmt.Errorf("save scenarios: %w", err)
 	}
@@ -268,6 +287,7 @@ func (s *Store) write(items []Scenario) error {
 	if err := os.Rename(tmp.Name(), s.path); err != nil {
 		return fmt.Errorf("save scenarios: %w", err)
 	}
+	s.data = f
 	st, err := s.statFile()
 	if err != nil {
 		return err

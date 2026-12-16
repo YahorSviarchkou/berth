@@ -3,6 +3,7 @@ package scenarios
 import (
 	"context"
 	"errors"
+	"fmt"
 	"reflect"
 	"slices"
 	"strings"
@@ -67,6 +68,27 @@ func (f *fakeCompose) Stop(_ context.Context, _ compose.Project, services []stri
 	f.record("stop " + strings.Join(services, " "))
 	onLine("Container stopped")
 	return f.stopErr
+}
+
+func (f *fakeCompose) UpSpec(_ context.Context, p compose.Project, spec []byte, recreate bool, onLine func(string)) error {
+	f.record(fmt.Sprintf("up spec %s recreate=%v %d bytes", p.Name, recreate, len(spec)))
+	onLine("Container up")
+	return f.upErr
+}
+
+func (f *fakeCompose) StartSpec(_ context.Context, p compose.Project, _ []byte, onLine func(string)) error {
+	f.record("start spec " + p.Name)
+	return nil
+}
+
+func (f *fakeCompose) StopSpec(_ context.Context, p compose.Project, _ []byte, onLine func(string)) error {
+	f.record("stop spec " + p.Name)
+	return f.stopErr
+}
+
+func (f *fakeCompose) DownSpec(_ context.Context, p compose.Project, _ []byte, removeImage bool, onLine func(string)) error {
+	f.record(fmt.Sprintf("down spec %s image=%v", p.Name, removeImage))
+	return nil
 }
 
 var errFinished = errors.New("finished")

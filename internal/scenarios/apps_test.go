@@ -1,0 +1,296 @@
+package scenarios
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/YahorSviarchkou/berth/internal/apps"
+	"github.com/YahorSviarchkou/berth/internal/compose"
+)
+
+func dockerApp(t *testing.T, name string) apps.App {
+	t.Helper()
+	dir := t.TempDir()
+	df := filepath.Join(dir, "Dockerfile")
+	if err := os.WriteFile(df, []byte("FROM alpine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return apps.App{ID: "a1", Name: name, Dockerfile: df, Context: dir}
+}
+
+func TestRunApp(t *testing.T) {
+	tests := []struct {
+		action string
+		image  bool
+		call   string
+	}{
+		{AppUp, false, "up spec web recreate=false"},
+		{AppRebuild, false, "up spec web recreate=true"},
+		{AppStart, false, "start spec web"},
+		{AppStop, false, "stop spec web"},
+		{AppRemove, true, "down spec web image=true"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.action, func(t *testing.T) {
+			f := &fakeCompose{}
+			r, rec := newRunner(t, f)
+			afterRan := false
+			run, err := r.RunApp(dockerApp(t, "web"), AppRun{Action: tt.action, RemoveImage: tt.image, After: func(context.Context, func(string)) error {
+				afterRan = true
+				return nil
+			}})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if run.AppID != "a1" || run.Project != "web" || run.Name != "web" || run.Action != tt.action {
+				t.Errorf("Run = %+v", run)
+			}
+			if d := rec.wait(t); d.Error != "" {
+				t.Fatalf("Done = %+v", d)
+			}
+			if len(f.calls) != 1 || !strings.HasPrefix(f.calls[0], tt.call) {
+				t.Errorf("calls = %q, want %q", f.calls, tt.call)
+			}
+			if !afterRan {
+				t.Error("After did not run")
+			}
+		})
+	}
+}
+
+func TestRunAppErrors(t *testing.T) {
+	f := &fakeCompose{upErr: errors.New("docker compose up: failed to solve")}
+	r, rec := newRunner(t, f)
+	afterRan := false
+	after := func(context.Context, func(string)) error { afterRan = true; return nil }
+	if _, err := r.RunApp(dockerApp(t, "web"), AppRun{Action: AppUp, After: after}); err != nil {
+		t.Fatal(err)
+	}
+	if d := rec.wait(t); d.Error != "docker compose up: failed to solve" || afterRan {
+		t.Errorf("Done = %+v, After ran: %v", d, afterRan)
+	}
+
+	f = &fakeCompose{}
+	r, rec = newRunner(t, f)
+	if _, err := r.RunApp(dockerApp(t, "web"), AppRun{Action: AppStop, After: func(context.Context, func(string)) error {
+		return errors.New("remove volume data: in use")
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if d := rec.wait(t); d.Error != "remove volume data: in use" {
+		t.Errorf("Done = %+v, want After's error", d)
+	}
+
+	// A Dockerfile that is gone fails before compose runs.
+	a := dockerApp(t, "web")
+	a.Dockerfile = filepath.Join(a.Context, "gone")
+	if _, err := r.RunApp(a, AppRun{Action: AppRebuild}); err != nil {
+		t.Fatal(err)
+	}
+	if d := rec.wait(t); !strings.Contains(d.Error, "dockerfile not found") || len(f.calls) != 1 {
+		t.Errorf("Done = %+v, calls %q", d, f.calls)
+	}
+
+	if _, err := r.RunApp(dockerApp(t, "web"), AppRun{Action: "explode"}); err == nil {
+		t.Error("an unknown action started")
+	}
+	if _, err := r.RunApp(dockerApp(t, "Web"), AppRun{Action: AppUp}); err == nil {
+		t.Error("an invalid app started")
+	}
+}
+
+func TestRunAppSharesTheProjectLock(t *testing.T) {
+	f := &fakeCompose{services: shop, block: true, started: make(chan struct{})}
+	r, rec := newRunner(t, f)
+	sc := scenario(t, []string{"auth"}, false)
+	run, err := r.Up(sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-f.started
+	if _, err := r.RunApp(dockerApp(t, "shop"), AppRun{Action: AppUp}); err == nil {
+		t.Error("an app run started while its project was busy")
+	}
+	r.Cancel(run.ID)
+	rec.wait(t)
+}
+
+func TestStoreProjects(t *testing.T) {
+	s, path := newTestStore(t)
+	shop := project(t, "shop")
+	if _, err := s.AddProject(shop); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.AddProject(project(t, "blog")); err != nil {
+		t.Fatal(err)
+	}
+	moved := project(t, "shop")
+	if _, err := s.AddProject(moved); err != nil {
+		t.Fatal(err)
+	}
+	list, err := NewStore(path).Projects()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].Name != "blog" || !reflect.DeepEqual(list[1], moved) {
+		t.Errorf("Projects = %+v; want blog and the moved shop", list)
+	}
+	if _, err := s.AddProject(compose.Project{Name: "Bad", WorkingDir: shop.WorkingDir}); err == nil {
+		t.Error("an invalid project was added")
+	}
+	if err := s.ForgetProject("blog"); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ForgetProject("never"); err != nil {
+		t.Errorf("forgetting an unknown project: %v", err)
+	}
+	if list, _ := s.Projects(); len(list) != 1 || list[0].Name != "shop" {
+		t.Errorf("after forget: %+v", list)
+	}
+}
+
+func TestStoreApps(t *testing.T) {
+	s, path := newTestStore(t)
+	web := dockerApp(t, "web")
+	web.ID = ""
+	web.BuiltAt = 42
+	saved, err := s.SaveApp(web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if saved.ID != "id1" || saved.BuiltAt != 0 || saved.Restart != "no" {
+		t.Errorf("SaveApp = %+v", saved)
+	}
+
+	at := time.UnixMilli(1_700_000_000_000)
+	if err := s.MarkBuilt(saved.ID, at); err != nil {
+		t.Fatal(err)
+	}
+	// The form's copy does not know the build time; saving keeps it.
+	saved.Restart = "always"
+	again, err := s.SaveApp(saved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.BuiltAt != at.UnixMilli() || again.Restart != "always" {
+		t.Errorf("after edit: %+v", again)
+	}
+	// A rename is a new project: nothing of it was built.
+	again.Name = "web2"
+	if renamed, err := s.SaveApp(again); err != nil || renamed.BuiltAt != 0 {
+		t.Errorf("after rename: %+v, %v", renamed, err)
+	}
+
+	got, err := NewStore(path).App(saved.ID)
+	if err != nil || got.Name != "web2" {
+		t.Errorf("App = %+v, %v", got, err)
+	}
+	if _, err := s.App("nope"); !errors.Is(err, apps.ErrNotFound) {
+		t.Errorf("App(nope) = %v", err)
+	}
+	if err := s.MarkBuilt("nope", at); !errors.Is(err, apps.ErrNotFound) {
+		t.Errorf("MarkBuilt(nope) = %v", err)
+	}
+	unknown := dockerApp(t, "x")
+	unknown.ID = "nope"
+	if _, err := s.SaveApp(unknown); !errors.Is(err, apps.ErrNotFound) {
+		t.Errorf("SaveApp of an unknown ID = %v", err)
+	}
+
+	if err := s.DeleteApp(saved.ID); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := s.Apps(); len(list) != 0 {
+		t.Errorf("after delete: %+v", list)
+	}
+	if err := s.DeleteApp(saved.ID); !errors.Is(err, apps.ErrNotFound) {
+		t.Errorf("second delete = %v", err)
+	}
+}
+
+func TestStoreAppNames(t *testing.T) {
+	s, _ := newTestStore(t)
+	if _, err := s.AddProject(project(t, "shop")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Save(Scenario{Name: "a", Project: project(t, "blog"), Services: []string{"x"}}); err != nil {
+		t.Fatal(err)
+	}
+	web := dockerApp(t, "web")
+	web.ID = ""
+	if _, err := s.SaveApp(web); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"shop", "blog", "web"} {
+		a := dockerApp(t, name)
+		a.ID = ""
+		if _, err := s.SaveApp(a); err == nil {
+			t.Errorf("an app took the name %s", name)
+		}
+	}
+	if _, err := s.AddProject(project(t, "web")); err == nil {
+		t.Error("an opened project took an app's name")
+	}
+}
+
+// A version 1 file has no projects or apps; it is read as it is and
+// written as version 2 on the next change.
+func TestStoreMigratesVersion1(t *testing.T) {
+	s, path := newTestStore(t)
+	shop := project(t, "shop")
+	v1, _ := json.Marshal(map[string]any{"version": 1, "scenarios": []Scenario{{ID: "x", Name: "a", Project: shop, Services: []string{"web"}}}})
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, v1, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if list, err := s.List(); err != nil || len(list) != 1 {
+		t.Fatalf("List = %+v, %v", list, err)
+	}
+	if list, err := s.Apps(); err != nil || len(list) != 0 {
+		t.Fatalf("Apps = %+v, %v", list, err)
+	}
+	if _, err := s.AddProject(shop); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f file
+	if err := json.Unmarshal(data, &f); err != nil {
+		t.Fatal(err)
+	}
+	if f.Version != 2 || len(f.Scenarios) != 1 || len(f.Projects) != 1 || f.Apps == nil {
+		t.Errorf("written file = %s", data)
+	}
+}
+
+func TestStoreFixesAppIDs(t *testing.T) {
+	s, path := newTestStore(t)
+	a := dockerApp(t, "web")
+	b := dockerApp(t, "api")
+	a.ID, b.ID = "", ""
+	data, _ := json.Marshal(file{Version: 2, Apps: []apps.App{a, b}})
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.Apps()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(list) != 2 || list[0].ID == "" || list[0].ID == list[1].ID {
+		t.Errorf("Apps = %+v", list)
+	}
+}

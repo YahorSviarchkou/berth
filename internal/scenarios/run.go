@@ -29,6 +29,10 @@ type Compose interface {
 	Up(ctx context.Context, p compose.Project, services []string, onLine func(string)) error
 	Stop(ctx context.Context, p compose.Project, services []string, onLine func(string)) error
 	UpAll(ctx context.Context, p compose.Project, onLine func(string)) error
+	UpSpec(ctx context.Context, p compose.Project, spec []byte, recreate bool, onLine func(string)) error
+	StartSpec(ctx context.Context, p compose.Project, spec []byte, onLine func(string)) error
+	StopSpec(ctx context.Context, p compose.Project, spec []byte, onLine func(string)) error
+	DownSpec(ctx context.Context, p compose.Project, spec []byte, removeImage bool, onLine func(string)) error
 }
 
 var _ Compose = (*compose.CLI)(nil)
@@ -51,10 +55,13 @@ type Done struct {
 type Run struct {
 	ID         string `json:"id"`
 	ScenarioID string `json:"scenarioId"`
-	// Name is the scenario's name, or the project's for Up all.
+	// AppID names the Dockerfile app of an app run.
+	AppID string `json:"appId"`
+	// Name is the scenario's name, the project's for Up all, or the app's.
 	Name    string `json:"name"`
 	Project string `json:"project"`
-	// Action is "up", "stop" or "up-all".
+	// Action is "up", "stop" or "up-all" for compose projects, one of the
+	// App actions for Dockerfile apps.
 	Action string `json:"action"`
 }
 
@@ -108,7 +115,7 @@ func NewRunner(c Compose, onOutput func(Output), onDone func(Done)) *Runner {
 // stops the rest of the project, so a variant that takes the same port as
 // a running one can start.
 func (r *Runner) Up(sc Scenario) (Run, error) {
-	return r.start(sc.Project.Name, sc.ID, sc.Name, "up", func(ctx context.Context, line func(string)) error {
+	return r.start(Run{ScenarioID: sc.ID, Name: sc.Name, Project: sc.Project.Name, Action: "up"}, func(ctx context.Context, line func(string)) error {
 		return r.up(ctx, sc, line)
 	})
 }
@@ -116,7 +123,7 @@ func (r *Runner) Up(sc Scenario) (Run, error) {
 // Stop stops the services of sc; the services they depend on keep running,
 // since other scenarios may share them.
 func (r *Runner) Stop(sc Scenario) (Run, error) {
-	return r.start(sc.Project.Name, sc.ID, sc.Name, "stop", func(ctx context.Context, line func(string)) error {
+	return r.start(Run{ScenarioID: sc.ID, Name: sc.Name, Project: sc.Project.Name, Action: "stop"}, func(ctx context.Context, line func(string)) error {
 		return r.stop(ctx, sc, line)
 	})
 }
@@ -126,7 +133,7 @@ func (r *Runner) Stop(sc Scenario) (Run, error) {
 // enables, with what they depend on. Nothing is stopped, so it adds to what
 // scenarios started.
 func (r *Runner) UpAll(p compose.Project) (Run, error) {
-	return r.start(p.Name, "", p.Name, "up-all", func(ctx context.Context, line func(string)) error {
+	return r.start(Run{Name: p.Name, Project: p.Name, Action: "up-all"}, func(ctx context.Context, line func(string)) error {
 		return r.upAll(ctx, p, line)
 	})
 }
@@ -175,7 +182,10 @@ func (r *Runner) Shutdown() {
 	}
 }
 
-func (r *Runner) start(project, scenarioID, name, action string, steps func(ctx context.Context, line func(string)) error) (Run, error) {
+// start starts run, whose ID it fills in, unless its project has a run
+// going.
+func (r *Runner) start(run Run, steps func(ctx context.Context, line func(string)) error) (Run, error) {
+	project := run.Project
 	r.mu.Lock()
 	if r.ctx.Err() != nil {
 		r.mu.Unlock()
@@ -187,10 +197,8 @@ func (r *Runner) start(project, scenarioID, name, action string, steps func(ctx 
 	}
 	r.next++
 	ctx, cancel := context.WithCancel(r.ctx)
-	a := &active{
-		run:    Run{ID: strconv.FormatUint(r.next, 10), ScenarioID: scenarioID, Name: name, Project: project, Action: action},
-		cancel: cancel,
-	}
+	run.ID = strconv.FormatUint(r.next, 10)
+	a := &active{run: run, cancel: cancel}
 	r.byProject[project] = a
 	r.wg.Add(1)
 	r.mu.Unlock()
