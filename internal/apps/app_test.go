@@ -1,0 +1,336 @@
+package apps
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"reflect"
+	"strings"
+	"testing"
+	"time"
+)
+
+// abs makes a host path absolute on any OS, so tests run on Windows too.
+func abs(t *testing.T, parts ...string) string {
+	t.Helper()
+	p, err := filepath.Abs(filepath.Join(append([]string{string(filepath.Separator)}, parts...)...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return p
+}
+
+func validApp(t *testing.T) App {
+	return App{
+		ID:         "id1",
+		Name:       "shop-api",
+		Dockerfile: abs(t, "src", "shop", "Dockerfile"),
+		Context:    abs(t, "src", "shop"),
+	}
+}
+
+func TestNormalizeName(t *testing.T) {
+	for in, want := range map[string]string{
+		"My App":     "myapp",
+		"shop_API-2": "shop_api-2",
+		"--x":        "x",
+		"Ünïcode!":   "ncode",
+		"__":         "",
+	} {
+		if got := NormalizeName(in); got != want {
+			t.Errorf("NormalizeName(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestNormalize(t *testing.T) {
+	a := validApp(t)
+	a.Name = " shop-api "
+	a.Ports = []Port{{Host: " 8080 ", Container: "80"}, {}, {Container: "9000-9001", Protocol: "UDP"}}
+	a.Env = []KeyValue{{Key: " MODE ", Value: " dev "}, {}}
+	a.BuildArgs = []KeyValue{{Key: "VERSION", Value: "1"}}
+	a.Volumes = []Volume{{Kind: "volume", Source: "data", Target: "/data/"}, {}}
+	if err := a.Normalize(); err != nil {
+		t.Fatal(err)
+	}
+	want := []Port{{Host: "8080", Container: "80", Protocol: "tcp"}, {Container: "9000-9001", Protocol: "udp"}}
+	if !reflect.DeepEqual(a.Ports, want) {
+		t.Errorf("ports = %+v, want %+v", a.Ports, want)
+	}
+	if !reflect.DeepEqual(a.Env, []KeyValue{{Key: "MODE", Value: " dev "}}) {
+		t.Errorf("env = %+v", a.Env)
+	}
+	if a.Name != "shop-api" || a.Restart != "no" {
+		t.Errorf("name %q restart %q", a.Name, a.Restart)
+	}
+	if !reflect.DeepEqual(a.Volumes, []Volume{{Kind: "volume", Source: "data", Target: "/data"}}) {
+		t.Errorf("volumes = %+v", a.Volumes)
+	}
+}
+
+func TestNormalizeRefuses(t *testing.T) {
+	tests := map[string]func(a *App){
+		"empty name":          func(a *App) { a.Name = "" },
+		"upper case name":     func(a *App) { a.Name = "Shop" },
+		"relative dockerfile": func(a *App) { a.Dockerfile = "Dockerfile" },
+		"relative context":    func(a *App) { a.Context = "." },
+		"bad port":            func(a *App) { a.Ports = []Port{{Container: "70000"}} },
+		"host without target": func(a *App) { a.Ports = []Port{{Host: "80"}} },
+		"ranges differ":       func(a *App) { a.Ports = []Port{{Host: "80-81", Container: "80"}} },
+		"backwards range":     func(a *App) { a.Ports = []Port{{Container: "81-80"}} },
+		"port twice":          func(a *App) { a.Ports = []Port{{Host: "80", Container: "80"}, {Host: "79-80", Container: "1-2"}} },
+		"bad protocol":        func(a *App) { a.Ports = []Port{{Container: "80", Protocol: "sctp"}} },
+		"bad env name":        func(a *App) { a.Env = []KeyValue{{Key: "A B", Value: "1"}} },
+		"value without name":  func(a *App) { a.Env = []KeyValue{{Value: "1"}} },
+		"env twice":           func(a *App) { a.Env = []KeyValue{{Key: "A"}, {Key: "A"}} },
+		"relative target":     func(a *App) { a.Volumes = []Volume{{Kind: "volume", Source: "v", Target: "data"}} },
+		"relative bind":       func(a *App) { a.Volumes = []Volume{{Kind: "bind", Source: "data", Target: "/data"}} },
+		"bad volume name":     func(a *App) { a.Volumes = []Volume{{Kind: "volume", Source: "../x", Target: "/data"}} },
+		"unknown kind":        func(a *App) { a.Volumes = []Volume{{Kind: "tmpfs", Source: "x", Target: "/data"}} },
+		"mounted twice": func(a *App) {
+			a.Volumes = []Volume{{Kind: "volume", Source: "a", Target: "/d"}, {Kind: "volume", Source: "b", Target: "/d/"}}
+		},
+		"bad target stage": func(a *App) { a.Target = "-x" },
+		"bad restart":      func(a *App) { a.Restart = "sometimes" },
+		"bad build arg":    func(a *App) { a.BuildArgs = []KeyValue{{Key: "1X"}} },
+	}
+	for name, change := range tests {
+		t.Run(name, func(t *testing.T) {
+			a := validApp(t)
+			change(&a)
+			if err := a.Normalize(); err == nil {
+				t.Errorf("Normalize accepted %+v", a)
+			}
+		})
+	}
+}
+
+func TestSpec(t *testing.T) {
+	a := validApp(t)
+	a.Target = "final"
+	a.Restart = "unless-stopped"
+	a.Ports = []Port{{Host: "8080", Container: "80", Protocol: "tcp"}, {Container: "53", Protocol: "udp"}}
+	a.Env = []KeyValue{{Key: "PASS", Value: "a$b"}}
+	a.EnvFile = true
+	a.BuildArgs = []KeyValue{{Key: "V", Value: "${X}"}}
+	a.Volumes = []Volume{
+		{Kind: "bind", Source: abs(t, "data"), Target: "/data", ReadOnly: true},
+		{Kind: "volume", Source: "pgdata", Target: "/var/lib/pg"},
+	}
+	data, err := Spec(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]any
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	svc := got["services"].(map[string]any)[Service].(map[string]any)
+	b := svc["build"].(map[string]any)
+	if b["dockerfile"] != "Dockerfile" || b["target"] != "final" || b["context"] != a.Context {
+		t.Errorf("build = %v", b)
+	}
+	if b["args"].(map[string]any)["V"] != "$${X}" {
+		t.Errorf("build args are not escaped: %v", b["args"])
+	}
+	if svc["labels"].(map[string]any)[Label] != "id1" || b["labels"].(map[string]any)[Label] != "id1" {
+		t.Errorf("labels = %v, %v", svc["labels"], b["labels"])
+	}
+	if !reflect.DeepEqual(svc["ports"], []any{"8080:80/tcp", "53/udp"}) {
+		t.Errorf("ports = %v", svc["ports"])
+	}
+	if svc["environment"].(map[string]any)["PASS"] != "a$$b" {
+		t.Errorf("environment = %v", svc["environment"])
+	}
+	if !reflect.DeepEqual(svc["env_file"], []any{filepath.Join(a.Context, ".env")}) {
+		t.Errorf("env_file = %v", svc["env_file"])
+	}
+	if svc["restart"] != "unless-stopped" {
+		t.Errorf("restart = %v", svc["restart"])
+	}
+	vols := svc["volumes"].([]any)
+	if v := vols[0].(map[string]any); v["type"] != "bind" || v["read_only"] != true {
+		t.Errorf("bind = %v", v)
+	}
+	if v := got["volumes"].(map[string]any)["pgdata"].(map[string]any); v["name"] != "pgdata" {
+		t.Errorf("named volume = %v", v)
+	}
+	if got["name"] != "shop-api" {
+		t.Errorf("name = %v", got["name"])
+	}
+}
+
+func TestSpecDockerfileOutsideContext(t *testing.T) {
+	a := validApp(t)
+	a.Dockerfile = abs(t, "src", "docker", "api.Dockerfile")
+	a.Restart = "no"
+	data, err := Spec(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got struct {
+		Services map[string]struct {
+			Build   map[string]any `json:"build"`
+			Restart string         `json:"restart"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal(data, &got); err != nil {
+		t.Fatal(err)
+	}
+	svc := got.Services[Service]
+	if svc.Build["dockerfile"] != a.Dockerfile {
+		t.Errorf("dockerfile = %v, want %s", svc.Build["dockerfile"], a.Dockerfile)
+	}
+	if svc.Restart != "" {
+		t.Errorf("restart no is written as %q", svc.Restart)
+	}
+}
+
+func TestCommand(t *testing.T) {
+	a := App{
+		ID: "id1", Name: "web", Dockerfile: "/src/web/Dockerfile", Context: "/src/web",
+		Target: "prod", Restart: "always",
+		Ports:     []Port{{Host: "8080", Container: "80", Protocol: "tcp"}},
+		Env:       []KeyValue{{Key: "GREETING", Value: "hello world"}, {Key: "Q", Value: "it's"}},
+		BuildArgs: []KeyValue{{Key: "V", Value: "1"}},
+		Volumes:   []Volume{{Kind: "bind", Source: "/src/web/data", Target: "/data", ReadOnly: true}},
+	}
+	want := "docker build -t web-app -f /src/web/Dockerfile --target prod --build-arg V=1 /src/web && \\\n" +
+		"  docker run -d --name web-app-1 --label berth.app=id1 -p 8080:80/tcp -e 'GREETING=hello world' " +
+		`-e 'Q=it'\''s' -v /src/web/data:/data:ro --restart always web-app`
+	if got := Command(a); got != want {
+		t.Errorf("Command =\n%s\nwant\n%s", got, want)
+	}
+}
+
+func TestDraft(t *testing.T) {
+	info := Info{Dockerfile: ParseDockerfile([]byte("FROM a AS build\nEXPOSE 1\nFROM b\nEXPOSE 8080 53/udp\n"))}
+	taken := map[string]bool{"my-shop": true, "my-shop-2": true}
+	a := Draft(abs(t, "src", "My Shop", "Dockerfile"), info, func(n string) bool { return taken[n] })
+	if a.Name != "myshop" {
+		t.Errorf("name = %q, want myshop", a.Name)
+	}
+	a = Draft(abs(t, "src", "my-shop", "Dockerfile"), info, func(n string) bool { return taken[n] })
+	if a.Name != "my-shop-3" {
+		t.Errorf("name = %q, want my-shop-3", a.Name)
+	}
+	if a.Context != abs(t, "src", "my-shop") || a.Restart != "no" {
+		t.Errorf("context %q restart %q", a.Context, a.Restart)
+	}
+	if !reflect.DeepEqual(a.Ports, []Port{tcp("8080"), udp("53")}) {
+		t.Errorf("ports = %+v", a.Ports)
+	}
+	if a := Draft(abs(t, "src", "shop", "api.Dockerfile"), info, func(string) bool { return false }); a.Name != "shop-api" {
+		t.Errorf("name of api.Dockerfile = %q, want shop-api", a.Name)
+	}
+	if a := Draft(abs(t, "src", "shop", "Dockerfile.Dev"), info, func(string) bool { return false }); a.Name != "shop-dev" {
+		t.Errorf("name of Dockerfile.Dev = %q, want shop-dev", a.Name)
+	}
+	if a := Draft(abs(t, "__", "Dockerfile"), Info{}, func(string) bool { return false }); a.Name != "app" || len(a.Ports) != 0 {
+		t.Errorf("draft without a usable folder name = %+v", a)
+	}
+}
+
+func TestNameConflict(t *testing.T) {
+	labels := []map[string]string{
+		{"com.docker.compose.project": "shop"},
+		{"com.docker.compose.project": "web", Label: "id1"},
+	}
+	if err := NameConflict("shop", "id1", labels); err == nil {
+		t.Error("a compose project of the same name is no conflict")
+	}
+	if err := NameConflict("web", "id1", labels); err != nil {
+		t.Errorf("the app's own containers conflict: %v", err)
+	}
+	if err := NameConflict("web", "", labels); err == nil {
+		t.Error("a new app may take another app's project")
+	}
+	if err := NameConflict("free", "", labels); err != nil {
+		t.Error(err)
+	}
+}
+
+func TestPortWarnings(t *testing.T) {
+	ports := []Port{
+		{Host: "8080", Container: "80", Protocol: "tcp"},
+		{Host: "5432", Container: "5432", Protocol: "tcp"},
+		{Host: "53", Container: "53", Protocol: "udp"},
+		{Container: "9000", Protocol: "tcp"},
+		{Host: "7000-7001", Container: "7000-7001", Protocol: "tcp"},
+	}
+	published := map[string]string{"8080/tcp": "web-1", "53/udp": "dns"}
+	var dialed []int
+	answers := func(p int) bool {
+		dialed = append(dialed, p)
+		return p == 5432 || p == 7001
+	}
+	got := PortWarnings(ports, published, answers)
+	want := []PortWarning{
+		{Port: "8080/tcp", Text: "Port 8080 is published by web-1"},
+		{Port: "5432/tcp", Text: "Something answers on port 5432"},
+		{Port: "53/udp", Text: "Port 53 is published by dns"},
+		{Port: "7001/tcp", Text: "Something answers on port 7001"},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("PortWarnings = %+v, want %+v", got, want)
+	}
+	if !reflect.DeepEqual(dialed, []int{5432, 7000, 7001}) {
+		t.Errorf("dialed %v; published ports and udp need no dial", dialed)
+	}
+	wide := PortWarnings([]Port{{Host: "1000-2000", Container: "1000-2000", Protocol: "tcp"}}, nil, func(int) bool { return true })
+	if len(wide) != maxChecked {
+		t.Errorf("a wide range checked %d ports, want %d", len(wide), maxChecked)
+	}
+}
+
+func TestStale(t *testing.T) {
+	dir := t.TempDir()
+	df := filepath.Join(dir, "Dockerfile")
+	if err := os.WriteFile(df, []byte("FROM alpine\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	mod := time.Now().Add(-time.Hour)
+	if err := os.Chtimes(df, mod, mod); err != nil {
+		t.Fatal(err)
+	}
+	a := App{Dockerfile: df}
+	if stale, err := Stale(a); err != nil || stale {
+		t.Errorf("never built: stale %v, %v", stale, err)
+	}
+	a.BuiltAt = mod.Add(time.Minute).UnixMilli()
+	if stale, err := Stale(a); err != nil || stale {
+		t.Errorf("built after the change: stale %v, %v", stale, err)
+	}
+	a.BuiltAt = mod.Add(-time.Minute).UnixMilli()
+	if stale, err := Stale(a); err != nil || !stale {
+		t.Errorf("changed after the build: stale %v, %v", stale, err)
+	}
+	a.Dockerfile = filepath.Join(dir, "gone")
+	if _, err := Stale(a); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Errorf("missing Dockerfile: %v", err)
+	}
+}
+
+func TestInspect(t *testing.T) {
+	dir := t.TempDir()
+	df := filepath.Join(dir, "Dockerfile")
+	if err := os.WriteFile(df, []byte("FROM alpine\nARG V\nEXPOSE 80\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	info, err := Inspect(df)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if info.EnvFile != "" || len(info.Stages) != 1 || !reflect.DeepEqual(info.Args, []string{"V"}) {
+		t.Errorf("Inspect = %+v", info)
+	}
+	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("A=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if info, _ := Inspect(df); info.EnvFile != filepath.Join(dir, ".env") {
+		t.Errorf("EnvFile = %q", info.EnvFile)
+	}
+	if _, err := Inspect(dir); err == nil {
+		t.Error("Inspect read a folder")
+	}
+}
