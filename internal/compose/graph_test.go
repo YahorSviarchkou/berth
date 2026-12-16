@@ -158,10 +158,10 @@ func TestBuildGraphEdges(t *testing.T) {
 		{Name: "worker", DependsOn: []string{"cache"}, Profiles: []string{"tools"}},
 	})
 	want := []GraphEdge{
-		{From: "cache", To: "web", Condition: ConditionHealthy, Required: true},
-		{From: "migrate", To: "web", Condition: ConditionCompleted, Required: true},
-		{From: "metrics", To: "web", Condition: ConditionStarted, Required: false},
-		{From: "cache", To: "worker", Condition: ConditionStarted, Required: true},
+		{From: "cache", To: "web", Condition: ConditionHealthy, Required: true, Via: []int{}},
+		{From: "migrate", To: "web", Condition: ConditionCompleted, Required: true, Via: []int{}},
+		{From: "metrics", To: "web", Condition: ConditionStarted, Required: false, Via: []int{}},
+		{From: "cache", To: "worker", Condition: ConditionStarted, Required: true, Via: []int{}},
 	}
 	if !reflect.DeepEqual(g.Edges, want) {
 		t.Errorf("edges:\n got %+v\nwant %+v", g.Edges, want)
@@ -172,6 +172,46 @@ func TestBuildGraphEdges(t *testing.T) {
 		}
 		if n.Profiles == nil {
 			t.Errorf("%s: nil profiles", n.Service)
+		}
+	}
+}
+
+func TestBuildGraphWaypoints(t *testing.T) {
+	// web needs db directly and through api and auth: the edge db → web
+	// crosses layers 1 and 2 and gets a slot in each, below their nodes.
+	started := ConditionStarted
+	g := BuildGraph([]Service{
+		svc("db"),
+		svc("api", dep("db", started, true)),
+		svc("auth", dep("api", started, true)),
+		svc("web", dep("auth", started, true), dep("db", started, true)),
+	})
+	want := []string{"db:0:0", "api:1:0", "auth:2:0", "web:3:0"}
+	if got := layout(g); !reflect.DeepEqual(got, want) {
+		t.Errorf("layout %v, want %v", got, want)
+	}
+	via := map[string][]int{}
+	for _, e := range g.Edges {
+		via[e.From+">"+e.To] = e.Via
+	}
+	wantVia := map[string][]int{"db>api": {}, "api>auth": {}, "auth>web": {}, "db>web": {1, 1}}
+	if !reflect.DeepEqual(via, wantVia) {
+		t.Errorf("via %v, want %v", via, wantVia)
+	}
+}
+
+func TestBuildGraphWaypointsKeepOrder(t *testing.T) {
+	// A waypoint is ordered like a node: the long edge from z, the lower
+	// node of layer 0, passes below b in layer 1.
+	started := ConditionStarted
+	g := BuildGraph([]Service{
+		svc("a"), svc("z"),
+		svc("b", dep("a", started, true)),
+		svc("c", dep("b", started, true), dep("z", started, true)),
+	})
+	for _, e := range g.Edges {
+		if e.From == "z" && !reflect.DeepEqual(e.Via, []int{1}) {
+			t.Errorf("z → c via %v, want [1]", e.Via)
 		}
 	}
 }

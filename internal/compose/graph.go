@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/YahorSviarchkou/berth/internal/docker"
@@ -36,8 +37,9 @@ type GraphNode struct {
 	// nothing, otherwise one more than the highest layer of the services it
 	// depends on. The services of a cycle share one layer.
 	Layer int `json:"layer"`
-	// Row is the place of the node in its layer, from 0 at the top, chosen
-	// to keep edges short.
+	// Row is the slot of the node in its layer, from 0 at the top, chosen
+	// to keep edges short. Slots are shared with the waypoints of edges
+	// that cross the layer (GraphEdge.Via).
 	Row      int      `json:"row"`
 	Profiles []string `json:"profiles"`
 	// Undefined marks a service that others depend on but that is not in
@@ -54,6 +56,10 @@ type GraphEdge struct {
 	To        string `json:"to"`
 	Condition string `json:"condition"`
 	Required  bool   `json:"required"`
+	// Via are the slots the edge passes through in each layer between From
+	// and To, in order, so that it never runs under a node of a middle
+	// layer. Empty for edges between neighbouring layers and within one.
+	Via []int `json:"via"`
 }
 
 // Graph is the dependency graph of a compose project, laid out in layers.
@@ -143,7 +149,33 @@ func BuildGraph(services []Service) Graph {
 	for _, n := range names {
 		layer[n] = compLayer[compOf[n]]
 	}
-	rows := orderRows(names, layer, adj)
+
+	// An edge that skips layers gets a waypoint in each layer it crosses,
+	// placed like a node so the rows keep it clear of the nodes there.
+	slots := slices.Clone(names)
+	routed := make(map[string][]string, len(adj))
+	dummies := make([][]string, len(edges))
+	for i, e := range edges {
+		from, to := layer[e.From], layer[e.To]
+		prev := e.From
+		for l := from + 1; l < to; l++ {
+			d := waypointName(i, l)
+			layer[d] = l
+			slots = append(slots, d)
+			routed[d] = []string{prev}
+			dummies[i] = append(dummies[i], d)
+			prev = d
+		}
+		routed[e.To] = append(routed[e.To], prev)
+	}
+	slices.Sort(slots)
+	rows := orderRows(slots, layer, routed)
+	for i := range edges {
+		edges[i].Via = make([]int, 0, len(dummies[i]))
+		for _, d := range dummies[i] {
+			edges[i].Via = append(edges[i].Via, rows[d])
+		}
+	}
 
 	nodes := make([]GraphNode, 0, len(names))
 	for _, n := range names {
@@ -176,6 +208,12 @@ func BuildGraph(services []Service) Graph {
 		g.Warning = fmt.Sprintf("Dependency %s: %s. Compose refuses to start these services.", word, strings.Join(cycles, "; "))
 	}
 	return g
+}
+
+// waypointName names the waypoint of edge i in layer l; "~" sorts after
+// every service name, so on a tie a node keeps the upper slot.
+func waypointName(i, l int) string {
+	return "~" + strconv.Itoa(i) + ":" + strconv.Itoa(l)
 }
 
 // serviceDeps are the dependencies of s with their conditions; a Service
