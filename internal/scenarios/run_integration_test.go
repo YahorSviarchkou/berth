@@ -218,4 +218,27 @@ func TestRunnerIntegration(t *testing.T) {
 	if got["worker"] == "running" {
 		t.Errorf("Up all started worker, which is behind a profile: %v", got)
 	}
+
+	// The conditions from compose config, and the same dependencies in the
+	// depends_on label of the container compose just created or kept.
+	wantApp := []compose.Dependency{
+		{Service: "cache", Condition: compose.ConditionHealthy, Required: true},
+		{Service: "seed", Condition: compose.ConditionCompleted, Required: true},
+	}
+	if a := byName["app"]; !slices.Equal(a.Dependencies, wantApp) {
+		t.Errorf("app dependencies = %+v, want %+v", a.Dependencies, wantApp)
+	}
+	if w := byName["web"]; !slices.Equal(w.Dependencies, []compose.Dependency{{Service: "app", Condition: compose.ConditionStarted, Required: false}}) {
+		t.Errorf("web dependencies = %+v, want optional app", w.Dependencies)
+	}
+	cs, err := engine.Containers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range compose.LabelServices(p.Name, cs) {
+		// The label has no required flag: every dependency reads as required.
+		if s.Name == "app" && !slices.Equal(s.Dependencies, wantApp) {
+			t.Errorf("app dependencies from labels = %+v, want %+v", s.Dependencies, wantApp)
+		}
+	}
 }
