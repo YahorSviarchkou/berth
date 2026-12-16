@@ -23,9 +23,9 @@ import (
 // scenarios cannot run.
 var ErrNoCLI = errors.New("docker compose not found: install docker-compose-plugin")
 
-// cancelGrace is how long a cancelled command gets to stop after the
+// CancelGrace is how long a cancelled command gets to stop after the
 // interrupt before it is killed.
-const cancelGrace = 10 * time.Second
+const CancelGrace = 10 * time.Second
 
 // maxOutputLine is the longest line of output passed on whole; longer ones
 // are split.
@@ -103,7 +103,7 @@ type CLI struct {
 // NewCLI returns a CLI that points docker compose at the Engine at host,
 // the endpoint the Berth Docker client uses, so both see the same Engine.
 func NewCLI(host string) *CLI {
-	c := &CLI{host: host, exe: []string{"docker"}, grace: cancelGrace, lookPath: exec.LookPath}
+	c := &CLI{host: host, exe: []string{"docker"}, grace: CancelGrace, lookPath: exec.LookPath}
 	c.stream = c.runStream
 	c.output = c.runOutput
 	return c
