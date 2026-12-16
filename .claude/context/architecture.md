@@ -25,7 +25,7 @@ flowchart LR
 | `internal/logs` | Log stream with `follow`, demultiplexing stdout and stderr, a tail capped at `logs.MaxTail` lines, copy and export to a `.log` file read again from Docker |
 | `internal/compose` | Project name, working dir and config files from container labels; Dockerfile path for images built by compose from the service's `build.context` and `build.dockerfile` |
 | `internal/desktop` | Linux only: open a folder, open a terminal with `docker exec`, desktop notifications, the Downloads folder; a stub elsewhere so development builds run (`Notify` returns `ErrUnsupported`, so Windows runs write no toast registry keys) |
-| `internal/update` | The update check: the newest non-draft release on GitHub (pre-releases count) against the running version, at most one request a day, the answer and the dismissed version in `<user config dir>/berth/update.json` |
+| `internal/update` | The update check: the newest release on GitHub against the running version, at most one request a day, the answer and the dismissed version in `<user config dir>/berth/update.json`. Which releases count: never drafts; GitHub's `prerelease` flag is ignored, since every release so far is a preview with a plain `X.Y.Z` tag; a semver pre-release tag (`1.1.0-rc.1`) only when the running version is a pre-release itself; tags longer than 64 characters or with identifiers outside `[0-9A-Za-z-]` never |
 
 ## Events
 
@@ -41,7 +41,7 @@ Pushes from Go to the frontend; `main.go` registers their payload types.
 | `stream:error` | `StreamError` | A logs or stats stream ended on an error after its binding returned (not when it was stopped); `gen` names the logs stream |
 | `stream:ended` | `StreamEnded` | A logs stream reached the end of the log, as when the container stops (not when it was stopped); the logs tab follows again once the container runs |
 | `app:visibility` | `bool` | The window was shown (`true`) or hidden or minimised (`false`) |
-| `update:available` | `update.Notice` | The update check found a newer release, once per start; `UpdateNotice()` returns the same for a UI that loads later, and `dismissed` says the toast was dismissed for that version |
+| `update:available` | `update.Notice` | The update check found a newer release, once per version per session; `UpdateNotice()` returns the same for a UI that loads later, and `dismissed` says the toast was dismissed for that version |
 
 ## Volumes
 
@@ -50,7 +50,7 @@ Pushes from Go to the frontend; `main.go` registers their payload types.
 ## Lifecycle
 
 - Start: connect to Docker, read the lists once, subscribe to `/events`.
-- Five seconds after start: the update check, once. Berth's only network call: `GET` of `api.github.com/repos/YahorSviarchkou/berth/releases?per_page=10` with a 5 s timeout, at most once a day (a failed request counts too, so a rate limit is not retried on every start), answered from `update.json` in between. Skipped for `dev` builds and when `BERTH_NO_UPDATE_CHECK` is set to anything but `0`. Failures are logged at debug level only. It is a one-shot delay, not a polling timer.
+- Five seconds after start, and five seconds after the window is shown again: the update check, one at a time. Berth's only network call: `GET` of `api.github.com/repos/YahorSviarchkou/berth/releases?per_page=10` with a 5 s timeout, at most once a day, answered from `update.json` in between. The attempt is written to `update.json` before the request, and the request is skipped when that write fails. Any HTTP answer, an error status included, counts as the day's request, so a rate limit is not retried on every start; with no answer at all (offline, DNS, timeout) the previous `lastCheck` is put back. Skipped for `dev` builds and when `BERTH_NO_UPDATE_CHECK` is set to anything but `0`. Failures are logged at debug level only. It is a one-shot delay, not a polling timer.
 - Screen shown: open its streams (and, for Containers, the list stats refresh). Screen left: cancel their contexts.
 - Window minimized: cancel every stream and the stats refresh, keep `/events`, and refuse new streams until the window is restored. Restored: resync once.
 - Window closed: hide to the tray, cancel every stream and the stats refresh but `/events`, keep the tray tooltip current. First close shows a one-time notification through `desktop.Notify` (Linux only).
