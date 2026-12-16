@@ -109,7 +109,7 @@
   <FilterChips options={chips} bind:value={filter} label="Filter volumes" />
   <div class="grow"></div>
   <button class="btn" disabled={unused.length === 0 || volumes.loading} onclick={removeUnused}>
-    <Icon name="trash" size={14} />Remove unused<span class="size">{showUnusedSize ? `· ${formatBytes(unusedSize)}` : ''}</span>
+    <Icon name="trash" size={14} /><span>Remove unused <span class="size">{showUnusedSize ? `· ${formatBytes(unusedSize)}` : ''}</span></span>
   </button>
 </div>
 
@@ -233,5 +233,6 @@
   .size {
     display: inline-block;
     min-width: 8ch;
+    text-align: left;
   }
 </style>
