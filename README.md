@@ -60,6 +60,18 @@ the official Docker Go SDK.
   volume; filter by in use or unused.
 - Remove a volume, Remove unused.
 
+**Scenarios**
+
+- Save a subset of a compose project's services (say auth, postgres and
+  redis out of twenty) and bring exactly those up with one click, even when
+  the project is fully down: `docker compose up` builds, pulls and starts
+  them with what they depend on.
+- Services behind compose profiles are listed too; the editor marks the
+  services that come up as dependencies.
+- Optionally stop the project's other services after Up.
+- Live output of the run with Cancel. Scenarios are personal: they live in
+  `~/.config/berth/scenarios.json`, not in the project.
+
 **Tray**
 
 - Closing the window keeps Berth in the tray; the first close says so in a
@@ -78,7 +90,8 @@ Destructive actions always ask first and say what will be deleted.
   out and back in.
 - Runtime packages: `sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0`
   (present on a standard Ubuntu desktop).
-- Optional: the `docker` CLI, used only by Open in terminal.
+- Optional: the `docker` CLI, used by Open in terminal, and with the compose
+  plugin (`sudo apt install docker-compose-plugin`) by Scenarios.
 - For the tray icon: the Ubuntu AppIndicators extension (enabled by default
   on Ubuntu).
 
@@ -191,7 +204,8 @@ wails3 task test:integration    # tests against the local Docker
 
 The `berth-dev` compose project in `testdata/compose` covers every screen:
 a web server with a published port, a cache with a volume, a locally built
-app with bind mounts and secrets in its environment, and a logger.
+app with bind mounts and secrets in its environment, a logger, and a worker
+behind the `tools` profile for scenarios.
 
 ```sh
 wails3 task stand:up            # docker compose ... up -d --build
@@ -205,7 +219,7 @@ The manual test plan for Ubuntu is [docs/ubuntu-checklist.md](docs/ubuntu-checkl
 | Path | What |
 |---|---|
 | `main.go`, `app.go` | Wails entry point and the bindings the frontend calls |
-| `internal/` | Docker SDK access, events, stats, logs, compose paths, desktop integration |
+| `internal/` | Docker SDK access, events, stats, logs, compose paths and CLI, scenarios, desktop integration |
 | `frontend/` | Svelte + TypeScript UI, one route per screen |
 | `build/` | Wails build config; `build/linux` has the desktop entry, icon and `.deb` config |
 | `scripts/` | `install.sh` and `uninstall.sh` for the user install |

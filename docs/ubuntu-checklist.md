@@ -17,12 +17,13 @@ next to its item, with what you saw.
 
 The stand starts `web` (nginx, port 18080), `cache` (redis with the
 `cache-data` volume), `app` (built locally, bind mount `./config`, volume
-`uploads`, tmpfs `/tmp`, secrets in its environment) and `logger` (a line per
-second, with WARN and ERROR lines in between):
+`uploads`, tmpfs `/tmp`, secrets in its environment, needs `cache`) and
+`logger` (a line per second, with WARN and ERROR lines in between). `worker`
+(needs `cache`) sits behind the `tools` profile and only starts by name:
 
 ```sh
-docker compose -f testdata/compose/compose.yaml up -d --build   # start
-docker compose -f testdata/compose/compose.yaml down -v         # remove at the end
+docker compose -f testdata/compose/compose.yaml up -d --build                # start
+docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # remove at the end
 ```
 
 ## Install and launch
@@ -114,6 +115,44 @@ docker compose -f testdata/compose/compose.yaml down -v         # remove at the 
 - [ ] Filters (All, In use, Unused) and search work; Remove unused and
       removing one volume ask first and name the volumes.
 
+## Scenarios
+
+Needs the compose plugin: `docker compose version` prints v2 or later.
+
+- [ ] On Containers, the `berth-dev` header has a Scenarios menu; New
+      scenario… opens the editor with `app`, `cache`, `logger`, `web` and
+      `worker` (badge `tools`). Ticking `worker` marks `cache` as
+      "dependency". Save it as "Worker" with Stop the other services ticked.
+- [ ] `~/.config/berth/scenarios.json` exists with the scenario, mode
+      `-rw-------`, folder `drwx------` (`ls -la ~/.config/berth`).
+- [ ] Take the stand down (`docker compose -f testdata/compose/compose.yaml
+      --profile "*" down`): berth-dev leaves Containers, the Scenarios screen
+      still lists "Worker".
+- [ ] Up on the Scenarios screen: the run panel streams compose's output and
+      ends with Done; only `worker` and `cache` run (`docker compose ls`,
+      `docker ps`).
+- [ ] With the whole stand up again, Up "Worker" stops `app`, `logger` and
+      `web` ("Stopping the other services" in the panel).
+- [ ] Stop stops `worker` only; `cache` keeps running.
+- [ ] Up a scenario with `app` after `docker image rm berth-dev-app`: the
+      panel shows the build; Cancel during the build ends with Cancelled and
+      leaves no `docker-compose` process (`pgrep -fa docker-compose`).
+- [ ] A second Up of the same project while one runs is refused with a
+      short message.
+- [ ] Edit `scenarios.json` to add a service `gone`, restart Berth: the
+      editor shows `gone` as missing, and Up says "Skipped, not in the
+      compose files: gone".
+- [ ] Break the JSON in `scenarios.json` and restart Berth: the Scenarios
+      screen says the file is damaged and names it; saving a scenario does
+      not overwrite it. Fix the file afterwards.
+- [ ] Without the compose plugin (`sudo apt remove docker-compose-plugin`,
+      reinstall afterwards), the editor and Up say `docker compose not
+      found: install docker-compose-plugin`.
+- [ ] Berth started from the app menu (no `.bashrc`) runs scenarios against
+      the same Engine as the footer shows, also with a rootless Docker
+      context.
+- [ ] Delete asks first and names the scenario; the containers stay.
+
 ## Tray
 
 - [ ] The Berth icon shows in the GNOME top bar (Ubuntu's AppIndicators
@@ -204,5 +243,7 @@ one. Tick each one and remove the TODO in the code once it is confirmed.
       (`docker info`: Storage Driver, `driver-type`), and what the container
       root filesystem path looks like with it (`docker inspect --format
       '{{json .GraphDriver}}' <container>`).
+- [ ] `internal/compose/cli.go:318`: Cancel of a scenario run stops the
+      compose plugin too (Scenarios section above).
 - [ ] `frontend/src/lib/theme.css:80`: the thin dark scrollbars show in
       WebKitGTK (log pane, tables, the details page).
