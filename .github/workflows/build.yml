@@ -22,6 +22,9 @@ on:
       deb:
         description: File and artifact name of the .deb
         value: ${{ jobs.build.outputs.deb }}
+      windows:
+        description: File and artifact name of the Windows zip for developers
+        value: ${{ jobs.windows.outputs.zip }}
 
 permissions:
   contents: read
@@ -146,5 +149,91 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           path: bin/${{ steps.names.outputs.deb }}
+          archive: false
+          if-no-files-found: error
+
+  # The Windows build for developers, to look at the UI on Windows with
+  # Docker Desktop (the development host), with the Linux-only features showing
+  # their "Linux only" message. No Windows features of its own and no
+  # installer: a zip with berth.exe, unsigned. Unit tests run here too so a
+  # Windows-only break shows up; the integration tests need Linux
+  # containers and stay on Ubuntu.
+  windows:
+    name: Windows build for developers
+    runs-on: windows-latest
+    outputs:
+      zip: ${{ steps.zip.outputs.zip }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install frontend dependencies
+        run: npm ci --prefix frontend
+
+      - name: Go vet
+        run: go vet ./...
+
+      - name: Go unit tests
+        run: go test ./...
+
+      - name: Install the Wails CLI
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      # The version goes into the checkout only: build/config.yml and the
+      # version resource of berth.exe (build/windows/info.json).
+      - name: Stamp the version
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version must be X.Y.Z, got '$VERSION'"
+            exit 1
+          fi
+          sed -i -E "s/^(  version: )\"[^\"]*\"/\1\"$VERSION\"/" build/config.yml
+          sed -i -E "s/(\"(file_version|product_version|FileVersion|ProductVersion)\": )\"[^\"]*\"/\1\"$VERSION\"/" build/windows/info.json
+          grep -q "^  version: \"$VERSION\"" build/config.yml
+          [ "$(grep -c "\"$VERSION\"" build/windows/info.json)" = 4 ]
+          git diff --stat
+
+      - name: Build berth.exe
+        env:
+          VERSION: ${{ inputs.version }}
+        run: wails3 task windows:build VERSION="${VERSION:-dev}"
+
+      # Releases: berth-X.Y.Z-windows-amd64-developer.zip; CI:
+      # berth-windows-amd64-developer.zip. The zip holds berth.exe and
+      # the licence.
+      - name: Zip it
+        id: zip
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -n "$VERSION" ]; then
+            zip="berth-$VERSION-windows-amd64-developer.zip"
+          else
+            zip="berth-windows-amd64-developer.zip"
+          fi
+          cp LICENSE bin/LICENSE.txt
+          (cd bin && 7z a -tzip "$zip" berth.exe LICENSE.txt)
+          echo "zip=$zip" >> "$GITHUB_OUTPUT"
+          ls -l bin
+
+      - name: Upload the zip
+        uses: actions/upload-artifact@v7
+        with:
+          path: bin/${{ steps.zip.outputs.zip }}
           archive: false
           if-no-files-found: error

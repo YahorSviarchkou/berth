@@ -3,7 +3,8 @@ name: Release
 # Run by hand from main (Actions > Release > Run workflow). Checks and
 # builds through build.yml with the version stamped in, then tags the
 # dispatched commit v<version> and publishes a GitHub Release with the
-# tarball, the .deb, SHA256SUMS and a stable-named tarball copy.
+# tarball, the .deb, the Windows zip for developers, SHA256SUMS and a
+# stable-named tarball copy.
 run-name: Release v${{ inputs.version }}
 
 on:
@@ -83,6 +84,12 @@ jobs:
           name: ${{ needs.build.outputs.deb }}
           path: dist
 
+      - name: Download the Windows zip for developers
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.windows }}
+          path: dist
+
       # berth-linux-amd64.tar.gz keeps one URL for the newest full release:
       # releases/latest/download/berth-linux-amd64.tar.gz (latest skips
       # pre-releases).
@@ -91,9 +98,10 @@ jobs:
         env:
           TARBALL: ${{ needs.build.outputs.tarball }}
           DEB: ${{ needs.build.outputs.deb }}
+          WINDOWS: ${{ needs.build.outputs.windows }}
         run: |
           cp "$TARBALL" berth-linux-amd64.tar.gz
-          sha256sum "$TARBALL" "$DEB" berth-linux-amd64.tar.gz > SHA256SUMS
+          sha256sum "$TARBALL" "$DEB" berth-linux-amd64.tar.gz "$WINDOWS" > SHA256SUMS
           cat SHA256SUMS
 
       # gh creates the tag on the dispatched commit together with the
@@ -107,6 +115,7 @@ jobs:
           PRERELEASE: ${{ inputs.prerelease }}
           TARBALL: ${{ needs.build.outputs.tarball }}
           DEB: ${{ needs.build.outputs.deb }}
+          WINDOWS: ${{ needs.build.outputs.windows }}
         run: |
           flags=()
           if [ "$PRERELEASE" = "true" ]; then
@@ -117,4 +126,4 @@ jobs:
             --title "Berth v$VERSION" \
             --generate-notes \
             "${flags[@]}" \
-            "$TARBALL" "$DEB" berth-linux-amd64.tar.gz SHA256SUMS
+            "$TARBALL" "$DEB" berth-linux-amd64.tar.gz "$WINDOWS" SHA256SUMS
