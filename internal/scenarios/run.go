@@ -1,0 +1,267 @@
+package scenarios
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/YahorSviarchkou/berth/internal/compose"
+)
+
+const (
+	defaultFlushEvery = 100 * time.Millisecond
+	defaultBatchSize  = 200
+	// shutdownWait bounds how long Shutdown waits for cancelled commands.
+	shutdownWait = 5 * time.Second
+)
+
+// Compose is the part of the compose CLI a Runner uses; tests pass a fake.
+type Compose interface {
+	Services(ctx context.Context, p compose.Project) ([]compose.Service, error)
+	Up(ctx context.Context, p compose.Project, services []string, onLine func(string)) error
+	Stop(ctx context.Context, p compose.Project, services []string, onLine func(string)) error
+}
+
+var _ Compose = (*compose.CLI)(nil)
+
+// Output is the payload of the scenario:output event: new lines of output
+// of run RunID.
+type Output struct {
+	RunID string   `json:"runId"`
+	Lines []string `json:"lines"`
+}
+
+// Done is the payload of the scenario:done event: run RunID ended. Error is
+// empty on success and "cancelled" when the run was cancelled.
+type Done struct {
+	RunID string `json:"runId"`
+	Error string `json:"error"`
+}
+
+// Run names a started run.
+type Run struct {
+	ID         string `json:"id"`
+	ScenarioID string `json:"scenarioId"`
+	Project    string `json:"project"`
+	// Action is "up" or "stop".
+	Action string `json:"action"`
+}
+
+// ErrCancelled is the Done error of a cancelled run.
+var ErrCancelled = errors.New("cancelled")
+
+// Runner runs scenarios through the compose CLI, at most one run per
+// project at a time. A run lives only while its commands run: nothing of it
+// stays in the background once it has sent its Done.
+type Runner struct {
+	compose  Compose
+	onOutput func(Output)
+	onDone   func(Done)
+
+	// Unexported so tests can make batching deterministic.
+	flushEvery time.Duration
+	batchSize  int
+
+	ctx    context.Context
+	cancel context.CancelFunc
+
+	mu        sync.Mutex
+	next      uint64
+	byProject map[string]*active
+	wg        sync.WaitGroup
+}
+
+type active struct {
+	run    Run
+	cancel context.CancelFunc
+}
+
+// NewRunner returns a Runner over c that sends the output of runs to
+// onOutput in batches and their end to onDone.
+func NewRunner(c Compose, onOutput func(Output), onDone func(Done)) *Runner {
+	ctx, cancel := context.WithCancel(context.Background())
+	return &Runner{
+		compose:    c,
+		onOutput:   onOutput,
+		onDone:     onDone,
+		flushEvery: defaultFlushEvery,
+		batchSize:  defaultBatchSize,
+		ctx:        ctx,
+		cancel:     cancel,
+		byProject:  make(map[string]*active),
+	}
+}
+
+// Up brings up the services of sc and what they depend on, skipping
+// services the compose files no longer define. With StopOthers it then
+// stops the rest of the project.
+func (r *Runner) Up(sc Scenario) (Run, error) {
+	return r.start(sc, "up", r.up)
+}
+
+// Stop stops the services of sc; the services they depend on keep running,
+// since other scenarios may share them.
+func (r *Runner) Stop(sc Scenario) (Run, error) {
+	return r.start(sc, "stop", r.stop)
+}
+
+// Cancel cancels run id; it reports false when no such run is going.
+func (r *Runner) Cancel(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	for _, a := range r.byProject {
+		if a.run.ID == id {
+			a.cancel()
+			return true
+		}
+	}
+	return false
+}
+
+// Shutdown cancels every run and waits a little for the commands to stop.
+func (r *Runner) Shutdown() {
+	r.cancel()
+	done := make(chan struct{})
+	go func() {
+		r.wg.Wait()
+		close(done)
+	}()
+	select {
+	case <-done:
+	case <-time.After(shutdownWait):
+	}
+}
+
+func (r *Runner) start(sc Scenario, action string, steps func(ctx context.Context, sc Scenario, line func(string)) error) (Run, error) {
+	r.mu.Lock()
+	if r.ctx.Err() != nil {
+		r.mu.Unlock()
+		return Run{}, errors.New("berth is shutting down")
+	}
+	if a := r.byProject[sc.Project.Name]; a != nil {
+		r.mu.Unlock()
+		return Run{}, fmt.Errorf("%s is busy with another scenario: wait for it or cancel it", sc.Project.Name)
+	}
+	r.next++
+	ctx, cancel := context.WithCancel(r.ctx)
+	a := &active{
+		run:    Run{ID: strconv.FormatUint(r.next, 10), ScenarioID: sc.ID, Project: sc.Project.Name, Action: action},
+		cancel: cancel,
+	}
+	r.byProject[sc.Project.Name] = a
+	r.wg.Add(1)
+	r.mu.Unlock()
+
+	go func() {
+		defer r.wg.Done()
+		defer cancel()
+		lines := make(chan string, 256)
+		pumped := make(chan struct{})
+		go func() {
+			defer close(pumped)
+			r.pump(a.run.ID, lines)
+		}()
+		err := steps(ctx, sc, func(l string) { lines <- l })
+		close(lines)
+		<-pumped
+
+		r.mu.Lock()
+		delete(r.byProject, sc.Project.Name)
+		r.mu.Unlock()
+
+		d := Done{RunID: a.run.ID}
+		if ctx.Err() != nil {
+			d.Error = ErrCancelled.Error()
+		} else if err != nil {
+			d.Error = err.Error()
+		}
+		r.onDone(d)
+	}()
+	return a.run, nil
+}
+
+// pump sends lines in batches, at most every flushEvery or every batchSize
+// lines, from one goroutine so batches keep their order.
+func (r *Runner) pump(id string, lines <-chan string) {
+	ticker := time.NewTicker(r.flushEvery)
+	defer ticker.Stop()
+	var buf []string
+	flush := func() {
+		if len(buf) > 0 {
+			r.onOutput(Output{RunID: id, Lines: buf})
+			buf = nil
+		}
+	}
+	for {
+		select {
+		case l, ok := <-lines:
+			if !ok {
+				flush()
+				return
+			}
+			buf = append(buf, l)
+			if len(buf) >= r.batchSize {
+				flush()
+			}
+		case <-ticker.C:
+			flush()
+		}
+	}
+}
+
+// services returns the project's services and the scenario's services that
+// are among them, saying which ones were skipped.
+func (r *Runner) services(ctx context.Context, sc Scenario, line func(string)) ([]compose.Service, []string, error) {
+	all, err := r.compose.Services(ctx, sc.Project)
+	if err != nil {
+		return nil, nil, err
+	}
+	present, missing := sc.split(all)
+	if len(missing) > 0 {
+		line("Skipped, not in the compose files: " + strings.Join(missing, ", "))
+	}
+	if len(present) == 0 {
+		return nil, nil, errors.New("none of the scenario's services are in the compose files")
+	}
+	return all, present, nil
+}
+
+func (r *Runner) up(ctx context.Context, sc Scenario, line func(string)) error {
+	all, present, err := r.services(ctx, sc, line)
+	if err != nil {
+		return err
+	}
+	line("Bringing up: " + strings.Join(present, ", "))
+	if err := r.compose.Up(ctx, sc.Project, present, line); err != nil {
+		return err
+	}
+	if !sc.StopOthers {
+		return nil
+	}
+	keep := compose.DependencyClosure(all, present)
+	var others []string
+	for _, s := range all {
+		if !slices.Contains(keep, s.Name) {
+			others = append(others, s.Name)
+		}
+	}
+	if len(others) == 0 {
+		return nil
+	}
+	line("Stopping the other services: " + strings.Join(others, ", "))
+	return r.compose.Stop(ctx, sc.Project, others, line)
+}
+
+func (r *Runner) stop(ctx context.Context, sc Scenario, line func(string)) error {
+	_, present, err := r.services(ctx, sc, line)
+	if err != nil {
+		return err
+	}
+	line("Stopping: " + strings.Join(present, ", "))
+	return r.compose.Stop(ctx, sc.Project, present, line)
+}

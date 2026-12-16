@@ -1,0 +1,245 @@
+package scenarios
+
+import (
+	"context"
+	"errors"
+	"reflect"
+	"slices"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/YahorSviarchkou/berth/internal/compose"
+)
+
+// fakeCompose records the commands a Runner runs. Up blocks while block is
+// set, until its context ends.
+type fakeCompose struct {
+	mu       sync.Mutex
+	services []compose.Service
+	calls    []string
+	upErr    error
+	block    bool
+	started  chan struct{}
+}
+
+func (f *fakeCompose) record(s string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls = append(f.calls, s)
+}
+
+func (f *fakeCompose) Services(context.Context, compose.Project) ([]compose.Service, error) {
+	f.record("services")
+	return f.services, nil
+}
+
+func (f *fakeCompose) Up(ctx context.Context, _ compose.Project, services []string, onLine func(string)) error {
+	f.record("up " + strings.Join(services, " "))
+	onLine("Container up")
+	if f.block {
+		close(f.started)
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	return f.upErr
+}
+
+func (f *fakeCompose) Stop(_ context.Context, _ compose.Project, services []string, onLine func(string)) error {
+	f.record("stop " + strings.Join(services, " "))
+	onLine("Container stopped")
+	return nil
+}
+
+type recorder struct {
+	mu    sync.Mutex
+	lines []string
+	done  chan Done
+}
+
+func newRunner(t *testing.T, f *fakeCompose) (*Runner, *recorder) {
+	t.Helper()
+	rec := &recorder{done: make(chan Done, 4)}
+	r := NewRunner(f, func(o Output) {
+		rec.mu.Lock()
+		rec.lines = append(rec.lines, o.Lines...)
+		rec.mu.Unlock()
+	}, func(d Done) { rec.done <- d })
+	t.Cleanup(r.Shutdown)
+	return r, rec
+}
+
+func (rec *recorder) wait(t *testing.T) Done {
+	t.Helper()
+	select {
+	case d := <-rec.done:
+		return d
+	case <-time.After(5 * time.Second):
+		t.Fatal("the run did not end")
+		return Done{}
+	}
+}
+
+// shop: web needs auth and cache, auth needs db; worker is separate.
+var shop = []compose.Service{
+	{Name: "auth", DependsOn: []string{"db"}},
+	{Name: "cache"},
+	{Name: "db"},
+	{Name: "web", DependsOn: []string{"auth", "cache"}},
+	{Name: "worker"},
+}
+
+func scenario(t *testing.T, services []string, stopOthers bool) Scenario {
+	return Scenario{ID: "s1", Name: "auth", Project: project(t, "shop"), Services: services, StopOthers: stopOthers}
+}
+
+func TestRunnerUp(t *testing.T) {
+	tests := []struct {
+		name       string
+		services   []string
+		stopOthers bool
+		calls      []string
+		line       string
+	}{
+		{"plain", []string{"auth"}, false, []string{"services", "up auth"}, ""},
+		{"exclusive", []string{"auth"}, true, []string{"services", "up auth", "stop cache web worker"}, "Stopping the other services: cache, web, worker"},
+		{"exclusive, nothing else", []string{"web", "worker"}, true, []string{"services", "up web worker"}, ""},
+		{"missing services skipped", []string{"auth", "gone"}, false, []string{"services", "up auth"}, "Skipped, not in the compose files: gone"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeCompose{services: shop}
+			r, rec := newRunner(t, f)
+			run, err := r.Up(scenario(t, tt.services, tt.stopOthers))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if run.ScenarioID != "s1" || run.Project != "shop" || run.Action != "up" || run.ID == "" {
+				t.Errorf("Run = %+v", run)
+			}
+			d := rec.wait(t)
+			if d.RunID != run.ID || d.Error != "" {
+				t.Errorf("Done = %+v", d)
+			}
+			if !reflect.DeepEqual(f.calls, tt.calls) {
+				t.Errorf("calls = %q, want %q", f.calls, tt.calls)
+			}
+			if tt.line != "" && !slices.Contains(rec.lines, tt.line) {
+				t.Errorf("output %q misses %q", rec.lines, tt.line)
+			}
+			if !slices.Contains(rec.lines, "Container up") {
+				t.Errorf("output %q misses the compose output", rec.lines)
+			}
+		})
+	}
+}
+
+func TestRunnerErrors(t *testing.T) {
+	f := &fakeCompose{services: shop, upErr: errors.New("docker compose up: pull access denied")}
+	r, rec := newRunner(t, f)
+	if _, err := r.Up(scenario(t, []string{"auth"}, true)); err != nil {
+		t.Fatal(err)
+	}
+	if d := rec.wait(t); d.Error != "docker compose up: pull access denied" {
+		t.Errorf("Done error = %q", d.Error)
+	}
+	// A failed up stops nothing.
+	if !reflect.DeepEqual(f.calls, []string{"services", "up auth"}) {
+		t.Errorf("calls = %q", f.calls)
+	}
+
+	f = &fakeCompose{services: shop}
+	r, rec = newRunner(t, f)
+	if _, err := r.Up(scenario(t, []string{"gone"}, false)); err != nil {
+		t.Fatal(err)
+	}
+	if d := rec.wait(t); !strings.Contains(d.Error, "none of the scenario's services") {
+		t.Errorf("Done error = %q", d.Error)
+	}
+}
+
+func TestRunnerStop(t *testing.T) {
+	f := &fakeCompose{services: shop}
+	r, rec := newRunner(t, f)
+	run, err := r.Stop(scenario(t, []string{"auth", "gone", "web"}, true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := rec.wait(t); d.Error != "" || run.Action != "stop" {
+		t.Errorf("Done = %+v, Run = %+v", d, run)
+	}
+	// Only the scenario's own services: db and cache may serve others.
+	if !reflect.DeepEqual(f.calls, []string{"services", "stop auth web"}) {
+		t.Errorf("calls = %q", f.calls)
+	}
+}
+
+func TestRunnerOnePerProjectAndCancel(t *testing.T) {
+	f := &fakeCompose{services: shop, block: true, started: make(chan struct{})}
+	r, rec := newRunner(t, f)
+	sc := scenario(t, []string{"auth"}, false)
+	run, err := r.Up(sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-f.started
+	if _, err := r.Stop(sc); err == nil {
+		t.Error("a second run of the same project started")
+	}
+	other := sc
+	other.Project = project(t, "billing")
+	if _, err := r.Stop(other); err != nil {
+		t.Errorf("a run of another project was refused: %v", err)
+	}
+	rec.wait(t)
+
+	if r.Cancel("nope") {
+		t.Error("Cancel of an unknown run reported true")
+	}
+	if !r.Cancel(run.ID) {
+		t.Error("Cancel of the running run reported false")
+	}
+	if d := rec.wait(t); d.RunID != run.ID || d.Error != ErrCancelled.Error() {
+		t.Errorf("Done = %+v, want cancelled", d)
+	}
+	// The project is free again.
+	f.block = false
+	if _, err := r.Up(sc); err != nil {
+		t.Errorf("Up after the cancel: %v", err)
+	}
+	rec.wait(t)
+}
+
+func TestRunnerShutdown(t *testing.T) {
+	f := &fakeCompose{services: shop, block: true, started: make(chan struct{})}
+	r, rec := newRunner(t, f)
+	if _, err := r.Up(scenario(t, []string{"auth"}, false)); err != nil {
+		t.Fatal(err)
+	}
+	<-f.started
+	r.Shutdown()
+	if d := rec.wait(t); d.Error != ErrCancelled.Error() {
+		t.Errorf("Done after Shutdown = %+v", d)
+	}
+	if _, err := r.Up(scenario(t, []string{"auth"}, false)); err == nil {
+		t.Error("Up after Shutdown started a run")
+	}
+}
+
+func TestRunnerBatches(t *testing.T) {
+	r := NewRunner(nil, nil, nil)
+	r.batchSize = 3
+	r.flushEvery = time.Hour
+	var batches [][]string
+	r.onOutput = func(o Output) { batches = append(batches, o.Lines) }
+	lines := make(chan string, 10)
+	for _, l := range []string{"1", "2", "3", "4", "5"} {
+		lines <- l
+	}
+	close(lines)
+	r.pump("7", lines)
+	if want := [][]string{{"1", "2", "3"}, {"4", "5"}}; !reflect.DeepEqual(batches, want) {
+		t.Errorf("batches = %q, want %q", batches, want)
+	}
+}
