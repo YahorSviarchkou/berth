@@ -103,7 +103,7 @@
     <button class="menu-item" onclick={() => pick(false, close, () => scenarios.create(project))}>
       <span class="lead"><Icon name="plus" size={13} /></span>New scenario…
     </button>
-    <button class="menu-item" onclick={() => pick(false, close, () => router.go(href.scenarios))}>
+    <button class="menu-item" onclick={() => pick(false, close, () => router.go(href.projects))}>
       <span class="lead"></span>Manage scenarios
     </button>
 

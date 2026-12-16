@@ -12,6 +12,7 @@
   import type { Project, Service } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
   import type { Scenario } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
   import { abbreviateHome } from '../format'
+  import { projects } from '../projects.svelte'
   import { dependencyClosure, scenarios } from '../scenarios.svelte'
   import { errorText } from '../ui.svelte'
   import Spinner from './Spinner.svelte'
@@ -22,7 +23,7 @@
   // The draft seeds the form once; the dialog is created per draft.
   const initial = untrack(() => $state.snapshot(draft))
   const isNew = initial.id === ''
-  // A new scenario from the Scenarios toolbar picks its project here.
+  // A new scenario from the Projects toolbar picks its project here.
   const picking = isNew && !initial.project.name
   let name = $state(initial.name)
   let project = $state<Project | null>(initial.project.name ? initial.project : null)
@@ -37,7 +38,7 @@
   // Hints for an empty name or no services show once Save was tried.
   let tried = $state(false)
 
-  const choices = $derived(picking ? scenarios.projects : [])
+  const choices = $derived(picking ? projects.compose : [])
 
   $effect(() => {
     if (dialog && !dialog.open) dialog.showModal()
@@ -94,6 +95,15 @@
   function pick(e: Event) {
     const value = (e.currentTarget as HTMLSelectElement).value
     project = choices.find((p) => p.name === value) ?? null
+    checked.clear()
+    saveError = ''
+  }
+
+  // A project that never ran under this Docker comes from its compose file.
+  async function openFile() {
+    const o = await projects.open()
+    if (o?.kind !== 'compose') return
+    project = o.project
     checked.clear()
     saveError = ''
   }
@@ -163,20 +173,24 @@
     {#if picking}
       <label class="field">
         <span>Project</span>
-        <select class="input" class:placeholder={!project} value={project?.name ?? ''} onchange={pick}>
-          <option value="" disabled>Choose a compose project</option>
-          {#each choices as p (p.name)}
-            <option value={p.name}>{p.name}</option>
-          {/each}
-        </select>
+        <div class="pick">
+          <select class="input" class:placeholder={!project} value={project?.name ?? ''} onchange={pick}>
+            <option value="" disabled>Choose a compose project</option>
+            {#each choices as p (p.name)}
+              <option value={p.name}>{p.name}</option>
+            {/each}
+          </select>
+          <button type="button" class="btn" disabled={projects.opening} title="Add a project from its compose file" onclick={openFile}>
+            Open…
+          </button>
+        </div>
         <span class="mono path" title={project?.workingDir ?? ''}>
           {project?.workingDir ? abbreviateHome(project.workingDir) : ' '}
         </span>
       </label>
       {#if choices.length === 0}
-        <p class="hint">No compose projects yet: start one once, then save its scenarios.</p>
+        <p class="hint">No compose projects yet: open a compose file to add one.</p>
       {/if}
-      <!-- TODO(discuss): a project that never ran under this Docker has no group to pick; should the editor also open a compose file? -->
     {:else if project}
       <p class="project">
         <span class="label">Project</span>
@@ -294,6 +308,16 @@
 
   .input.invalid {
     border-color: var(--border-danger);
+  }
+
+  .pick {
+    display: flex;
+    gap: 8px;
+  }
+
+  .pick select {
+    flex: 1;
+    min-width: 0;
   }
 
   .input.placeholder {

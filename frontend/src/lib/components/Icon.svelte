@@ -22,6 +22,7 @@
     | 'caret'
     | 'more'
     | 'graph'
+    | 'build'
 </script>
 
 <script lang="ts">
@@ -85,6 +86,8 @@
     <circle cx="19" cy="12" r="1.3" fill="currentColor" />
   {:else if name === 'caret'}
     <path d="M7 10l5 5 5-5" />
+  {:else if name === 'build'}
+    <path d="M13 4l7 7-2.5 2.5-7-7zM11.5 8.5L4 16l4 4 7.5-7.5" />
   {:else if name === 'eye-off'}
     <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
     <circle cx="12" cy="12" r="3" />

@@ -2,6 +2,8 @@
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte'
   import DependencyGraph from './lib/components/DependencyGraph.svelte'
   import ErrorScreen from './lib/components/ErrorScreen.svelte'
+  import RemoveProjectDialog from './lib/components/RemoveProjectDialog.svelte'
+  import RunForm from './lib/components/RunForm.svelte'
   import RunPanel from './lib/components/RunPanel.svelte'
   import ScenarioEditor from './lib/components/ScenarioEditor.svelte'
   import Toasts from './lib/components/Toasts.svelte'
@@ -13,18 +15,20 @@
   import { formatBytes } from './lib/format'
   import { href, router } from './lib/router.svelte'
   import Spinner from './lib/components/Spinner.svelte'
+  import { projects } from './lib/projects.svelte'
   import { runTitle, scenarios } from './lib/scenarios.svelte'
   import { layout } from './lib/ui.svelte'
   import { update } from './lib/update.svelte'
   import ContainerDetails from './routes/ContainerDetails.svelte'
   import Containers from './routes/Containers.svelte'
   import Images from './routes/Images.svelte'
-  import Scenarios from './routes/Scenarios.svelte'
+  import Projects from './routes/Projects.svelte'
   import Volumes from './routes/Volumes.svelte'
 
   docker.start()
   update.start()
   scenarios.start()
+  projects.start()
 
   let version = $state('')
   Backend.Version().then((v) => (version = v))
@@ -64,7 +68,8 @@
   }
 </script>
 
-<div class="shell">
+<!-- A compose file or a Dockerfile dropped anywhere opens as Open… does; Wails marks the target while a file is over it. -->
+<div class="shell" data-file-drop-target>
   {#if !layout.logsFullScreen}
     <header>
       <div class="brand">
@@ -89,7 +94,7 @@
         <a href={href.containers} class:active={section === 'containers'}>Containers</a>
         <a href={href.images} class:active={section === 'images'}>Images</a>
         <a href={href.volumes} class:active={section === 'volumes'}>Volumes</a>
-        <a href={href.scenarios} class:active={section === 'scenarios'}>Scenarios</a>
+        <a href={href.projects} class:active={section === 'projects'}>Projects</a>
       </nav>
     </header>
   {/if}
@@ -108,8 +113,8 @@
         <Images />
       {:else if route.name === 'volumes'}
         <Volumes />
-      {:else if route.name === 'scenarios'}
-        <Scenarios />
+      {:else if route.name === 'projects'}
+        <Projects />
       {/if}
     {/if}
   </div>
@@ -134,7 +139,7 @@
 
       {#if hiddenRun}
         <button class="chip" title={runTitle(hiddenRun)} onclick={() => scenarios.show(hiddenRun.id)}>
-          <Spinner size={10} />Scenario running · Show output
+          <Spinner size={10} />Running · Show output
         </button>
       {/if}
 
@@ -173,6 +178,18 @@
     <DependencyGraph project={dependencyGraph.project} onclose={() => dependencyGraph.close()} />
   {/key}
 {/if}
+{#if projects.form}
+  {#key projects.form}
+    <RunForm form={projects.form} onclose={() => (projects.form = null)} />
+  {/key}
+{/if}
+{#if projects.removing}
+  <RemoveProjectDialog
+    res={projects.removing.res}
+    app={{ image: projects.removing.app.name + '-app', forget: projects.removing.forget }}
+    onclose={(choice) => void projects.closeRemove(choice)}
+  />
+{/if}
 <ConfirmDialog />
 <Toasts />
 {#if !layout.logsFullScreen}
@@ -184,6 +201,22 @@
     height: 100%;
     display: flex;
     flex-direction: column;
+  }
+
+  .shell:global(.file-drop-target-active)::after {
+    content: 'Drop a compose file or a Dockerfile to open it';
+    position: fixed;
+    inset: 8px;
+    z-index: 40;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border: 2px dashed var(--accent);
+    border-radius: var(--radius-card);
+    background: rgba(20, 22, 25, 0.85);
+    color: var(--text-strong);
+    font-size: 14px;
+    pointer-events: none;
   }
 
   header {

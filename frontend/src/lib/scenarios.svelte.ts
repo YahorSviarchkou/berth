@@ -4,7 +4,6 @@ import { ScenarioDone, ScenarioOutput } from '../../bindings/events'
 import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
 import type { Project, Service } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
 import type { Run, Scenario } from '../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
-import { isRunning } from './containers'
 import { docker } from './docker.svelte'
 import { confirm, errorText, layout, toasts } from './ui.svelte'
 
@@ -12,7 +11,8 @@ import { confirm, errorText, layout, toasts } from './ui.svelte'
 const maxLines = 5000
 const maxToastName = 40
 
-export type RunAction = 'up' | 'stop' | 'up-all'
+export type RunAction = 'up' | 'stop' | 'up-all' | AppAction
+export type AppAction = 'app-up' | 'app-rebuild' | 'app-start' | 'app-stop' | 'app-remove'
 
 export type RunState = {
   id: string
@@ -54,9 +54,41 @@ export function serviceStates(project: string): Map<string, string> {
   return out
 }
 
-const verbs: Record<RunAction, string> = { up: 'Up', stop: 'Stop', 'up-all': 'Up all' }
+// Folds runs of the same line into one with a count: compose prints some
+// progress lines twice ("Network x Creating").
+export function collapseRepeats(lines: string[]): string[] {
+  const out: string[] = []
+  let prev: string | undefined
+  let n = 0
+  const flush = () => {
+    if (prev !== undefined) out.push(n > 1 && prev.trim() !== '' ? `${prev} ×${n}` : prev)
+  }
+  for (const l of lines) {
+    if (l === prev) {
+      n++
+      continue
+    }
+    flush()
+    prev = l
+    n = 1
+  }
+  flush()
+  return out
+}
 
-// "Up · auth only", "Up all · shop". Up all names the project.
+const verbs: Record<RunAction, string> = {
+  up: 'Up',
+  stop: 'Stop',
+  'up-all': 'Up all',
+  'app-up': 'Build & Run',
+  'app-rebuild': 'Rebuild & restart',
+  'app-start': 'Start',
+  'app-stop': 'Stop',
+  'app-remove': 'Remove',
+}
+
+// "Up · auth only", "Up all · shop", "Build & Run · web". Up all and app
+// runs name the project.
 export function runTitle(run: { action: RunAction; scenario: string }, max = 0): string {
   const name = run.scenario || 'scenario'
   return `${verbs[run.action]} · ${max > 0 && name.length > max ? `${name.slice(0, max - 1)}…` : name}`
@@ -82,6 +114,13 @@ class Scenarios {
   editing: Scenario | null = $state.raw(null)
 
   private started = false
+  private doneHandlers = new Set<(run: RunState) => void>()
+
+  // Calls fn when a run ends.
+  onDone(fn: (run: RunState) => void): () => void {
+    this.doneHandlers.add(fn)
+    return () => this.doneHandlers.delete(fn)
+  }
 
   start() {
     if (this.started) return
@@ -100,6 +139,7 @@ class Scenarios {
       const run = this.run(ev.data.runId)
       run.done = true
       run.error = ev.data.error
+      for (const fn of this.doneHandlers) fn(run)
       if (run.project) this.settle(run)
       // Unknown: a begin() that is still waiting may own it, else nobody.
       else if (this.starting.size === 0) this.drop(run.id)
@@ -193,30 +233,23 @@ class Scenarios {
       .sort((a, b) => Number(b.id) - Number(a.id))[0]
   }
 
-  // Projects a new scenario can be made for: those with containers, and
-  // those that already have scenarios.
-  get projects(): Project[] {
-    const byName = new Map<string, Project>()
-    for (const g of docker.groups.items) if (!g.standalone) byName.set(g.project.name, g.project)
-    for (const s of this.items) if (!byName.has(s.project.name)) byName.set(s.project.name, s.project)
-    return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))
-  }
-
   async up(sc: Scenario) {
-    await this.begin(sc.project.name, sc.name, 'up', () => App.RunScenario(sc.id))
+    await this.launch(sc.project.name, sc.name, 'up', () => App.RunScenario(sc.id))
   }
 
   async stop(sc: Scenario) {
-    await this.begin(sc.project.name, sc.name, 'stop', () => App.StopScenario(sc.id))
+    await this.launch(sc.project.name, sc.name, 'stop', () => App.StopScenario(sc.id))
   }
 
   // docker compose up -d for the project: every service without a profile.
   async upAll(project: Project) {
-    await this.begin(project.name, project.name, 'up-all', () => App.UpAll(project))
+    await this.launch(project.name, project.name, 'up-all', () => App.UpAll(project))
   }
 
-  private async begin(project: string, name: string, action: RunAction, call: () => Promise<string>) {
-    if (this.busy(project)) return
+  // Starts a run of the project through call, which returns its ID, and
+  // shows it in the panel. It reports whether the run started.
+  async launch(project: string, name: string, action: RunAction, call: () => Promise<string>): Promise<boolean> {
+    if (this.busy(project)) return false
     this.starting.add(project)
     try {
       const id = await call()
@@ -227,8 +260,10 @@ class Scenarios {
       this.show(id)
       // Ended before the call returned, while the logs fill the screen.
       if (run.done) this.settle(run)
+      return true
     } catch (err) {
       toasts.error(err)
+      return false
     } finally {
       this.starting.delete(project)
       // Ends of runs no window claimed, kept while a start was pending.

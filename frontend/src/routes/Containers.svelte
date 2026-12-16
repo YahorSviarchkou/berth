@@ -9,6 +9,7 @@
   import Icon from '../lib/components/Icon.svelte'
   import PortLinks from '../lib/components/PortLinks.svelte'
   import RemoveProjectDialog, { type RemoveProjectChoice } from '../lib/components/RemoveProjectDialog.svelte'
+  import AppMenu from '../lib/components/AppMenu.svelte'
   import GroupMenu from '../lib/components/GroupMenu.svelte'
   import SearchBox from '../lib/components/SearchBox.svelte'
   import StatusDot from '../lib/components/StatusDot.svelte'
@@ -16,6 +17,7 @@
   import { isRunning, isStopped, listStatus, publishedPorts, stateTone } from '../lib/containers'
   import { docker } from '../lib/docker.svelte'
   import { abbreviateHome, formatBytes, formatPercent, relativeTo } from '../lib/format'
+  import { projects } from '../lib/projects.svelte'
   import { href, router } from '../lib/router.svelte'
   import { attempt, copyText, toasts } from '../lib/ui.svelte'
 
@@ -159,7 +161,9 @@
   {/if}
 
   {#each groups as { group, rows } (groupKey(group))}
-    {@const files = group.project.configFiles ?? []}
+    {@const app = group.app ? projects.appById(group.app) : undefined}
+    <!-- A Dockerfile app has no compose file; its Dockerfile stands in. -->
+    {@const files = group.app ? (app ? [app.dockerfile] : []) : (group.project.configFiles ?? [])}
     {@const running = runningIn(group)}
     {@const startable = (group.containers ?? []).filter((c) => isStopped(c.state))}
     <!-- The group actions take the whole project; say how many when a search or filter hides some of it. -->
@@ -167,7 +171,7 @@
     {@const name = group.standalone ? 'Standalone' : group.project.name}
     {@const folded = isCollapsed(group)}
     {@const use = folded ? usage(group) : null}
-    <section>
+    <section data-group={group.standalone ? undefined : group.project.name}>
       <div class="group-head" class:folded>
         <div class="titles">
           <div class="title-line">
@@ -185,7 +189,10 @@
             {#if group.standalone}
               <span class="muted small">{rows.length} {rows.length === 1 ? 'container' : 'containers'}</span>
             {:else}
-              <span class="muted small">compose · {running.length} of {(group.containers ?? []).length} running</span>
+              <span class="muted small">
+                {#if group.app}<span class="badge blue kind" title="Built from a Dockerfile by Berth">Dockerfile</span>{:else}compose ·{/if}
+                {running.length} of {(group.containers ?? []).length} running
+              </span>
             {/if}
             {#if use}
               <span class="usage mono small" title="CPU and memory of the running containers">
@@ -203,7 +210,8 @@
                     {i === 0 ? abbreviateHome(f) : abbreviateHome(relativeTo(group.project.workingDir, f))}
                   </span>
                 {/each}
-                <button class="sib" aria-label="Copy compose file path" title="Copy compose file path" onclick={() => copyText(files.join(' '))}>
+                {@const what = group.app ? 'Dockerfile path' : 'compose file path'}
+                <button class="sib" aria-label="Copy {what}" title="Copy {what}" onclick={() => copyText(files.join(' '))}>
                   <Icon name="copy" size={13} />
                 </button>
               {:else}
@@ -242,14 +250,27 @@
                 <Icon name="play" size={14} />Start all{partial ? ` ${startable.length}` : ''}
               </button>
             {/if}
-            <GroupMenu
-              project={group.project}
-              running={running.length}
-              {partial}
-              busy={busyIn(group)}
-              onrestart={() => act(running.map((c) => c.id), () => App.RestartContainers(running.map((c) => c.id)))}
-              onremove={() => askRemove(group)}
-            />
+            {#if group.app}
+              <AppMenu
+                name={group.project.name}
+                {app}
+                created={true}
+                running={running.length}
+                {partial}
+                busy={busyIn(group)}
+                onrestart={() => act(running.map((c) => c.id), () => App.RestartContainers(running.map((c) => c.id)))}
+                onremove={() => askRemove(group)}
+              />
+            {:else}
+              <GroupMenu
+                project={group.project}
+                running={running.length}
+                {partial}
+                busy={busyIn(group)}
+                onrestart={() => act(running.map((c) => c.id), () => App.RestartContainers(running.map((c) => c.id)))}
+                onremove={() => askRemove(group)}
+              />
+            {/if}
           </div>
         {/if}
       </div>
@@ -414,6 +435,11 @@
 
   .small {
     font-size: 12px;
+  }
+
+  .kind {
+    padding: 0 6px;
+    font-size: 11px;
   }
 
   .files {

@@ -1,0 +1,158 @@
+<!--
+  The "more" menu of a Dockerfile app, on its group on Containers and its
+  header on Projects. Compose-file items (Up all, scenarios) do not apply:
+  the app has no compose file, Berth writes its spec. Opening the menu
+  checks whether the Dockerfile changed since the last build; nothing
+  watches the file.
+-->
+<script lang="ts">
+  import { App } from '../../../bindings/github.com/YahorSviarchkou/berth'
+  import type { App as AppModel } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/apps'
+  import { projects } from '../projects.svelte'
+  import { href, router } from '../router.svelte'
+  import { scenarios } from '../scenarios.svelte'
+  import Icon from './Icon.svelte'
+  import Menu from './Menu.svelte'
+
+  let {
+    name,
+    app,
+    created,
+    running,
+    partial = false,
+    busy = false,
+    onProjects = false,
+    onrestart,
+    onremove,
+  }: {
+    // The compose project the app runs as.
+    name: string
+    // Its run settings; undefined when Berth no longer has them.
+    app: AppModel | undefined
+    // It has a container.
+    created: boolean
+    running: number
+    partial?: boolean
+    // An action on its containers is under way.
+    busy?: boolean
+    // On Projects, Remove also forgets the run settings, and the menu leads
+    // to Containers instead of back to Projects.
+    onProjects?: boolean
+    onrestart?: () => void
+    // Removes the project without its settings, for an unknown app.
+    onremove?: () => void
+  } = $props()
+
+  const runBusy = $derived(scenarios.busy(name))
+  const active = $derived(scenarios.activeRun(name))
+  let stale = $state(false)
+
+  function pick(disabled: boolean, close: () => void, fn: () => void) {
+    if (disabled) return
+    close()
+    fn()
+  }
+
+  async function onopen() {
+    stale = false
+    if (!app || !created) return
+    try {
+      stale = await App.AppStale(app.id)
+    } catch {
+      // A missing Dockerfile shows when the rebuild runs.
+    }
+  }
+
+  const missing = 'Berth has no run settings for this app any more'
+</script>
+
+<Menu label="More actions for {name}" busy={runBusy} busyTitle="A run of {name} is going" {onopen}>
+  {#snippet children(close)}
+    {#if active}
+      <button class="menu-item" onclick={() => pick(false, close, () => scenarios.show(active.id))}>
+        <span class="lead"><Icon name="file" size={13} /></span>Show the running output
+      </button>
+      <div class="menu-sep"></div>
+    {/if}
+
+    {#if onrestart}
+      <button
+        class="menu-item"
+        aria-disabled={running === 0 || busy}
+        title={running === 0 ? 'Nothing of this app runs' : busy ? 'An action is under way' : undefined}
+        onclick={() => pick(running === 0 || busy, close, onrestart)}
+      >
+        <span class="lead"><Icon name="restart" size={13} /></span>Restart all{partial && running > 0 ? ` ${running}` : ''}
+      </button>
+    {/if}
+    {#if created}
+      <button
+        class="menu-item"
+        class:stale
+        aria-disabled={!app || runBusy}
+        title={!app ? missing : runBusy ? 'A run of this app is going' : 'Build the image again and recreate the container'}
+        onclick={() => pick(!app || runBusy, close, () => app && projects.run(app, 'app-rebuild'))}
+      >
+        <span class="lead"><Icon name="build" size={13} /></span>
+        <span class="text">
+          Rebuild & restart
+          {#if stale}<span class="hint">The Dockerfile changed since the last build</span>{/if}
+        </span>
+      </button>
+    {/if}
+    <button
+      class="menu-item"
+      aria-disabled={!app}
+      title={app ? undefined : missing}
+      onclick={() => pick(!app, close, () => app && projects.edit(app))}
+    >
+      <span class="lead"><Icon name="edit" size={13} /></span>Edit run settings…
+    </button>
+    {#if onProjects}
+      {#if created}
+        <button class="menu-item" onclick={() => pick(false, close, () => projects.showInContainers(name))}>
+          <span class="lead"></span>Show in Containers
+        </button>
+      {/if}
+    {:else}
+      <button class="menu-item" onclick={() => pick(false, close, () => router.go(href.projects))}>
+        <span class="lead"></span>Show on Projects
+      </button>
+    {/if}
+
+    <div class="menu-sep"></div>
+    <button
+      class="menu-item danger"
+      aria-disabled={busy || runBusy || (!app && !onremove)}
+      title={busy || runBusy ? 'An action is under way' : undefined}
+      onclick={() =>
+        pick(busy || runBusy || (!app && !onremove), close, () => (app ? projects.askRemove(app, onProjects) : onremove?.()))}
+    >
+      <span class="lead"><Icon name="trash" size={13} /></span>Remove…
+    </button>
+  {/snippet}
+</Menu>
+
+<style>
+  .lead {
+    display: inline-flex;
+    flex: none;
+    width: 14px;
+  }
+
+  .text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+
+  /* Beats the menu's own item colour. */
+  .menu-item.stale {
+    color: var(--warn-text);
+  }
+
+  .hint {
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+</style>

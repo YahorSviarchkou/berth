@@ -1,18 +1,18 @@
 <!--
-  The output of the scenario run on show: what docker compose prints while
-  it builds, pulls and starts, with Cancel while it runs and the result at
-  the end. It stays over every screen until closed, and folds to its bar.
+  The output of the run on show (a scenario, Up all, a Dockerfile app):
+  what docker compose prints while it builds, pulls and starts, with Cancel
+  while it runs and the result at the end. It stays over every screen until closed, and folds to its bar.
 -->
 <script lang="ts">
   import { tick } from 'svelte'
-  import { runTitle, scenarios } from '../scenarios.svelte'
+  import { collapseRepeats, runTitle, scenarios } from '../scenarios.svelte'
   import Icon from './Icon.svelte'
   import Spinner from './Spinner.svelte'
 
   const run = $derived(scenarios.shown ? scenarios.runs[scenarios.shown] : undefined)
   const text = $derived.by(() => {
     void scenarios.linesVersion
-    return run ? scenarios.linesOf(run.id).join('\n') : ''
+    return run ? collapseRepeats(scenarios.linesOf(run.id)).join('\n') : ''
   })
 
   let pane: HTMLPreElement | undefined = $state()
@@ -49,7 +49,7 @@
 </script>
 
 {#if run}
-  <section class="panel" class:collapsed={scenarios.panelCollapsed} aria-label="Scenario output">
+  <section class="panel" class:collapsed={scenarios.panelCollapsed} aria-label="Run output">
     <div class="bar">
       <button
         class="sib fold"
