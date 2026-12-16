@@ -44,6 +44,27 @@ type Service struct {
 	// Profiles are the profiles that enable the service; none means it is
 	// always on.
 	Profiles []string `json:"profiles"`
+	// Dependencies are DependsOn with the condition of each, in the same
+	// order.
+	Dependencies []Dependency `json:"dependencies"`
+}
+
+// Conditions of a depends_on entry: what the dependency must reach before
+// compose starts the service.
+const (
+	ConditionStarted   = "service_started"
+	ConditionHealthy   = "service_healthy"
+	ConditionCompleted = "service_completed_successfully"
+)
+
+// Dependency is one depends_on entry of a service.
+type Dependency struct {
+	Service string `json:"service"`
+	// Condition is one of the Condition constants.
+	Condition string `json:"condition"`
+	// Required false lets the service start when the dependency is missing
+	// or fails; compose then only warns.
+	Required bool `json:"required"`
 }
 
 // Validate checks that p names a project the compose CLI can be pointed at:
@@ -283,8 +304,11 @@ func stopArgs(p Project, services []string) []string {
 func parseServices(data []byte) ([]Service, error) {
 	var cfg struct {
 		Services map[string]struct {
-			DependsOn map[string]json.RawMessage `json:"depends_on"`
-			Profiles  []string                   `json:"profiles"`
+			DependsOn map[string]struct {
+				Condition string `json:"condition"`
+				Required  *bool  `json:"required"`
+			} `json:"depends_on"`
+			Profiles []string `json:"profiles"`
 		} `json:"services"`
 	}
 	if err := json.Unmarshal(data, &cfg); err != nil {
@@ -297,11 +321,21 @@ func parseServices(data []byte) ([]Service, error) {
 			deps = append(deps, d)
 		}
 		slices.Sort(deps)
+		full := make([]Dependency, 0, len(deps))
+		for _, d := range deps {
+			dep := s.DependsOn[d]
+			full = append(full, Dependency{
+				Service:   d,
+				Condition: cmp.Or(dep.Condition, ConditionStarted),
+				// Compose writes both; an older one may leave them out.
+				Required: dep.Required == nil || *dep.Required,
+			})
+		}
 		profiles := s.Profiles
 		if profiles == nil {
 			profiles = []string{}
 		}
-		out = append(out, Service{Name: name, DependsOn: deps, Profiles: profiles})
+		out = append(out, Service{Name: name, DependsOn: deps, Profiles: profiles, Dependencies: full})
 	}
 	slices.SortFunc(out, func(a, b Service) int { return cmp.Compare(a.Name, b.Name) })
 	return out, nil

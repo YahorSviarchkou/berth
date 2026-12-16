@@ -98,7 +98,8 @@ func TestParseServices(t *testing.T) {
 	  "name": "shop",
 	  "services": {
 	    "web": {"image": "nginx", "depends_on": {"auth": {"condition": "service_started", "required": true}, "cache": {"condition": "service_healthy"}}},
-	    "auth": {"image": "auth", "depends_on": {"db": {"condition": "service_started"}}},
+	    "auth": {"image": "auth", "depends_on": {"db": {"condition": "service_started"}, "migrate": {"condition": "service_completed_successfully", "required": false}}},
+	    "migrate": {"image": "auth"},
 	    "db": {"image": "postgres"},
 	    "cache": {"image": "redis"},
 	    "debug": {"image": "busybox", "profiles": ["tools", "dev"]}
@@ -109,11 +110,25 @@ func TestParseServices(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Service{
-		{Name: "auth", DependsOn: []string{"db"}, Profiles: []string{}},
-		{Name: "cache", DependsOn: []string{}, Profiles: []string{}},
-		{Name: "db", DependsOn: []string{}, Profiles: []string{}},
-		{Name: "debug", DependsOn: []string{}, Profiles: []string{"tools", "dev"}},
-		{Name: "web", DependsOn: []string{"auth", "cache"}, Profiles: []string{}},
+		{
+			Name: "auth", DependsOn: []string{"db", "migrate"}, Profiles: []string{},
+			Dependencies: []Dependency{
+				{Service: "db", Condition: ConditionStarted, Required: true},
+				{Service: "migrate", Condition: ConditionCompleted, Required: false},
+			},
+		},
+		{Name: "cache", DependsOn: []string{}, Profiles: []string{}, Dependencies: []Dependency{}},
+		{Name: "db", DependsOn: []string{}, Profiles: []string{}, Dependencies: []Dependency{}},
+		{Name: "debug", DependsOn: []string{}, Profiles: []string{"tools", "dev"}, Dependencies: []Dependency{}},
+		{Name: "migrate", DependsOn: []string{}, Profiles: []string{}, Dependencies: []Dependency{}},
+		{
+			// A missing required counts as true.
+			Name: "web", DependsOn: []string{"auth", "cache"}, Profiles: []string{},
+			Dependencies: []Dependency{
+				{Service: "auth", Condition: ConditionStarted, Required: true},
+				{Service: "cache", Condition: ConditionHealthy, Required: true},
+			},
+		},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("parseServices:\n got %+v\nwant %+v", got, want)
