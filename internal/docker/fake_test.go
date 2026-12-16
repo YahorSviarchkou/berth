@@ -26,7 +26,14 @@ type listAPI struct {
 	duOpts        client.DiskUsageOptions
 	volumes       client.VolumeListResult
 	volumesErr    error
+	volumeOpts    []client.VolumeListOptions
+	networks      client.NetworkListResult
+	networksErr   error
+	networkOpts   []client.NetworkListOptions
 	actionErr     error
+	// failIDs fails the actions on the given container, network or volume
+	// IDs only, with the error stored for each.
+	failIDs map[string]error
 	// removeErrs fails ImageRemove for the given references only.
 	removeErrs map[string]error
 	// imageRefs maps the references ImageInspect knows, tags and IDs, to
@@ -80,8 +87,28 @@ func (f *listAPI) DiskUsage(_ context.Context, o client.DiskUsageOptions) (clien
 	return f.du, f.duErr
 }
 
-func (f *listAPI) VolumeList(context.Context, client.VolumeListOptions) (client.VolumeListResult, error) {
+func (f *listAPI) VolumeList(_ context.Context, o client.VolumeListOptions) (client.VolumeListResult, error) {
+	f.volumeOpts = append(f.volumeOpts, o)
 	return f.volumes, f.volumesErr
+}
+
+func (f *listAPI) NetworkList(_ context.Context, o client.NetworkListOptions) (client.NetworkListResult, error) {
+	f.networkOpts = append(f.networkOpts, o)
+	return f.networks, f.networksErr
+}
+
+func (f *listAPI) NetworkRemove(_ context.Context, id string, o client.NetworkRemoveOptions) (client.NetworkRemoveResult, error) {
+	f.calls = append(f.calls, "remove network "+id, o)
+	return client.NetworkRemoveResult{}, f.errFor(id)
+}
+
+// errFor is the error an action on id returns: its own from failIDs, else
+// actionErr.
+func (f *listAPI) errFor(id string) error {
+	if err, ok := f.failIDs[id]; ok {
+		return err
+	}
+	return f.actionErr
 }
 
 func (f *listAPI) ContainerStart(_ context.Context, id string, o client.ContainerStartOptions) (client.ContainerStartResult, error) {
@@ -91,7 +118,7 @@ func (f *listAPI) ContainerStart(_ context.Context, id string, o client.Containe
 
 func (f *listAPI) ContainerStop(_ context.Context, id string, o client.ContainerStopOptions) (client.ContainerStopResult, error) {
 	f.calls = append(f.calls, "stop "+id, o)
-	return client.ContainerStopResult{}, f.actionErr
+	return client.ContainerStopResult{}, f.errFor(id)
 }
 
 func (f *listAPI) ContainerRestart(_ context.Context, id string, o client.ContainerRestartOptions) (client.ContainerRestartResult, error) {
@@ -101,7 +128,7 @@ func (f *listAPI) ContainerRestart(_ context.Context, id string, o client.Contai
 
 func (f *listAPI) ContainerRemove(_ context.Context, id string, o client.ContainerRemoveOptions) (client.ContainerRemoveResult, error) {
 	f.calls = append(f.calls, "remove "+id, o)
-	return client.ContainerRemoveResult{}, f.actionErr
+	return client.ContainerRemoveResult{}, f.errFor(id)
 }
 
 func (f *listAPI) ImageRemove(_ context.Context, id string, o client.ImageRemoveOptions) (client.ImageRemoveResult, error) {
@@ -133,5 +160,5 @@ func (f *listAPI) untag(ref string) {
 
 func (f *listAPI) VolumeRemove(_ context.Context, name string, o client.VolumeRemoveOptions) (client.VolumeRemoveResult, error) {
 	f.calls = append(f.calls, "remove volume "+name, o)
-	return client.VolumeRemoveResult{}, f.actionErr
+	return client.VolumeRemoveResult{}, f.errFor(name)
 }
