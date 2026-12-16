@@ -16,6 +16,7 @@
     | 'close'
     | 'expand'
     | 'collapse'
+    | 'chevron'
 </script>
 
 <script lang="ts">
@@ -67,6 +68,8 @@
     <path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5" />
   {:else if name === 'collapse'}
     <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
+  {:else if name === 'chevron'}
+    <path d="M9 6l6 6-6 6" />
   {:else if name === 'eye-off'}
     <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
     <circle cx="12" cy="12" r="3" />
