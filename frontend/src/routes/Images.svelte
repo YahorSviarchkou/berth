@@ -100,13 +100,13 @@
     <table class="t">
       <thead>
         <tr>
-          <th scope="col" style:width="19%">Repository</th>
-          <th scope="col" style:width="8%">Tag</th>
-          <th scope="col" style:width="25%">Source</th>
-          <th scope="col" style:width="10%">Image ID</th>
-          <th scope="col" style:width="9%">Created</th>
-          <th scope="col" style:width="7%">Size</th>
-          <th scope="col" style:width="17%">Used by</th>
+          <th scope="col" style:width="16%">Repository</th>
+          <th scope="col" style:width="12%">Tag</th>
+          <th scope="col" style:width="22%">Source</th>
+          <th scope="col" style:width="11%">Image ID</th>
+          <th scope="col" style:width="10%">Created</th>
+          <th scope="col" style:width="8%">Size</th>
+          <th scope="col" style:width="16%">Used by</th>
           <th scope="col" style:width="5%" class="right">Actions</th>
         </tr>
       </thead>
@@ -123,8 +123,10 @@
             {@const tags = imageTags(img)}
             <tr class="row">
               <th scope="row" class="ellipsis" class:dim={untagged} title={img.repository}>{untagged ? '<none>' : img.repository}</th>
-              <td class="mono ellipsis" class:dim={untagged} title={tags.length > 1 ? tags.join('\n') : img.tag}>
-                {img.tag || '<none>'}{#if tags.length > 1}<span class="more">+{tags.length - 1}</span>{/if}
+              <td class="mono" class:dim={untagged} title={tags.length > 1 ? tags.join('\n') : img.tag}>
+                <div class="tag">
+                  <span class="ellipsis">{img.tag || '<none>'}</span>{#if tags.length > 1}<span class="more">+{tags.length - 1}</span>{/if}
+                </div>
               </td>
               <td>
                 <div class="source">
@@ -158,15 +160,17 @@
                 </div>
               </td>
               <td class="mono muted">{shortId(img.id)}</td>
-              <td class="muted ellipsis">{relativeTime(img.created)}</td>
+              <td class="muted">{relativeTime(img.created)}</td>
               <td class="mono">{formatBytes(img.size)}</td>
-              <td class="ellipsis" title={users.join(', ')}>
+              <td title={users.join(', ')}>
                 {#if users.length > 0}
-                  {#each users as name, i (name)}
-                    {@const link = containerLink(name)}
-                    {#if i > 0}{', '}{/if}{#if link.href}<a href={link.href}>{name}</a>{:else}{name}{/if}{#if link.exited}
-                      <span class="muted">&nbsp;(exited)</span>{/if}
-                  {/each}
+                  <div class="users">
+                    {#each users as name, i (name)}
+                      {@const link = containerLink(name)}
+                      {#if i > 0}{', '}{/if}{#if link.href}<a href={link.href}>{name}</a>{:else}{name}{/if}{#if link.exited}
+                        <span class="muted">&nbsp;(exited)</span>{/if}
+                    {/each}
+                  </div>
                 {:else if img.dangling}
                   <span class="badge amber">dangling</span>
                 {:else}
@@ -208,8 +212,31 @@
     overflow-x: auto;
   }
 
+  /* Fits the 920 px of the narrowest window without scrolling. */
   .t {
-    min-width: 1060px;
+    min-width: 900px;
+  }
+
+  .tag {
+    display: flex;
+    min-width: 0;
+  }
+
+  .tag .ellipsis {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  /* Two lines fit the row; the cell's tooltip lists them all. */
+  .users {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    overflow-wrap: anywhere;
   }
 
   .row {
@@ -234,6 +261,7 @@
   }
 
   .more {
+    flex: none;
     margin-left: 6px;
     font-family: var(--font-sans);
     font-size: 11px;
