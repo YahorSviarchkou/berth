@@ -180,6 +180,11 @@
       document.getElementById('hero-deb').href = deb.browser_download_url;
     }
 
+    var win = findAsset(rel, new RegExp('^berth-' + v + '-windows-amd64-developer\\.zip$'));
+    if (win) {
+      document.getElementById('dl-win').href = win.browser_download_url;
+    }
+
     var sums = findAsset(rel, /^SHA256SUMS$/);
     if (sums) {
       document.getElementById('dl-sums').href = sums.browser_download_url;

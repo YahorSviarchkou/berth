@@ -105,7 +105,8 @@ Destructive actions always ask first and say what will be deleted.
 
 Download a release from the
 [Releases](https://github.com/YahorSviarchkou/berth/releases) page. Each
-release has two packages, both for Ubuntu 22.04 on amd64:
+release has two packages, both for Ubuntu 22.04 on amd64, and an
+[Windows build for developers](#windows-for-developers):
 
 | File | Installs |
 |---|---|
@@ -175,6 +176,26 @@ replaces the installed version:
 Moving from the tarball to the .deb, run `uninstall.sh` first, or the copy
 in `~/.local` keeps starting instead of the system one.
 
+### Windows (for developers)
+
+Each release also has `berth-<version>-windows-amd64-developer.zip`, for
+developers who want to look at the interface on Windows 10 or 11 with Docker
+Desktop running. Unzip it and start `berth.exe`; to update, replace it with
+the newer one. It is the development build, not a supported platform:
+
+- Berth is made to replace Docker Desktop on Ubuntu. On Windows it is only
+  another window onto Docker Desktop's engine.
+- Linux-only features say so instead of working: Open folder, Open in
+  terminal, desktop notifications. Root filesystem paths are inside Docker
+  Desktop's VM.
+- Cancel of a scenario may not stop a `docker compose up` that has started.
+- `berth.exe` is not signed, so Windows SmartScreen may warn before the
+  first start (More info, then Run anyway).
+- Scenarios need Docker Desktop's `docker` CLI on the `PATH` (it is there by
+  default).
+
+Reports from Windows are welcome; Ubuntu comes first.
+
 ### From source
 
 Install the build dependencies, Go (the version in `go.mod`, from
@@ -198,8 +219,8 @@ wails3 task uninstall
 
 ## Development
 
-Development happens on Windows with Docker Desktop; Windows runs
-`wails3 dev` only and gets no features of its own. Linux-only behaviour
+Development happens on Windows with Docker Desktop; Windows gets no
+features of its own (releases carry it only as a zip for developers). Linux-only behaviour
 (folders, terminal, tray details) is checked on Ubuntu.
 
 ```sh
