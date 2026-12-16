@@ -10,8 +10,9 @@ import (
 	"github.com/moby/moby/client"
 )
 
-// Volumes lists all volumes and the containers that mount each one. It
-// leaves Size at -1: sizes come from VolumeSizes, which is slow.
+// Volumes lists all volumes and the containers that mount each one, named
+// volumes first, each part by name. It leaves Size at -1: sizes come from
+// VolumeSizes, which is slow.
 func (s *Service) Volumes(ctx context.Context) ([]Volume, error) {
 	res, err := s.api.VolumeList(ctx, client.VolumeListOptions{})
 	if err != nil {
@@ -45,7 +46,9 @@ func (s *Service) Volumes(ctx context.Context) ([]Volume, error) {
 			UsedBy:     orEmpty(slices.Compact(users)),
 		})
 	}
-	slices.SortFunc(out, func(a, b Volume) int { return cmp.Compare(a.Name, b.Name) })
+	slices.SortFunc(out, func(a, b Volume) int {
+		return cmp.Or(compareBool(a.Anonymous, b.Anonymous), cmp.Compare(a.Name, b.Name))
+	})
 	return out, nil
 }
 
@@ -89,4 +92,16 @@ func IsAnonymousVolume(name string) bool {
 		}
 	}
 	return true
+}
+
+// compareBool orders false before true.
+func compareBool(a, b bool) int {
+	switch {
+	case a == b:
+		return 0
+	case a:
+		return 1
+	default:
+		return -1
+	}
 }

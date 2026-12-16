@@ -14,6 +14,7 @@ import (
 )
 
 const anon = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+const anon2 = "00000000000000000000000000000000000000000000000000000000000000ff"
 
 func volumeContainers() client.ContainerListResult {
 	return client.ContainerListResult{Items: []container.Summary{
@@ -34,6 +35,9 @@ func TestServiceVolumes(t *testing.T) {
 			{Name: "data", Driver: "local", Mountpoint: "/var/lib/docker/volumes/data/_data", CreatedAt: "2026-12-16T10:00:00Z", Labels: map[string]string{"a": "b"}},
 			{Name: anon, Driver: "local"},
 			{Name: "cache", Driver: "local"},
+			// Sorts before anon by name, after the named volumes.
+			{Name: anon2, Driver: "local"},
+			{Name: "zeta", Driver: "local"},
 		}},
 		containers: volumeContainers(),
 	}
@@ -42,9 +46,11 @@ func TestServiceVolumes(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []Volume{
-		{Name: anon, Driver: "local", Size: -1, Labels: map[string]string{}, Anonymous: true, UsedBy: []string{"app"}},
 		{Name: "cache", Driver: "local", Size: -1, Labels: map[string]string{}, UsedBy: []string{}},
 		{Name: "data", Driver: "local", Mountpoint: "/var/lib/docker/volumes/data/_data", Created: "2026-12-16T10:00:00Z", Size: -1, Labels: map[string]string{"a": "b"}, UsedBy: []string{"app", "web"}},
+		{Name: "zeta", Driver: "local", Size: -1, Labels: map[string]string{}, UsedBy: []string{}},
+		{Name: anon2, Driver: "local", Size: -1, Labels: map[string]string{}, Anonymous: true, UsedBy: []string{}},
+		{Name: anon, Driver: "local", Size: -1, Labels: map[string]string{}, Anonymous: true, UsedBy: []string{"app"}},
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
