@@ -13,11 +13,22 @@ type semver struct {
 	pre                 []string
 }
 
+// maxVersionLen caps what a tag from GitHub may be before it is parsed.
+const maxVersionLen = 64
+
 // parseVersion reads a version or a release tag such as "v0.2.0" or
-// "0.3.0-rc.1". Anything else, "dev" included, is not a version.
+// "0.3.0-rc.1". Pre-release and build identifiers may hold only
+// [0-9A-Za-z-]. Anything else, "dev" or a tag longer than maxVersionLen
+// included, is not a version.
 func parseVersion(s string) (semver, bool) {
-	s = strings.TrimPrefix(strings.TrimSpace(s), "v")
-	s, _, _ = strings.Cut(s, "+")
+	if len(s) > maxVersionLen {
+		return semver{}, false
+	}
+	s = strings.TrimPrefix(s, "v")
+	s, build, hasBuild := strings.Cut(s, "+")
+	if hasBuild && !validIdents(build) {
+		return semver{}, false
+	}
 	core, pre, hasPre := strings.Cut(s, "-")
 	parts := strings.Split(core, ".")
 	if len(parts) != 3 {
@@ -33,17 +44,28 @@ func parseVersion(s string) (semver, bool) {
 	}
 	v := semver{major: nums[0], minor: nums[1], patch: nums[2]}
 	if hasPre {
-		if pre == "" {
+		if !validIdents(pre) {
 			return semver{}, false
 		}
 		v.pre = strings.Split(pre, ".")
-		for _, id := range v.pre {
-			if id == "" {
-				return semver{}, false
+	}
+	return v, true
+}
+
+// validIdents reports whether s is dot-separated, non-empty identifiers of
+// [0-9A-Za-z-].
+func validIdents(s string) bool {
+	for _, id := range strings.Split(s, ".") {
+		if id == "" {
+			return false
+		}
+		for _, r := range id {
+			if !('0' <= r && r <= '9' || 'a' <= r && r <= 'z' || 'A' <= r && r <= 'Z' || r == '-') {
+				return false
 			}
 		}
 	}
-	return v, true
+	return true
 }
 
 func (v semver) String() string {

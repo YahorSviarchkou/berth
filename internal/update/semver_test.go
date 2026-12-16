@@ -1,6 +1,9 @@
 package update
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestParseVersion(t *testing.T) {
 	for _, tc := range []struct {
@@ -20,6 +23,14 @@ func TestParseVersion(t *testing.T) {
 		{"v1.x.3", "", false},
 		{"v1.2.3-", "", false},
 		{"v1.2.3-rc..1", "", false},
+		{"v1.2.3-rc_1", "", false},
+		{"v1.2.3-<b>", "", false},
+		{"v1.2.3+build!", "", false},
+		{"v1.2.3-rc-1.x-y", "1.2.3-rc-1.x-y", true},
+		{" v1.2.3", "", false},
+		{"v+1.2.3", "", false},
+		{"v1.2.3-" + strings.Repeat("a", 57), "1.2.3-" + strings.Repeat("a", 57), true},
+		{"v1.2.3-" + strings.Repeat("a", 58), "", false},
 	} {
 		v, ok := parseVersion(tc.in)
 		if ok != tc.ok {
