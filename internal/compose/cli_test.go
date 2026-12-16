@@ -1,0 +1,291 @@
+package compose
+
+import (
+	"context"
+	"errors"
+	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
+	"testing"
+)
+
+func testProject(t *testing.T) Project {
+	t.Helper()
+	dir := t.TempDir()
+	return Project{
+		Name:        "shop",
+		WorkingDir:  dir,
+		ConfigFiles: []string{filepath.Join(dir, "compose.yaml"), filepath.Join(dir, "compose.override.yaml")},
+	}
+}
+
+func TestArgs(t *testing.T) {
+	p := Project{Name: "shop", WorkingDir: "/srv/shop", ConfigFiles: []string{"/srv/shop/compose.yaml", "/srv/shop/dev.yaml"}}
+	base := []string{
+		"compose", "--project-name=shop", "--project-directory=/srv/shop",
+		"--file=/srv/shop/compose.yaml", "--file=/srv/shop/dev.yaml", "--profile=*", "--ansi=never",
+	}
+	tests := []struct {
+		name string
+		got  []string
+		want []string
+	}{
+		{"config", configArgs(p), append(slices.Clone(base), "config", "--format=json")},
+		{"up", upArgs(p, []string{"auth", "redis"}), append(slices.Clone(base), "--progress=plain", "up", "--detach", "--", "auth", "redis")},
+		{"stop", stopArgs(p, []string{"web"}), append(slices.Clone(base), "--progress=plain", "stop", "--", "web")},
+		{
+			"no folder, no files",
+			upArgs(Project{Name: "x", WorkingDir: "/x"}, []string{"a"}),
+			[]string{"compose", "--project-name=x", "--project-directory=/x", "--profile=*", "--ansi=never", "--progress=plain", "up", "--detach", "--", "a"},
+		},
+	}
+	for _, tt := range tests {
+		if !reflect.DeepEqual(tt.got, tt.want) {
+			t.Errorf("%s:\n got %q\nwant %q", tt.name, tt.got, tt.want)
+		}
+	}
+}
+
+func TestProjectValidate(t *testing.T) {
+	abs := t.TempDir()
+	tests := []struct {
+		name string
+		p    Project
+		ok   bool
+	}{
+		{"valid", Project{Name: "berth-dev", WorkingDir: abs}, true},
+		{"files only", Project{Name: "a_b1", ConfigFiles: []string{filepath.Join(abs, "c.yaml")}}, true},
+		{"empty name", Project{WorkingDir: abs}, false},
+		{"option as name", Project{Name: "-p", WorkingDir: abs}, false},
+		{"upper case", Project{Name: "Shop", WorkingDir: abs}, false},
+		{"no paths", Project{Name: "shop"}, false},
+		{"relative folder", Project{Name: "shop", WorkingDir: "shop"}, false},
+		{"relative file", Project{Name: "shop", WorkingDir: abs, ConfigFiles: []string{"compose.yaml"}}, false},
+	}
+	for _, tt := range tests {
+		if err := tt.p.Validate(); (err == nil) != tt.ok {
+			t.Errorf("%s: Validate() = %v, want ok %v", tt.name, err, tt.ok)
+		}
+	}
+}
+
+func TestValidServiceName(t *testing.T) {
+	for name, ok := range map[string]bool{"auth": true, "my.svc_1": true, "": false, "-d": false, "--rm": false} {
+		if err := ValidServiceName(name); (err == nil) != ok {
+			t.Errorf("ValidServiceName(%q) = %v, want ok %v", name, err, ok)
+		}
+	}
+}
+
+func TestParseServices(t *testing.T) {
+	data := `{
+	  "name": "shop",
+	  "services": {
+	    "web": {"image": "nginx", "depends_on": {"auth": {"condition": "service_started", "required": true}, "cache": {"condition": "service_healthy"}}},
+	    "auth": {"image": "auth", "depends_on": {"db": {"condition": "service_started"}}},
+	    "db": {"image": "postgres"},
+	    "cache": {"image": "redis"},
+	    "debug": {"image": "busybox", "profiles": ["tools", "dev"]}
+	  }
+	}`
+	got, err := parseServices([]byte(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []Service{
+		{Name: "auth", DependsOn: []string{"db"}, Profiles: []string{}},
+		{Name: "cache", DependsOn: []string{}, Profiles: []string{}},
+		{Name: "db", DependsOn: []string{}, Profiles: []string{}},
+		{Name: "debug", DependsOn: []string{}, Profiles: []string{"tools", "dev"}},
+		{Name: "web", DependsOn: []string{"auth", "cache"}, Profiles: []string{}},
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("parseServices:\n got %+v\nwant %+v", got, want)
+	}
+
+	if _, err := parseServices([]byte("WARN something\n{")); err == nil {
+		t.Error("parseServices of broken JSON: no error")
+	}
+}
+
+func TestDependencyClosure(t *testing.T) {
+	services := []Service{
+		{Name: "web", DependsOn: []string{"auth", "cache"}},
+		{Name: "auth", DependsOn: []string{"db"}},
+		{Name: "db"},
+		{Name: "cache"},
+		{Name: "worker", DependsOn: []string{"db", "queue"}},
+		{Name: "queue"},
+		// A cycle compose would refuse; the closure must still end.
+		{Name: "a", DependsOn: []string{"b"}},
+		{Name: "b", DependsOn: []string{"a"}},
+	}
+	tests := []struct {
+		roots []string
+		want  []string
+	}{
+		{[]string{"auth"}, []string{"auth", "db"}},
+		{[]string{"web"}, []string{"auth", "cache", "db", "web"}},
+		{[]string{"auth", "worker"}, []string{"auth", "db", "queue", "worker"}},
+		{[]string{"db"}, []string{"db"}},
+		{[]string{"a"}, []string{"a", "b"}},
+		{nil, []string{}},
+	}
+	for _, tt := range tests {
+		if got := DependencyClosure(services, tt.roots); !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("DependencyClosure(%v) = %v, want %v", tt.roots, got, tt.want)
+		}
+	}
+}
+
+func TestChildEnv(t *testing.T) {
+	env := []string{"PATH=/usr/bin", "DOCKER_HOST=tcp://other:2375", "HOME=/home/u", "docker_host=x", "DOCKER_CONFIG=/c"}
+	got := childEnv(env, "unix:///run/user/1000/docker.sock")
+	want := []string{"PATH=/usr/bin", "HOME=/home/u", "DOCKER_CONFIG=/c", "DOCKER_HOST=unix:///run/user/1000/docker.sock"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("childEnv:\n got %q\nwant %q", got, want)
+	}
+	if got := childEnv(env, ""); !reflect.DeepEqual(got, env) {
+		t.Errorf("childEnv without host changed the environment: %q", got)
+	}
+}
+
+func TestScanLines(t *testing.T) {
+	long := strings.Repeat("x", maxOutputLine+10)
+	in := "one\r\ntwo\nthree\rfour\n\nlast" + "\n" + long
+	var got []string
+	scanLines(strings.NewReader(in), func(l string) { got = append(got, l) })
+	want := []string{"one", "two", "three", "four", "", "last", long[:maxOutputLine], long[maxOutputLine:]}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("scanLines: got %d lines %q, want %d", len(got), shorten(got), len(want))
+	}
+}
+
+func shorten(lines []string) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		if len(l) > 20 {
+			l = l[:20] + "…"
+		}
+		out[i] = l
+	}
+	return out
+}
+
+// fakeCLI is a CLI whose docker runs nowhere: it records the commands and
+// answers config with cfg.
+type fakeCLI struct {
+	*CLI
+	calls  [][]string
+	dirs   []string
+	cfg    string
+	lines  []string
+	failOn string
+}
+
+func newFakeCLI() *fakeCLI {
+	f := &fakeCLI{CLI: NewCLI("unix:///var/run/docker.sock")}
+	f.lookPath = func(string) (string, error) { return "/usr/bin/docker", nil }
+	f.output = func(_ context.Context, dir string, args []string) ([]byte, error) {
+		f.calls = append(f.calls, args)
+		f.dirs = append(f.dirs, dir)
+		if f.failOn != "" && slices.Contains(args, f.failOn) {
+			return nil, errors.New("docker: 'compose' is not a docker command")
+		}
+		return []byte(f.cfg), nil
+	}
+	f.stream = func(_ context.Context, dir string, args []string, onLine func(string)) error {
+		f.calls = append(f.calls, args)
+		f.dirs = append(f.dirs, dir)
+		for _, l := range f.lines {
+			onLine(l)
+		}
+		if f.failOn != "" && slices.Contains(args, f.failOn) {
+			return errors.New("exit status 1")
+		}
+		return nil
+	}
+	return f
+}
+
+func TestCLIServicesAndUp(t *testing.T) {
+	f := newFakeCLI()
+	f.cfg = `{"services": {"auth": {"depends_on": {"db": {}}}, "db": {}}}`
+	p := testProject(t)
+
+	svcs, err := f.Services(context.Background(), p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(svcs) != 2 || svcs[0].Name != "auth" || !reflect.DeepEqual(svcs[0].DependsOn, []string{"db"}) {
+		t.Errorf("Services = %+v", svcs)
+	}
+
+	f.lines = []string{" Container shop-db-1 Started", " Container shop-auth-1 Started"}
+	var got []string
+	if err := f.Up(context.Background(), p, []string{"auth"}, func(l string) { got = append(got, l) }); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, f.lines) {
+		t.Errorf("Up lines = %q", got)
+	}
+	// version check once, config, up; the check is remembered.
+	if len(f.calls) != 3 || !slices.Contains(f.calls[0], "version") || !slices.Contains(f.calls[2], "up") {
+		t.Errorf("calls = %q", f.calls)
+	}
+	for _, d := range f.dirs[1:] {
+		if d != p.WorkingDir {
+			t.Errorf("command ran in %q, want %q", d, p.WorkingDir)
+		}
+	}
+}
+
+func TestCLIUpFailureNamesLastLine(t *testing.T) {
+	f := newFakeCLI()
+	f.failOn = "up"
+	f.lines = []string{" Container shop-auth-1 Creating", "Error response from daemon: pull access denied", ""}
+	err := f.Up(context.Background(), testProject(t), []string{"auth"}, func(string) {})
+	if err == nil || !strings.Contains(err.Error(), "pull access denied") {
+		t.Errorf("Up error = %v, want the last line", err)
+	}
+}
+
+func TestCLIRefusesBadInput(t *testing.T) {
+	f := newFakeCLI()
+	p := testProject(t)
+	if err := f.Up(context.Background(), p, []string{"--build"}, func(string) {}); err == nil {
+		t.Error("Up of an option as a service: no error")
+	}
+	missing := p
+	missing.WorkingDir = filepath.Join(p.WorkingDir, "gone")
+	if err := f.Stop(context.Background(), missing, []string{"auth"}, func(string) {}); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Errorf("Stop in a missing folder = %v", err)
+	}
+	if len(f.calls) != 0 {
+		t.Errorf("docker ran for bad input: %q", f.calls)
+	}
+}
+
+func TestCLICheck(t *testing.T) {
+	f := newFakeCLI()
+	f.lookPath = func(string) (string, error) { return "", errors.New("not found") }
+	if err := f.Check(context.Background()); !errors.Is(err, ErrNoCLI) {
+		t.Errorf("Check without docker = %v, want ErrNoCLI", err)
+	}
+
+	f = newFakeCLI()
+	f.failOn = "version"
+	if err := f.Check(context.Background()); !errors.Is(err, ErrNoCLI) {
+		t.Errorf("Check without the plugin = %v, want ErrNoCLI", err)
+	}
+	// Installed meanwhile: checked again, then remembered.
+	f.failOn = ""
+	if err := f.Check(context.Background()); err != nil {
+		t.Errorf("Check after install = %v", err)
+	}
+	n := len(f.calls)
+	if err := f.Check(context.Background()); err != nil || len(f.calls) != n {
+		t.Errorf("second Check = %v after %d new calls", err, len(f.calls)-n)
+	}
+}
