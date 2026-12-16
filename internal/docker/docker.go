@@ -6,6 +6,8 @@ package docker
 import (
 	"context"
 	"fmt"
+	"log"
+	"os"
 
 	"github.com/moby/moby/client"
 )
@@ -33,9 +35,20 @@ type API interface {
 var _ API = (*client.Client)(nil)
 
 // Connect creates a Docker client from the environment (DOCKER_HOST and
-// friends, otherwise the platform default socket). It does not contact the
-// daemon: an unreachable Engine shows up on the first call.
+// friends), else from the current Docker context, else for the platform
+// default socket. It does not contact the daemon: an unreachable Engine
+// shows up on the first call.
 func Connect() (*client.Client, error) {
+	home, _ := os.UserHomeDir()
+	if host := contextHost(os.Getenv, home); host != "" {
+		cli, err := client.New(client.FromEnv, client.WithHost(host))
+		if err == nil {
+			return cli, nil
+		}
+		// An endpoint the SDK cannot reach, such as ssh://, falls back to
+		// the default; the footer shows which Engine Berth talks to.
+		log.Printf("docker context endpoint %s: %v; using the default", host, err)
+	}
 	cli, err := client.New(client.FromEnv)
 	if err != nil {
 		return nil, fmt.Errorf("connect to docker: %w", err)
@@ -52,4 +65,10 @@ type Service struct {
 // NewService returns a Service that talks to the Engine through api.
 func NewService(api API) *Service {
 	return &Service{api: api}
+}
+
+// Host returns the Engine endpoint the client talks to, such as
+// unix:///var/run/docker.sock.
+func (s *Service) Host() string {
+	return s.api.DaemonHost()
 }
