@@ -16,12 +16,13 @@ What Berth reads from the Docker Engine API and how. Check the SDK docs before u
 | Volumes | `GET /volumes` (`VolumeList`) | Fast; "Used by" comes from the mounts in the containers list |
 | Volume sizes | `GET /system/df` (`DiskUsage`, volumes only) | Slow on large data: a separate call, only while the Volumes screen is open; a missing size is `-1` |
 | Prune | `POST /images/prune`, `POST /volumes/prune` | Image prune removes dangling images that no container uses; show what will go before calling |
+| Networks | `GET /networks` (`NetworkList`), `DELETE /networks/{id}` | Only for removing a compose project: its networks by the project label, never `bridge`, `host`, `none` |
 
 ## Labels
 
 | Label | Used for |
 |---|---|
-| `com.docker.compose.project` | Group containers by project |
+| `com.docker.compose.project` | Group containers by project; removing a project takes every container, network and named volume with this label, orphans included |
 | `com.docker.compose.project.working_dir` | Folder of the compose project |
 | `com.docker.compose.project.config_files` | Compose files, comma-separated |
 | `com.docker.compose.service` | Service name; its `build.context` and `build.dockerfile` in the compose files give the Dockerfile path |
