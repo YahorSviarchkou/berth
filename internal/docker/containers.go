@@ -88,6 +88,7 @@ func (s *Service) Container(ctx context.Context, id string) (ContainerDetail, er
 	}
 	if cfg := c.Config; cfg != nil {
 		d.Image = cfg.Image
+		d.WorkingDir = cfg.WorkingDir
 		d.Labels = orEmptyMap(cfg.Labels)
 		for _, kv := range cfg.Env {
 			name, value, _ := strings.Cut(kv, "=")

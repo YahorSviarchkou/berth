@@ -71,6 +71,9 @@ type ContainerDetail struct {
 	Mounts       []Mount      `json:"mounts"`
 	Tmpfs        []TmpfsMount `json:"tmpfs"`
 	Networks     []string     `json:"networks"`
+	// WorkingDir is the container's working directory, empty when the
+	// image sets none.
+	WorkingDir string `json:"workingDir"`
 	// RootFS is the host path of the container's merged filesystem; empty
 	// when the storage driver does not expose one.
 	RootFS string `json:"rootFs"`

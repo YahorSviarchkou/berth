@@ -89,6 +89,15 @@ export function abbreviateHome(path: string): string {
   return path.replace(/^\/home\/[^/]+(?=\/|$)/, '~').replace(/^[A-Za-z]:\\Users\\[^\\]+(?=\\|$)/, '~')
 }
 
+// Shortens text to at most max characters by cutting out its middle, where a
+// long path such as an overlay2 directory differs least.
+export function middleEllipsis(text: string, max: number): string {
+  if (text.length <= max) return text
+  const keep = max - 1
+  const head = Math.ceil(keep / 2)
+  return `${text.slice(0, head)}…${text.slice(text.length - (keep - head))}`
+}
+
 export function dirname(path: string): string {
   const i = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
   if (i < 0) return path

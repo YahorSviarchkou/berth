@@ -2,9 +2,19 @@
   import { App } from '../../../bindings/github.com/YahorSviarchkou/berth'
   import Command from '../../lib/components/Command.svelte'
   import Icon from '../../lib/components/Icon.svelte'
+  import { middleEllipsis } from '../../lib/format'
   import { attempt } from '../../lib/ui.svelte'
 
-  let { id, name, rootFs, running }: { id: string; name: string; rootFs: string; running: boolean } = $props()
+  let {
+    id,
+    name,
+    rootFs,
+    workingDir,
+    running,
+  }: { id: string; name: string; rootFs: string; workingDir: string; running: boolean } = $props()
+
+  // The working directory usually holds what is worth copying out.
+  const copyFrom = $derived(workingDir || '/')
 
   const shells = ['sh', 'bash', 'ash'] as const
   let shell: (typeof shells)[number] = $state('sh')
@@ -36,12 +46,12 @@
     <div class="title"><span class="icon"><Icon name="folder" size={18} /></span><h2>Files</h2></div>
     <p>Container root filesystem on the host. Reading it needs root rights.</p>
     {#if rootFs}
-      <Command text={rootFs} copyLabel="Copy path" />
+      <Command text={rootFs} display={middleEllipsis(rootFs, 56)} copyLabel="Copy path" />
     {:else}
       <Command text="Not available with this storage driver" placeholder />
     {/if}
     <div class="hint">Copy a folder out without root</div>
-    <Command text="docker cp {name}:/ ./{name}" />
+    <Command text="docker cp {name}:{copyFrom} ./{name}" />
   </section>
 </div>
 

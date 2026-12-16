@@ -161,9 +161,10 @@ func TestServiceContainer(t *testing.T) {
 			StartedAt: "2026-12-16T10:00:01Z", FinishedAt: "2026-12-16T10:05:00Z",
 		},
 		Config: &container.Config{
-			Image:  "berth-dev-app",
-			Labels: map[string]string{"berth.test": "true"},
-			Env:    []string{"PATH=/usr/bin", "API_TOKEN=x=y", "EMPTY=", "BARE"},
+			Image:      "berth-dev-app",
+			WorkingDir: "/srv/app",
+			Labels:     map[string]string{"berth.test": "true"},
+			Env:        []string{"PATH=/usr/bin", "API_TOKEN=x=y", "EMPTY=", "BARE"},
 		},
 		HostConfig: &container.HostConfig{Tmpfs: map[string]string{"/tmp": "", "/run": "ro,size=1m"}},
 		Mounts: []container.MountPoint{
@@ -209,9 +210,10 @@ func TestServiceContainer(t *testing.T) {
 			{Type: "bind", Source: "/host/config", Destination: "/app/config", ReadOnly: true},
 			{Type: "volume", Name: "uploads", Source: "/var/lib/docker/volumes/uploads/_data", Destination: "/app/uploads"},
 		},
-		Tmpfs:    []TmpfsMount{{Target: "/run", Options: "ro,size=1m"}, {Target: "/tmp"}},
-		Networks: []string{"alpha", "zeta"},
-		RootFS:   "/var/lib/docker/overlay2/x/merged",
+		Tmpfs:      []TmpfsMount{{Target: "/run", Options: "ro,size=1m"}, {Target: "/tmp"}},
+		Networks:   []string{"alpha", "zeta"},
+		RootFS:     "/var/lib/docker/overlay2/x/merged",
+		WorkingDir: "/srv/app",
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)

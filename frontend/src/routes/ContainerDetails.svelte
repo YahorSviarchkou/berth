@@ -211,7 +211,7 @@
       {:else if tab === 'mounts'}
         <MountsTab mounts={detail.mounts ?? []} tmpfs={detail.tmpfs ?? []} />
       {:else}
-        <AccessTab {id} name={detail.name} rootFs={detail.rootFs} {running} />
+        <AccessTab {id} name={detail.name} rootFs={detail.rootFs} workingDir={detail.workingDir} {running} />
       {/if}
     </div>
   {/if}

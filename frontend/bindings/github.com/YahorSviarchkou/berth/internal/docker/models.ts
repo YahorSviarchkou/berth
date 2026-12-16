@@ -53,6 +53,12 @@ export interface ContainerDetail {
     "networks": string[] | null;
 
     /**
+     * WorkingDir is the container's working directory, empty when the
+     * image sets none.
+     */
+    "workingDir": string;
+
+    /**
      * RootFS is the host path of the container's merged filesystem; empty
      * when the storage driver does not expose one.
      */
