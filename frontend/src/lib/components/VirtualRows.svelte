@@ -43,6 +43,9 @@
     scroller.addEventListener('scroll', update, { passive: true })
     const ro = new ResizeObserver(update)
     ro.observe(scroller)
+    // Content above the rows can change height without a scroll event, as
+    // when a group higher up collapses; the screen's own blocks resize then.
+    for (const child of scroller.children) ro.observe(child)
     return () => {
       scroller.removeEventListener('scroll', update)
       ro.disconnect()
