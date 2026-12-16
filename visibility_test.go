@@ -41,7 +41,7 @@ func TestSetVisible(t *testing.T) {
 
 	ended := make(chan string, 3)
 	for _, name := range []string{streamListStats, streamContainerStats, streamLogs} {
-		a.streams.start(name, func(ctx context.Context) {
+		a.streams.start(name, "", func(ctx context.Context, _ uint64) {
 			<-ctx.Done()
 			ended <- name
 		})

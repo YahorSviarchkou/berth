@@ -92,7 +92,7 @@ func (s *shell) hide() {
 
 func (s *shell) quit() {
 	s.quitting.Store(true)
-	s.berth.streams.stopAll()
+	s.berth.streams.pause()
 	s.app.Quit()
 }
 

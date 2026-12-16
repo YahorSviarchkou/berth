@@ -8,7 +8,6 @@ import (
 	"log"
 	"slices"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/moby/moby/client"
@@ -96,8 +95,6 @@ type App struct {
 	tooltip func(text string)
 	// refresh asks the tooltip loop to recount containers.
 	refresh chan struct{}
-	// logGen numbers the log streams FollowLogs starts.
-	logGen atomic.Uint64
 
 	mu      sync.Mutex
 	visible bool
@@ -149,7 +146,7 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 
 // ServiceShutdown stops every stream.
 func (a *App) ServiceShutdown() error {
-	a.streams.stopAll()
+	a.streams.pause()
 	return nil
 }
 
@@ -219,18 +216,13 @@ func (a *App) setVisible(visible bool) {
 	a.mu.Unlock()
 
 	if !visible {
-		a.streams.stopAll()
+		a.streams.pause()
 		a.emit(eventVisibility, false)
 		return
 	}
+	a.streams.resume()
 	a.emit(eventVisibility, true)
 	a.emit(eventDockerChanged, events.Change{Containers: true, Images: true, Volumes: true, Resync: true})
-}
-
-func (a *App) isVisible() bool {
-	a.mu.Lock()
-	defer a.mu.Unlock()
-	return a.visible
 }
 
 func (a *App) setRunning(cs []docker.Container) {
@@ -438,11 +430,11 @@ func (a *App) RemoveVolumes(ctx context.Context, names []string) error {
 // Containers screen is visible, and off when it goes away. It stays off
 // while the window is hidden.
 func (a *App) WatchListStats(on bool) {
-	if !on || a.stats == nil || !a.isVisible() {
+	if !on || a.stats == nil {
 		a.streams.stop(streamListStats)
 		return
 	}
-	a.streams.start(streamListStats, func(ctx context.Context) {
+	a.streams.start(streamListStats, "", func(ctx context.Context, _ uint64) {
 		a.stats.Poll(ctx, listStatsInterval, a.runningIDs, func(samples []stats.Sample) {
 			if ctx.Err() == nil {
 				a.emit(eventStatsList, samples)
@@ -460,10 +452,9 @@ func (a *App) OpenContainer(id string) error {
 	if err := requireID(id); err != nil {
 		return err
 	}
-	if !a.isVisible() {
-		return nil
-	}
-	a.streams.start(streamContainerStats, func(ctx context.Context) {
+	// While the window is hidden start refuses; the frontend opens the
+	// stream again when the window is shown.
+	a.streams.start(streamContainerStats, id, func(ctx context.Context, _ uint64) {
 		err := a.stats.Stream(ctx, id, func(s stats.Sample) {
 			if ctx.Err() == nil {
 				a.emit(eventStatsContainer, s)
@@ -474,9 +465,11 @@ func (a *App) OpenContainer(id string) error {
 	return nil
 }
 
-// CloseContainer stops the streams of the details screen.
-func (a *App) CloseContainer() {
-	a.streams.stop(streamContainerStats)
+// CloseContainer stops the stats stream of container id. A stream that
+// already follows another container stays: the details screen of the next
+// container may have opened it before this call arrived.
+func (a *App) CloseContainer(id string) {
+	a.streams.stopID(streamContainerStats, id)
 }
 
 // FollowLogs streams the last tail lines of a container and then new ones as
@@ -491,11 +484,7 @@ func (a *App) FollowLogs(id string, tail int) (uint64, error) {
 	if err := requireID(id); err != nil {
 		return 0, err
 	}
-	if !a.isVisible() {
-		return 0, nil
-	}
-	gen := a.logGen.Add(1)
-	a.streams.start(streamLogs, func(ctx context.Context) {
+	gen, _ := a.streams.start(streamLogs, id, func(ctx context.Context, gen uint64) {
 		err := a.logs.Follow(ctx, id, tail, func(lines []logs.Line) {
 			if ctx.Err() == nil {
 				a.emit(eventLogsLines, LogBatch{ContainerID: id, Gen: gen, Lines: lines})
@@ -506,9 +495,10 @@ func (a *App) FollowLogs(id string, tail int) (uint64, error) {
 	return gen, nil
 }
 
-// StopLogs stops the log stream.
-func (a *App) StopLogs() {
-	a.streams.stop(streamLogs)
+// StopLogs stops the log stream of generation gen. A newer stream stays:
+// the stop may arrive after the start that replaced gen.
+func (a *App) StopLogs(gen uint64) {
+	a.streams.stopGen(streamLogs, gen)
 }
 
 // streamEnded reports the error that ended a stream as a stream:error event,

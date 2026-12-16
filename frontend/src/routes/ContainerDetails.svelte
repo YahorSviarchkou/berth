@@ -70,7 +70,7 @@
       offError()
       offChange()
       offResume()
-      void App.CloseContainer().catch(() => {})
+      void App.CloseContainer(id).catch(() => {})
     }
   })
 

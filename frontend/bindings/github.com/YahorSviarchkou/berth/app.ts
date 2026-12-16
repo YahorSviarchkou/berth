@@ -25,10 +25,12 @@ import * as docker$0 from "./internal/docker/models.js";
 import * as $models from "./models.js";
 
 /**
- * CloseContainer stops the streams of the details screen.
+ * CloseContainer stops the stats stream of container id. A stream that
+ * already follows another container stays: the details screen of the next
+ * container may have opened it before this call arrived.
  */
-export function CloseContainer(): $CancellablePromise<void> {
-    return $Call.ByID(2598627510);
+export function CloseContainer(id: string): $CancellablePromise<void> {
+    return $Call.ByID(2598627510, id);
 }
 
 /**
@@ -167,10 +169,11 @@ export function StopContainers(ids: string[] | null): $CancellablePromise<void> 
 }
 
 /**
- * StopLogs stops the log stream.
+ * StopLogs stops the log stream of generation gen. A newer stream stays:
+ * the stop may arrive after the start that replaced gen.
  */
-export function StopLogs(): $CancellablePromise<void> {
-    return $Call.ByID(2226135518);
+export function StopLogs(gen: number): $CancellablePromise<void> {
+    return $Call.ByID(2226135518, gen);
 }
 
 /**

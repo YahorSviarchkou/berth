@@ -70,7 +70,12 @@
     const call = ++calls
     App.FollowLogs(id, tail).then(
       (g) => {
-        if (call !== calls || !streaming) return
+        if (call !== calls || !streaming) {
+          // Stopped or replaced before Go answered. Go keeps a newer stream,
+          // so stopping this generation is safe either way.
+          if (g) void App.StopLogs(g).catch(() => {})
+          return
+        }
         gen = g
         const held = early
         early = []
@@ -86,7 +91,8 @@
     if (!streaming) return
     streaming = false
     early = []
-    void App.StopLogs().catch(() => {})
+    // With gen still 0 the FollowLogs callback stops the stream once it knows it.
+    if (gen) void App.StopLogs(gen).catch(() => {})
   }
 
   const sameContainer = (other: string) => other === id || other.startsWith(id) || id.startsWith(other)
