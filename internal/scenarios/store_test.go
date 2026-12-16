@@ -271,7 +271,19 @@ func TestStoreFixesIDs(t *testing.T) {
 	if _, err := s.Get(first[0]); err != nil {
 		t.Errorf("Get of a repaired ID: %v", err)
 	}
-	// The next write keeps them.
+	// Written back at once: a new Store, as after a restart, reads them.
+	{
+		list, err := NewStore(path).List()
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, sc := range list {
+			if !seen[sc.ID] {
+				t.Errorf("ID %q of %s after a restart, want one of the repaired %q", sc.ID, sc.Name, first)
+			}
+		}
+	}
+	// The next write keeps them too.
 	if _, err := s.Save(Scenario{Name: "d", Project: project(t, "shop"), Services: []string{"d"}}); err != nil {
 		t.Fatal(err)
 	}

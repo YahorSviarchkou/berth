@@ -20,8 +20,9 @@ type Scenario struct {
 	// runs after `down`, when no container carries the labels any more.
 	Project  compose.Project `json:"project"`
 	Services []string        `json:"services"`
-	// StopOthers stops the project's other services after Up, all but the
-	// scenario's services and what they depend on.
+	// StopOthers makes Up first stop the project's other services, all but
+	// the scenario's services and what they depend on, and then bring the
+	// scenario up.
 	StopOthers bool `json:"stopOthers"`
 }
 

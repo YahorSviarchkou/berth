@@ -211,23 +211,29 @@ func (s *Store) load() error {
 	if f.Version > fileVersion {
 		return fmt.Errorf("scenarios file %s is from a newer Berth (version %d): update Berth", s.path, f.Version)
 	}
-	s.items, s.stamp, s.loaded = s.fixIDs(f.Scenarios), st, true
+	s.items, s.stamp, s.loaded = f.Scenarios, st, true
+	if s.fixIDs(s.items) {
+		// Written back at once, so the new IDs survive a reload and a
+		// restart. If the write fails they still hold until the file
+		// changes; the next Save tries again.
+		_ = s.write(s.items)
+	}
 	return nil
 }
 
 // fixIDs gives scenarios of a hand-edited file without an ID, or with one
-// another scenario already has, a new ID. The file keeps the old ones until
-// the next change writes it, and the stamp keeps the new ones stable until
-// then.
-func (s *Store) fixIDs(items []Scenario) []Scenario {
+// another scenario already has, a new ID, and reports whether it did.
+func (s *Store) fixIDs(items []Scenario) bool {
 	seen := make(map[string]bool, len(items))
+	fixed := false
 	for i := range items {
 		for items[i].ID == "" || seen[items[i].ID] {
 			items[i].ID = s.newID()
+			fixed = true
 		}
 		seen[items[i].ID] = true
 	}
-	return items
+	return fixed
 }
 
 func (s *Store) write(items []Scenario) error {
