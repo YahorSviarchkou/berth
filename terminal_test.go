@@ -19,8 +19,8 @@ func TestCheckShell(t *testing.T) {
 }
 
 func TestExecCommand(t *testing.T) {
-	got := execCommand("berth-dev-web-1", "bash")
-	want := []string{"docker", "exec", "-it", "berth-dev-web-1", "bash"}
+	got := execCommand("unix:///run/user/1000/docker.sock", "0123abcd", "bash")
+	want := []string{"docker", "-H", "unix:///run/user/1000/docker.sock", "exec", "-it", "0123abcd", "bash"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("execCommand = %q, want %q", got, want)
 	}

@@ -574,5 +574,5 @@ func (a *App) OpenTerminal(ctx context.Context, id string, shell string) error {
 	if err != nil {
 		return err
 	}
-	return a.desktop.OpenTerminal(execCommand(containerName(c.Name, id), shell))
+	return a.desktop.OpenTerminal(execCommand(a.docker.Host(), c.ID, shell))
 }
