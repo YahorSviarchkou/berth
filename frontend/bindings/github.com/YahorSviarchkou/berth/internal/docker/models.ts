@@ -60,9 +60,15 @@ export interface ContainerDetail {
 
     /**
      * RootFS is the host path of the container's merged filesystem; empty
-     * when the storage driver does not expose one.
+     * when the Engine does not expose one.
      */
     "rootFs": string;
+
+    /**
+     * RootFSNote says why RootFS is empty, or that the path is not on this
+     * machine (Docker Desktop's VM); empty when RootFS is a plain host path.
+     */
+    "rootFsNote": string;
 }
 
 /**

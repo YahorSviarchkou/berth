@@ -6,22 +6,12 @@
     text,
     copyLabel = 'Copy',
     size = 12,
-    placeholder = false,
     display,
-  }: { text: string; copyLabel?: string; size?: number; placeholder?: boolean; display?: string } = $props()
+  }: { text: string; copyLabel?: string; size?: number; display?: string } = $props()
 </script>
 
 <!-- display is a shortened form to show; Copy and the tooltip keep the full text. -->
 <div class="cmd">
-  <code style:font-size="{size}px" class:placeholder title={display && display !== text ? text : undefined}>{display ?? text}</code>
-  {#if !placeholder}
-    <button class="btn small" onclick={() => copyText(text)}><Icon name="copy" size={14} />{copyLabel}</button>
-  {/if}
+  <code style:font-size="{size}px" title={display && display !== text ? text : undefined}>{display ?? text}</code>
+  <button class="btn small" onclick={() => copyText(text)}><Icon name="copy" size={14} />{copyLabel}</button>
 </div>
-
-<style>
-  .placeholder {
-    color: var(--text-muted);
-    font-family: var(--font-sans);
-  }
-</style>

@@ -9,9 +9,10 @@
     id,
     name,
     rootFs,
+    rootFsNote,
     workingDir,
     running,
-  }: { id: string; name: string; rootFs: string; workingDir: string; running: boolean } = $props()
+  }: { id: string; name: string; rootFs: string; rootFsNote: string; workingDir: string; running: boolean } = $props()
 
   // The working directory usually holds what is worth copying out.
   const copyFrom = $derived(workingDir || '/')
@@ -44,11 +45,10 @@
 
   <section class="card box">
     <div class="title"><span class="icon"><Icon name="folder" size={18} /></span><h2>Files</h2></div>
-    <p>Container root filesystem on the host. Reading it needs root rights.</p>
+    <!-- Go explains a missing path, or one that is not on this machine. -->
+    <p>{rootFsNote || 'Container root filesystem on the host. Reading it needs root rights.'}</p>
     {#if rootFs}
       <Command text={rootFs} display={middleEllipsis(rootFs, 56)} copyLabel="Copy path" />
-    {:else}
-      <Command text="Not available with this storage driver" placeholder />
     {/if}
     <div class="hint">Copy a folder out without root</div>
     <Command text="docker cp {name}:{copyFrom} ./{name}" />
