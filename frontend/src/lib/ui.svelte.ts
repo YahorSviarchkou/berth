@@ -80,3 +80,11 @@ class Confirm {
 }
 
 export const confirm = new Confirm()
+
+// Full-screen logs hide everything around the log pane: the app's header
+// and footer and the rest of the details screen. Not persisted.
+class Layout {
+  logsFullScreen = $state(false)
+}
+
+export const layout = new Layout()

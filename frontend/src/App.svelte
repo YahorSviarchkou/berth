@@ -6,6 +6,7 @@
   import { docker } from './lib/docker.svelte'
   import { formatBytes } from './lib/format'
   import { href, router } from './lib/router.svelte'
+  import { layout } from './lib/ui.svelte'
   import ContainerDetails from './routes/ContainerDetails.svelte'
   import Containers from './routes/Containers.svelte'
   import Images from './routes/Images.svelte'
@@ -49,31 +50,33 @@
 </script>
 
 <div class="shell">
-  <header>
-    <div class="brand">
-      <!-- The anchor of build/appicon.png on a 24 grid. -->
-      <svg
-        width="22"
-        height="22"
-        viewBox="0 0 24 24"
-        fill="none"
-        stroke="var(--accent)"
-        stroke-width="2"
-        stroke-linecap="round"
-        stroke-linejoin="round"
-        aria-hidden="true"
-      >
-        <circle cx="12" cy="5" r="3" />
-        <path d="M12 8v14M8.5 11h7M5 12H2a10 10 0 0 0 20 0h-3" />
-      </svg>
-      <span>Berth</span>
-    </div>
-    <nav>
-      <a href={href.containers} class:active={section === 'containers'}>Containers</a>
-      <a href={href.images} class:active={section === 'images'}>Images</a>
-      <a href={href.volumes} class:active={section === 'volumes'}>Volumes</a>
-    </nav>
-  </header>
+  {#if !layout.logsFullScreen}
+    <header>
+      <div class="brand">
+        <!-- The anchor of build/appicon.png on a 24 grid. -->
+        <svg
+          width="22"
+          height="22"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="var(--accent)"
+          stroke-width="2"
+          stroke-linecap="round"
+          stroke-linejoin="round"
+          aria-hidden="true"
+        >
+          <circle cx="12" cy="5" r="3" />
+          <path d="M12 8v14M8.5 11h7M5 12H2a10 10 0 0 0 20 0h-3" />
+        </svg>
+        <span>Berth</span>
+      </div>
+      <nav>
+        <a href={href.containers} class:active={section === 'containers'}>Containers</a>
+        <a href={href.images} class:active={section === 'images'}>Images</a>
+        <a href={href.volumes} class:active={section === 'volumes'}>Volumes</a>
+      </nav>
+    </header>
+  {/if}
 
   <div class="content" data-scroller>
     {#if docker.connection === 'down'}
@@ -93,42 +96,44 @@
     {/if}
   </div>
 
-  <footer>
-    <span class="engine">
-      {#if version}
-        <span>Berth {version} ·</span>
-      {/if}
-      {#if docker.connection === 'connected' && docker.engine}
-        <span class="dot ok"></span>Docker Engine {docker.engine.version} · <span class="mono">{docker.engine.host}</span>
-      {:else if docker.connection === 'down'}
-        <span class="dot down"></span>Not connected to Docker
-      {:else}
-        <span class="dot"></span>Connecting to Docker…
-      {/if}
-    </span>
+  {#if !layout.logsFullScreen}
+    <footer>
+      <span class="engine">
+        {#if version}
+          <span>Berth {version} ·</span>
+        {/if}
+        {#if docker.connection === 'connected' && docker.engine}
+          <span class="dot ok"></span>Docker Engine {docker.engine.version} · <span class="mono">{docker.engine.host}</span>
+        {:else if docker.connection === 'down'}
+          <span class="dot down"></span>Not connected to Docker
+        {:else}
+          <span class="dot"></span>Connecting to Docker…
+        {/if}
+      </span>
 
-    {#if docker.connection === 'connected'}
-      {#if section === 'containers'}
-        <span>{docker.runningCount} running · {docker.stoppedCount} stopped</span>
-        {#if route.name === 'containers'}
+      {#if docker.connection === 'connected'}
+        {#if section === 'containers'}
+          <span>{docker.runningCount} running · {docker.stoppedCount} stopped</span>
+          {#if route.name === 'containers'}
+            <div class="grow"></div>
+            <span>Container memory: {formatBytes(containerMemory)}</span>
+          {/if}
+        {:else if section === 'images' && docker.images.loaded}
+          <span title="Sum of image sizes; layers shared between images are counted for each">
+            {plural(imageTotals.count, 'image')} · {formatBytes(imageTotals.size)}
+          </span>
           <div class="grow"></div>
-          <span>Container memory: {formatBytes(containerMemory)}</span>
-        {/if}
-      {:else if section === 'images' && docker.images.loaded}
-        <span title="Sum of image sizes; layers shared between images are counted for each">
-          {plural(imageTotals.count, 'image')} · {formatBytes(imageTotals.size)}
-        </span>
-        <div class="grow"></div>
-        <span>Reclaimable: {formatBytes(imageTotals.reclaimable)}</span>
-      {:else if section === 'volumes' && docker.volumes.loaded}
-        <span>{plural(volumeTotals.count, 'volume')}{volumeTotals.sized ? ` · ${formatBytes(volumeTotals.size)}` : ''}</span>
-        {#if volumeTotals.sized}
-          <div class="grow"></div>
-          <span>Reclaimable: {formatBytes(volumeTotals.reclaimable)}</span>
+          <span>Reclaimable: {formatBytes(imageTotals.reclaimable)}</span>
+        {:else if section === 'volumes' && docker.volumes.loaded}
+          <span>{plural(volumeTotals.count, 'volume')}{volumeTotals.sized ? ` · ${formatBytes(volumeTotals.size)}` : ''}</span>
+          {#if volumeTotals.sized}
+            <div class="grow"></div>
+            <span>Reclaimable: {formatBytes(volumeTotals.reclaimable)}</span>
+          {/if}
         {/if}
       {/if}
-    {/if}
-  </footer>
+    </footer>
+  {/if}
 </div>
 
 <ConfirmDialog />

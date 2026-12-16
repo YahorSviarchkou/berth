@@ -1,6 +1,6 @@
 <script lang="ts">
   import { Events } from '@wailsio/runtime'
-  import { onDestroy, onMount, untrack } from 'svelte'
+  import { onDestroy, onMount, untrack, type Snippet } from 'svelte'
   import { LogsLines, StreamEnded, StreamError } from '../../../bindings/events'
   import { App } from '../../../bindings/github.com/YahorSviarchkou/berth'
   import type { LogBatch, StreamError as StreamErrorData } from '../../../bindings/github.com/YahorSviarchkou/berth'
@@ -9,11 +9,17 @@
   import SearchBox from '../../lib/components/SearchBox.svelte'
   import { docker } from '../../lib/docker.svelte'
   import { formatLogTime } from '../../lib/format'
-  import { copyText, toasts } from '../../lib/ui.svelte'
+  import { copyText, layout, toasts } from '../../lib/ui.svelte'
 
   // running and startedAt come from the details screen, which reloads them
-  // on every container change.
-  let { id, running, startedAt }: { id: string; running: boolean; startedAt: string } = $props()
+  // on every container change. heading names the container in full screen,
+  // where the details screen around the logs is hidden.
+  let {
+    id,
+    running,
+    startedAt,
+    heading,
+  }: { id: string; running: boolean; startedAt: string; heading?: Snippet } = $props()
 
   // "All" is logs.MaxTail in Go, which documents the cap.
   const allCap = 100_000
@@ -54,6 +60,8 @@
   let scrollTop = $state(0)
   let viewport = $state(0)
   let stick = true
+
+  const fullScreen = $derived(layout.logsFullScreen)
 
   const notice = $derived(
     stoppedError ? `Log stream stopped: ${stoppedError}` : ended ? 'Container stopped. Waiting for it to start…' : '',
@@ -170,7 +178,27 @@
     if (ended && follow && running && startedAt !== followedStart) untrack(startStream)
   })
 
-  onDestroy(stopStream)
+  onDestroy(() => {
+    stopStream()
+    layout.logsFullScreen = false
+  })
+
+  // Toggling only changes the layout around the pane: the stream goes on.
+  function toggleFullScreen() {
+    layout.logsFullScreen = !layout.logsFullScreen
+  }
+
+  function onKey(e: KeyboardEvent) {
+    if (e.key !== 'Escape' || !fullScreen || e.defaultPrevented) return
+    // In the filter, Esc clears the text first, as it does outside full screen.
+    if (e.target instanceof HTMLInputElement && e.target.type === 'search' && filter) {
+      e.preventDefault()
+      filter = ''
+      return
+    }
+    e.preventDefault()
+    layout.logsFullScreen = false
+  }
 
   function setFollow(on: boolean) {
     follow = on
@@ -218,8 +246,12 @@
   $effect(() => {
     if (!pane) return
     const el = pane
+    // Full screen and window resizes change the pane's height: recompute the
+    // rows in view, and keep the newest line in view while following.
     const ro = new ResizeObserver(() => {
       viewport = el.clientHeight
+      if (follow && stick) el.scrollTop = el.scrollHeight
+      scrollTop = el.scrollTop
     })
     ro.observe(el)
     viewport = el.clientHeight
@@ -265,8 +297,13 @@
   }
 </script>
 
+<svelte:window onkeydown={onKey} />
+
 <div class="logs">
   <div class="bar">
+    {#if fullScreen && heading}
+      <div class="heading">{@render heading()}</div>
+    {/if}
     <SearchBox bind:value={filter} placeholder="Filter text" label="Filter logs" compact />
     <label class="check">
       <input type="checkbox" checked={follow} onchange={(e) => setFollow(e.currentTarget.checked)} />Follow
@@ -284,6 +321,14 @@
     </label>
     <button class="btn" disabled={view.list.length === 0} onclick={copyVisible}><Icon name="copy" size={14} />Copy</button>
     <button class="btn" disabled={exporting} onclick={exportLog}><Icon name="download" size={14} />Export .log</button>
+    <button
+      class="btn"
+      aria-label={fullScreen ? 'Exit full screen' : 'Expand logs to full screen'}
+      title={fullScreen ? 'Exit full screen (Esc)' : 'Expand logs to full screen'}
+      onclick={toggleFullScreen}
+    >
+      <Icon name={fullScreen ? 'collapse' : 'expand'} size={14} />{fullScreen ? 'Exit full screen' : 'Expand'}
+    </button>
   </div>
 
   <div class="pane mono" bind:this={pane} onscroll={onScroll}>
@@ -307,7 +352,7 @@
     {/if}
   </div>
 
-  <div class="hint">
+  <div class="hint" class:hidden={fullScreen}>
     {#if savedPath}
       Saved to <span class="mono">{savedPath}</span>
       <button class="sib" aria-label="Copy path" title="Copy path" onclick={() => copyText(savedPath)}><Icon name="copy" size={13} /></button>
@@ -335,6 +380,17 @@
 
   .grow {
     flex: 1;
+  }
+
+  .heading {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-width: 0;
+  }
+
+  .hint.hidden {
+    display: none;
   }
 
   .check {

@@ -14,7 +14,7 @@
   import { docker, serial } from '../lib/docker.svelte'
   import { abbreviateHome, formatBytes, formatPercent, shortId } from '../lib/format'
   import { href, router, type Tab } from '../lib/router.svelte'
-  import { attempt, errorText } from '../lib/ui.svelte'
+  import { attempt, errorText, layout } from '../lib/ui.svelte'
   import AccessTab from './details/AccessTab.svelte'
   import EnvTab from './details/EnvTab.svelte'
   import LogsTab from './details/LogsTab.svelte'
@@ -107,105 +107,118 @@
 </script>
 
 <div class="details">
-  <div class="top">
-    <a class="crumb" href={href.containers}><Icon name="back" size={14} />Containers{project ? ` / ${project}` : ''}</a>
+  {#if !layout.logsFullScreen}
+    <div class="top">
+      <a class="crumb" href={href.containers}><Icon name="back" size={14} />Containers{project ? ` / ${project}` : ''}</a>
 
-    {#if loadError && !detail}
-      <div class="load-error">Could not load the container: {loadError}</div>
-    {:else if !detail}
-      <div class="muted"><Spinner /> Loading…</div>
-    {:else}
-      {#if loadError}
-        <div class="load-error">Could not refresh the container: {loadError}</div>
-      {/if}
-      <div class="head">
-        <div class="titles">
-          <div class="title-line">
-            <h1>{detail.name}</h1>
-            <span class="pill {stateTone(detail.state)}">
-              <StatusDot tone={stateTone(detail.state)} size={7} />
-              {detailStatus(detail.state, detail.startedAt, detail.finishedAt, detail.exitCode, now)}
-            </span>
-          </div>
-          <div class="meta">
-            <span>Image <span class="mono value">{detail.image}</span></span>
-            <span>ID <span class="mono value">{shortId(detail.id)}</span></span>
-            {#if ports.length > 0}<span>Ports <span class="mono value"><PortLinks {ports} /></span></span>{/if}
-            {#if (detail.networks ?? []).length > 0}
-              <span>Network <span class="mono value">{(detail.networks ?? []).join(', ')}</span></span>
-            {/if}
-            {#if composeFiles.length > 0}
-              <span title={composeFiles.join('\n')}>
-                Compose <span class="mono value">{abbreviateHome(composeFiles[0])}</span>{#if composeFiles.length > 1}
-                  <span> +{composeFiles.length - 1}</span>{/if}
+      {#if loadError && !detail}
+        <div class="load-error">Could not load the container: {loadError}</div>
+      {:else if !detail}
+        <div class="muted"><Spinner /> Loading…</div>
+      {:else}
+        {#if loadError}
+          <div class="load-error">Could not refresh the container: {loadError}</div>
+        {/if}
+        <div class="head">
+          <div class="titles">
+            <div class="title-line">
+              <h1>{detail.name}</h1>
+              <span class="pill {stateTone(detail.state)}">
+                <StatusDot tone={stateTone(detail.state)} size={7} />
+                {detailStatus(detail.state, detail.startedAt, detail.finishedAt, detail.exitCode, now)}
               </span>
+            </div>
+            <div class="meta">
+              <span>Image <span class="mono value">{detail.image}</span></span>
+              <span>ID <span class="mono value">{shortId(detail.id)}</span></span>
+              {#if ports.length > 0}<span>Ports <span class="mono value"><PortLinks {ports} /></span></span>{/if}
+              {#if (detail.networks ?? []).length > 0}
+                <span>Network <span class="mono value">{(detail.networks ?? []).join(', ')}</span></span>
+              {/if}
+              {#if composeFiles.length > 0}
+                <span title={composeFiles.join('\n')}>
+                  Compose <span class="mono value">{abbreviateHome(composeFiles[0])}</span>{#if composeFiles.length > 1}
+                    <span> +{composeFiles.length - 1}</span>{/if}
+                </span>
+              {/if}
+            </div>
+          </div>
+          <div class="buttons">
+            <button
+              class="btn"
+              disabled={!running}
+              title={running ? 'Open a shell in a terminal' : 'Start the container first'}
+              onclick={() => attempt(() => App.OpenTerminal(id, 'sh'))}
+            >
+              <Icon name="term" size={14} />Open shell
+            </button>
+            {#if running}
+              <button class="btn" disabled={busy} onclick={() => run(() => App.RestartContainer(id))}>
+                <Icon name="restart" size={14} />Restart
+              </button>
+              <button class="btn" disabled={busy} onclick={() => run(() => App.StopContainer(id))}>
+                <Icon name="stop" size={14} />Stop
+              </button>
+            {:else}
+              <button class="btn" disabled={busy} onclick={() => run(() => App.StartContainer(id))}>
+                <Icon name="play" size={14} />Start
+              </button>
             {/if}
+            <button class="btn del" disabled={busy} onclick={remove}><Icon name="trash" size={14} />Remove</button>
           </div>
         </div>
-        <div class="buttons">
-          <button
-            class="btn"
-            disabled={!running}
-            title={running ? 'Open a shell in a terminal' : 'Start the container first'}
-            onclick={() => attempt(() => App.OpenTerminal(id, 'sh'))}
-          >
-            <Icon name="term" size={14} />Open shell
-          </button>
-          {#if running}
-            <button class="btn" disabled={busy} onclick={() => run(() => App.RestartContainer(id))}>
-              <Icon name="restart" size={14} />Restart
-            </button>
-            <button class="btn" disabled={busy} onclick={() => run(() => App.StopContainer(id))}>
-              <Icon name="stop" size={14} />Stop
-            </button>
-          {:else}
-            <button class="btn" disabled={busy} onclick={() => run(() => App.StartContainer(id))}>
-              <Icon name="play" size={14} />Start
-            </button>
-          {/if}
-          <button class="btn del" disabled={busy} onclick={remove}><Icon name="trash" size={14} />Remove</button>
-        </div>
-      </div>
 
-      <div class="cards" class:stale title={stale ? 'Stats stopped updating' : undefined}>
-        <div class="card">
-          <div class="card-head"><span>CPU</span>{#if stats}<span>{stats.onlineCpus} {stats.onlineCpus === 1 ? 'core' : 'cores'}</span>{/if}</div>
-          <div class="mono big">{stats ? formatPercent(stats.cpuPercent) : '—'}</div>
-          <Sparkline values={running ? cpuHistory : []} />
-        </div>
-        <div class="card">
-          <div class="card-head"><span>Memory</span>{#if stats && stats.memLimit > 0}<span>limit {formatBytes(stats.memLimit)}</span>{/if}</div>
-          <div class="mono big">
-            {#if stats}{formatBytes(stats.memUsage)} <span class="pct">{formatPercent(stats.memPercent, 0)}</span>{:else}—{/if}
+        <div class="cards" class:stale title={stale ? 'Stats stopped updating' : undefined}>
+          <div class="card">
+            <div class="card-head"><span>CPU</span>{#if stats}<span>{stats.onlineCpus} {stats.onlineCpus === 1 ? 'core' : 'cores'}</span>{/if}</div>
+            <div class="mono big">{stats ? formatPercent(stats.cpuPercent) : '—'}</div>
+            <Sparkline values={running ? cpuHistory : []} />
           </div>
-          <div class="bar"><div style:width="{Math.min(100, stats?.memPercent ?? 0)}%"></div></div>
-        </div>
-        <div class="card">
-          <div class="card-head">Network I/O</div>
-          <div class="mono io">
-            {#if stats}↓ {formatBytes(stats.netRx)}<br />↑ {formatBytes(stats.netTx)}{:else}—{/if}
+          <div class="card">
+            <div class="card-head"><span>Memory</span>{#if stats && stats.memLimit > 0}<span>limit {formatBytes(stats.memLimit)}</span>{/if}</div>
+            <div class="mono big">
+              {#if stats}{formatBytes(stats.memUsage)} <span class="pct">{formatPercent(stats.memPercent, 0)}</span>{:else}—{/if}
+            </div>
+            <div class="bar"><div style:width="{Math.min(100, stats?.memPercent ?? 0)}%"></div></div>
+          </div>
+          <div class="card">
+            <div class="card-head">Network I/O</div>
+            <div class="mono io">
+              {#if stats}↓ {formatBytes(stats.netRx)}<br />↑ {formatBytes(stats.netTx)}{:else}—{/if}
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-head">Block I/O</div>
+            <div class="mono io">
+              {#if stats}read {formatBytes(stats.blockRead)}<br />write {formatBytes(stats.blockWrite)}{:else}—{/if}
+            </div>
           </div>
         </div>
-        <div class="card">
-          <div class="card-head">Block I/O</div>
-          <div class="mono io">
-            {#if stats}read {formatBytes(stats.blockRead)}<br />write {formatBytes(stats.blockWrite)}{:else}—{/if}
-          </div>
-        </div>
-      </div>
-    {/if}
-  </div>
+      {/if}
+    </div>
+  {/if}
 
   {#if detail}
-    <nav class="tabs" aria-label="Container sections">
-      {#each tabLabels as t (t.key)}
-        <a aria-current={tab === t.key ? 'page' : undefined} class:active={tab === t.key} href={href.container(id, t.key)}>{t.label}</a>
-      {/each}
-    </nav>
+    {@const d = detail}
+    {#if !layout.logsFullScreen}
+      <nav class="tabs" aria-label="Container sections">
+        {#each tabLabels as t (t.key)}
+          <a aria-current={tab === t.key ? 'page' : undefined} class:active={tab === t.key} href={href.container(id, t.key)}>{t.label}</a>
+        {/each}
+      </nav>
+    {/if}
 
-    <div class="panel">
+    {#snippet heading()}
+      <span class="compact-name">{d.name}</span>
+      <span class="pill {stateTone(d.state)}">
+        <StatusDot tone={stateTone(d.state)} size={7} />
+        {detailStatus(d.state, d.startedAt, d.finishedAt, d.exitCode, now)}
+      </span>
+    {/snippet}
+
+    <div class="panel" class:full={layout.logsFullScreen}>
       {#if tab === 'logs'}
-        <LogsTab {id} running={detail.state === 'running'} startedAt={detail.startedAt} />
+        <LogsTab {id} running={detail.state === 'running'} startedAt={detail.startedAt} {heading} />
       {:else if tab === 'env'}
         <EnvTab env={detail.env ?? []} />
       {:else if tab === 'mounts'}
@@ -407,5 +420,18 @@
     flex-direction: column;
     min-height: 0;
     padding: 16px 20px 20px;
+  }
+
+  .panel.full {
+    padding: 12px;
+  }
+
+  .compact-name {
+    font-size: 14px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 280px;
   }
 </style>
