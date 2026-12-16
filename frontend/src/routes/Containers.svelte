@@ -9,7 +9,7 @@
   import Icon from '../lib/components/Icon.svelte'
   import PortLinks from '../lib/components/PortLinks.svelte'
   import RemoveProjectDialog, { type RemoveProjectChoice } from '../lib/components/RemoveProjectDialog.svelte'
-  import ScenarioMenu from '../lib/components/ScenarioMenu.svelte'
+  import GroupMenu from '../lib/components/GroupMenu.svelte'
   import SearchBox from '../lib/components/SearchBox.svelte'
   import StatusDot from '../lib/components/StatusDot.svelte'
   import VirtualRows from '../lib/components/VirtualRows.svelte'
@@ -223,34 +223,33 @@
           {/if}
         </div>
         {#if !group.standalone}
-          {#if running.length > 0}
-            <button
-              class="btn"
-              disabled={busyIn(group)}
-              onclick={() => act(running.map((c) => c.id), () => App.RestartContainers(running.map((c) => c.id)))}
-            >
-              <Icon name="restart" size={14} />Restart all{partial ? ` ${running.length}` : ''}
-            </button>
-            <button
-              class="btn"
-              disabled={busyIn(group)}
-              onclick={() => act(running.map((c) => c.id), () => App.StopContainers(running.map((c) => c.id)))}
-            >
-              <Icon name="stop" size={14} />Stop all{partial ? ` ${running.length}` : ''}
-            </button>
-          {:else}
-            <button
-              class="btn"
-              disabled={startable.length === 0 || busyIn(group)}
-              onclick={() => act(startable.map((c) => c.id), () => App.StartContainers(startable.map((c) => c.id)))}
-            >
-              <Icon name="play" size={14} />Start all{partial ? ` ${startable.length}` : ''}
-            </button>
-          {/if}
-          <ScenarioMenu project={group.project} />
-          <button class="btn del" disabled={busyIn(group)} onclick={() => askRemove(group)}>
-            <Icon name="trash" size={14} />Remove…
-          </button>
+          <!-- One primary action that follows the state; the rest is in the menu. -->
+          <div class="group-actions">
+            {#if running.length > 0}
+              <button
+                class="btn"
+                disabled={busyIn(group)}
+                onclick={() => act(running.map((c) => c.id), () => App.StopContainers(running.map((c) => c.id)))}
+              >
+                <Icon name="stop" size={14} />Stop all{partial ? ` ${running.length}` : ''}
+              </button>
+            {:else}
+              <button
+                class="btn"
+                disabled={startable.length === 0 || busyIn(group)}
+                onclick={() => act(startable.map((c) => c.id), () => App.StartContainers(startable.map((c) => c.id)))}
+              >
+                <Icon name="play" size={14} />Start all{partial ? ` ${startable.length}` : ''}
+              </button>
+            {/if}
+            <GroupMenu
+              project={group.project}
+              running={running.length}
+              busy={busyIn(group)}
+              onrestart={() => act(running.map((c) => c.id), () => App.RestartContainers(running.map((c) => c.id)))}
+              onremove={() => askRemove(group)}
+            />
+          </div>
         {/if}
       </div>
 
@@ -393,6 +392,13 @@
     .chevron {
       transition: none;
     }
+  }
+
+  .group-actions {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-left: auto;
   }
 
   .usage {

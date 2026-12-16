@@ -1,0 +1,128 @@
+<!--
+  The "more" menu of a compose group on the Containers screen: the actions
+  that do not fit the header's one primary button, the project's scenarios,
+  and Remove… last.
+-->
+<script lang="ts">
+  import type { Project } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
+  import type { Scenario } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
+  import { href, router } from '../router.svelte'
+  import { scenarios } from '../scenarios.svelte'
+  import Icon from './Icon.svelte'
+  import Menu from './Menu.svelte'
+
+  let {
+    project,
+    running,
+    busy,
+    onrestart,
+    onremove,
+  }: {
+    project: Project
+    // Containers of the group that run.
+    running: number
+    // An action on the group's containers is under way.
+    busy: boolean
+    onrestart: () => void
+    onremove: () => void
+  } = $props()
+
+  const items = $derived(scenarios.of(project.name))
+  const runBusy = $derived(scenarios.busy(project.name))
+  const active = $derived(scenarios.activeRun(project.name))
+
+  function plural(n: number, word: string): string {
+    return `${n} ${word}${n === 1 ? '' : 's'}`
+  }
+
+  // Runs fn and closes the menu, unless the item is disabled.
+  function pick(disabled: boolean, close: () => void, fn: () => void) {
+    if (disabled) return
+    close()
+    fn()
+  }
+
+  function scenarioTitle(sc: Scenario): string {
+    if (runBusy) return 'A scenario of this project is running'
+    const what = (sc.services ?? []).join(', ')
+    return sc.stopOthers ? `Up, then stop the others: ${what}` : `Up: ${what}`
+  }
+</script>
+
+<Menu label="More actions for {project.name}" busy={runBusy} busyTitle="A scenario of {project.name} is running">
+  {#snippet children(close)}
+    {#if active}
+      <button class="menu-item" onclick={() => pick(false, close, () => scenarios.show(active.id))}>
+        <span class="lead"><Icon name="file" size={13} /></span>Show the running scenario
+      </button>
+      <div class="menu-sep"></div>
+    {/if}
+
+    <button
+      class="menu-item"
+      aria-disabled={running === 0 || busy}
+      title={running === 0 ? 'Nothing in this project runs' : busy ? 'An action is under way' : undefined}
+      onclick={() => pick(running === 0 || busy, close, onrestart)}
+    >
+      <span class="lead"><Icon name="restart" size={13} /></span>Restart all
+    </button>
+
+    <div class="menu-sep"></div>
+    <div class="menu-head">Scenarios</div>
+    {#each items as sc (sc.id)}
+      <button class="menu-item" aria-disabled={runBusy} title={scenarioTitle(sc)} onclick={() => pick(runBusy, close, () => scenarios.up(sc))}>
+        <span class="lead play"><Icon name="play" size={13} /></span>
+        <span class="name">{sc.name}</span>
+        {#if sc.stopOthers}<span class="badge grey tag">stops others</span>{/if}
+        <span class="count">{plural((sc.services ?? []).length, 'service')}</span>
+      </button>
+    {/each}
+    <button class="menu-item" onclick={() => pick(false, close, () => scenarios.create(project))}>
+      <span class="lead"><Icon name="plus" size={13} /></span>New scenario…
+    </button>
+    <button class="menu-item" onclick={() => pick(false, close, () => router.go(href.scenarios))}>
+      <span class="lead"></span>Manage scenarios
+    </button>
+
+    <div class="menu-sep"></div>
+    <button
+      class="menu-item danger"
+      aria-disabled={busy}
+      title={busy ? 'An action is under way' : undefined}
+      onclick={() => pick(busy, close, onremove)}
+    >
+      <span class="lead"><Icon name="trash" size={13} /></span>Remove…
+    </button>
+  {/snippet}
+</Menu>
+
+<style>
+  .lead {
+    display: inline-flex;
+    flex: none;
+    width: 14px;
+  }
+
+  .play {
+    color: var(--green);
+  }
+
+  .name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .tag {
+    flex: none;
+    padding: 0 6px;
+    font-size: 11px;
+  }
+
+  .count {
+    flex: none;
+    color: var(--text-muted);
+  }
+</style>

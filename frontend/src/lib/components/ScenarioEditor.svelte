@@ -1,7 +1,8 @@
 <!--
   Creates or edits a scenario: a name, the services of one compose project
-  and whether Up stops the project's other services. The services come from
-  docker compose config, so a project that is fully down still lists them.
+  and whether Up first stops the project's other services. The services
+  come from docker compose config, so a project that is fully down still
+  lists them.
 -->
 <script lang="ts">
   import type { CancellablePromise } from '@wailsio/runtime'
@@ -21,6 +22,8 @@
   // The draft seeds the form once; the dialog is created per draft.
   const initial = untrack(() => $state.snapshot(draft))
   const isNew = initial.id === ''
+  // A new scenario from the Scenarios toolbar picks its project here.
+  const picking = isNew && !initial.project.name
   let name = $state(initial.name)
   let project = $state<Project | null>(initial.project.name ? initial.project : null)
   const checked = new SvelteSet<string>(initial.services ?? [])
@@ -31,9 +34,10 @@
   let loadError = $state('')
   let saving = $state(false)
   let saveError = $state('')
+  // Hints for an empty name or no services show once Save was tried.
+  let tried = $state(false)
 
-  // A new scenario without a project picks one; an existing one keeps its own.
-  const choices = $derived(isNew && !initial.project.name ? scenarios.projects : [])
+  const choices = $derived(picking ? scenarios.projects : [])
 
   $effect(() => {
     if (dialog && !dialog.open) dialog.showModal()
@@ -66,27 +70,45 @@
   })
 
   const known = $derived(new Set((services ?? []).map((s) => s.name)))
-  // Saved services the compose files no longer define; Up skips them.
-  const missing = $derived(services ? [...checked].filter((s) => !known.has(s)).sort() : [])
+  // Saved services the compose files no longer define; Up skips them. They
+  // come from the saved scenario, so unticking one can be undone.
+  const missing = $derived(
+    services && project?.name === initial.project.name
+      ? (initial.services ?? []).filter((s) => !known.has(s)).sort()
+      : [],
+  )
   const closure = $derived(dependencyClosure(services ?? [], [...checked].filter((s) => known.has(s))))
   const others = $derived((services ?? []).filter((s) => !closure.has(s.name)).map((s) => s.name))
 
-  const canSave = $derived(!!project && name.trim() !== '' && checked.size > 0 && !saving)
+  const nameError = $derived.by(() => {
+    const n = name.trim()
+    if (!n) return tried ? 'Give the scenario a name.' : ''
+    if (!project) return ''
+    const taken = scenarios
+      .of(project.name)
+      .find((s) => s.id !== initial.id && s.name.toLowerCase() === n.toLowerCase())
+    return taken ? `${project.name} already has a scenario named ${taken.name}.` : ''
+  })
+  const servicesError = $derived(tried && project && checked.size === 0 ? 'Choose at least one service.' : '')
 
   function pick(e: Event) {
     const value = (e.currentTarget as HTMLSelectElement).value
     project = choices.find((p) => p.name === value) ?? null
     checked.clear()
+    saveError = ''
   }
 
   function toggle(svc: string, on: boolean) {
     if (on) checked.add(svc)
     else checked.delete(svc)
+    saveError = ''
   }
 
   async function save(e: SubmitEvent) {
     e.preventDefault()
-    if (!canSave || !project) return
+    if (saving) return
+    tried = true
+    if (!project || !name.trim() || checked.size === 0 || nameError) return
     saving = true
     saveError = ''
     try {
@@ -105,37 +127,57 @@
     }
   }
 
+  function oncancel(e: Event) {
+    // Esc while saving would drop a save that may still land.
+    e.preventDefault()
+    if (!saving) close()
+  }
+
   function close() {
     if (dialog?.open) dialog.close()
     onclose()
   }
 </script>
 
-<dialog class="confirm editor" bind:this={dialog} oncancel={close} aria-labelledby="scenario-editor-title">
+<dialog class="confirm editor" bind:this={dialog} {oncancel} aria-labelledby="scenario-editor-title">
   <form onsubmit={save}>
     <h2 id="scenario-editor-title">{isNew ? 'New scenario' : 'Edit scenario'}</h2>
 
     <label class="field">
       <span>Name</span>
       <!-- svelte-ignore a11y_autofocus -->
-      <input class="input" bind:value={name} placeholder="Auth only" autofocus maxlength="80" />
+      <input
+        class="input"
+        class:invalid={!!nameError}
+        bind:value={name}
+        oninput={() => (saveError = '')}
+        placeholder="Auth only"
+        autofocus
+        maxlength="80"
+        aria-invalid={!!nameError}
+        aria-describedby="scenario-name-error"
+      />
+      <span id="scenario-name-error" class="field-error">{nameError}</span>
     </label>
 
-    {#if choices.length > 0 || !project}
+    {#if picking}
       <label class="field">
         <span>Project</span>
-        <select class="input" value={project?.name ?? ''} onchange={pick}>
+        <select class="input" class:placeholder={!project} value={project?.name ?? ''} onchange={pick}>
           <option value="" disabled>Choose a compose project</option>
           {#each choices as p (p.name)}
             <option value={p.name}>{p.name}</option>
           {/each}
         </select>
+        <span class="mono path" title={project?.workingDir ?? ''}>
+          {project?.workingDir ? abbreviateHome(project.workingDir) : ' '}
+        </span>
       </label>
       {#if choices.length === 0}
         <p class="hint">No compose projects yet: start one once, then save its scenarios.</p>
       {/if}
       <!-- TODO(discuss): a project that never ran under this Docker has no group to pick; should the editor also open a compose file? -->
-    {:else}
+    {:else if project}
       <p class="project">
         <span class="label">Project</span>
         <span class="mono">{project.name}</span>
@@ -143,66 +185,77 @@
       </p>
     {/if}
 
-    {#if project}
-      <div class="field">
-        <span>Services</span>
-        <div class="services">
-          {#if loading}
-            <div class="state"><Spinner />Reading the compose files…</div>
-          {:else if loadError}
-            <div class="state error">
-              {loadError}
-              <button type="button" class="btn small" onclick={() => project && load(project)}>Retry</button>
-            </div>
-          {:else if services && services.length === 0}
-            <div class="state">The compose files define no services.</div>
-          {/if}
-          {#each services ?? [] as s (s.name)}
-            {@const on = checked.has(s.name)}
-            <label class="svc">
-              <input type="checkbox" checked={on} onchange={(e) => toggle(s.name, e.currentTarget.checked)} />
-              <span class="mono">{s.name}</span>
-              {#if !on && closure.has(s.name)}
-                <span class="badge blue" title="Started because a checked service depends on it">dependency</span>
-              {/if}
-              {#each s.profiles ?? [] as p (p)}
-                <span class="badge grey" title="Behind the profile {p}; Up starts it by name">{p}</span>
-              {/each}
-            </label>
-          {/each}
-          {#each missing as m (m)}
-            <label class="svc">
-              <input type="checkbox" checked onchange={(e) => toggle(m, e.currentTarget.checked)} />
-              <span class="mono">{m}</span>
-              <span class="badge amber">missing</span>
-            </label>
-          {/each}
-        </div>
-        {#if missing.length > 0}
-          <p class="warning">
-            {missing.length === 1 ? 'This service is' : 'These services are'} no longer in the compose files and will be
-            skipped on Up. Untick to drop.
-          </p>
+    <div class="field">
+      <span>Services</span>
+      <!-- A fixed height, so the dialog does not jump while the list loads. -->
+      <div class="services" class:invalid={!!servicesError}>
+        {#if !project}
+          <div class="state">Choose a project to list its services.</div>
+        {:else if loading}
+          <div class="state"><Spinner />Reading the compose files…</div>
+        {:else if loadError}
+          <div class="state error">
+            {loadError}
+            <button type="button" class="btn small" onclick={() => project && load(project)}>Retry</button>
+          </div>
+        {:else if services && services.length === 0}
+          <div class="state">The compose files define no services.</div>
         {/if}
+        {#each project && !loading ? (services ?? []) : [] as s (s.name)}
+          {@const on = checked.has(s.name)}
+          <label class="svc">
+            <input type="checkbox" checked={on} onchange={(e) => toggle(s.name, e.currentTarget.checked)} />
+            <span class="mono">{s.name}</span>
+            {#if !on && closure.has(s.name)}
+              <span class="badge blue" title="Started because a checked service depends on it">dependency</span>
+            {/if}
+            {#each s.profiles ?? [] as p (p)}
+              <span class="badge grey" title="Behind the profile {p}; Up starts it by name">profile: {p}</span>
+            {/each}
+          </label>
+        {/each}
+        {#each missing as m (m)}
+          <label class="svc">
+            <input type="checkbox" checked={checked.has(m)} onchange={(e) => toggle(m, e.currentTarget.checked)} />
+            <span class="mono">{m}</span>
+            <span class="badge amber">missing</span>
+          </label>
+        {/each}
       </div>
+      {#if servicesError}
+        <span class="field-error">{servicesError}</span>
+      {:else if missing.length > 0}
+        <p class="warning">
+          {missing.length === 1 ? 'This service is' : 'These services are'} no longer in the compose files and will be
+          skipped on Up. Untick to drop.
+        </p>
+      {/if}
+    </div>
 
-      <label class="ack">
-        <input type="checkbox" bind:checked={stopOthers} />Stop the other services
-      </label>
-      <p class="hint">
-        {#if stopOthers && services && checked.size > 0}
-          {others.length > 0 ? `After Up, stops ${others.join(', ')}.` : 'Every service of the project is in use; nothing to stop.'}
+    <label class="ack">
+      <input type="checkbox" bind:checked={stopOthers} />Stop the other services
+    </label>
+    <p class="hint">
+      {#if stopOthers}
+        {#if services && checked.size > 0}
+          {others.length > 0
+            ? `Up first stops ${others.join(', ')}, then starts the scenario.`
+            : 'Every service of the project is in use; nothing to stop.'}
         {:else}
-          After Up, stop the project's services that are not in the scenario and not needed by it.
+          Up first stops the project's services that are not in the scenario and not needed by it.
         {/if}
-      </p>
-    {/if}
+      {:else}
+        Up leaves the project's other services as they are, so scenarios add up.
+      {/if}
+    </p>
 
     {#if saveError}<p class="warning">{saveError}</p>{/if}
 
     <div class="actions">
-      <button type="button" class="btn" onclick={close}>Cancel</button>
-      <button type="submit" class="btn primary" disabled={!canSave}>{isNew ? 'Save scenario' : 'Save'}</button>
+      <button type="button" class="btn" disabled={saving} onclick={close}>Cancel</button>
+      <button type="submit" class="btn primary" disabled={saving}>
+        {#if saving}<Spinner />{/if}{isNew ? 'Save scenario' : 'Save'}
+      </button>
     </div>
   </form>
 </dialog>
@@ -210,6 +263,9 @@
 <style>
   dialog.editor {
     width: min(560px, calc(100vw - 48px));
+    /* Anchored to the top, so a growing form does not move it. */
+    margin: max(24px, 8vh) auto auto;
+    max-height: calc(100vh - 48px);
   }
 
   .field {
@@ -236,6 +292,32 @@
     border-color: var(--accent);
   }
 
+  .input.invalid {
+    border-color: var(--border-danger);
+  }
+
+  .input.placeholder {
+    color: var(--text-muted);
+  }
+
+  .input option {
+    color: var(--text);
+  }
+
+  .field-error {
+    min-height: 0;
+    color: var(--error-text);
+  }
+
+  .field-error:empty {
+    display: none;
+  }
+
+  .path {
+    color: var(--text-muted);
+    overflow-wrap: anywhere;
+  }
+
   .project {
     display: flex;
     flex-wrap: wrap;
@@ -255,18 +337,21 @@
 
   .project .path {
     color: var(--text-muted);
-    overflow-wrap: anywhere;
   }
 
   .services {
     display: flex;
     flex-direction: column;
-    max-height: 280px;
+    height: min(240px, 30vh);
     overflow: auto;
     padding: 4px 0;
     border: 1px solid var(--border);
     border-radius: var(--radius-control);
     background: var(--bg-code);
+  }
+
+  .services.invalid {
+    border-color: var(--border-danger);
   }
 
   .svc {

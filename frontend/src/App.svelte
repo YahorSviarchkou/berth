@@ -10,7 +10,8 @@
   import { docker } from './lib/docker.svelte'
   import { formatBytes } from './lib/format'
   import { href, router } from './lib/router.svelte'
-  import { scenarios } from './lib/scenarios.svelte'
+  import Spinner from './lib/components/Spinner.svelte'
+  import { runTitle, scenarios } from './lib/scenarios.svelte'
   import { layout } from './lib/ui.svelte'
   import { update } from './lib/update.svelte'
   import ContainerDetails from './routes/ContainerDetails.svelte'
@@ -28,6 +29,12 @@
 
   const route = $derived(router.route)
   const section = $derived(route.name === 'container' ? 'containers' : route.name)
+
+  // A run the panel does not show: the footer leads back to it.
+  const hiddenRun = $derived.by(() => {
+    const run = scenarios.activeRun()
+    return run && scenarios.shown !== run.id ? run : undefined
+  })
 
   const containerMemory = $derived(Object.values(docker.listStats).reduce((sum, s) => sum + s.memUsage, 0))
 
@@ -125,6 +132,12 @@
           <span class="dot"></span>Connecting to Docker…
         {/if}
       </span>
+
+      {#if hiddenRun}
+        <button class="chip" title={runTitle(hiddenRun)} onclick={() => scenarios.show(hiddenRun.id)}>
+          <Spinner size={10} />Scenario running · Show output
+        </button>
+      {/if}
 
       {#if docker.connection === 'connected'}
         {#if section === 'containers'}
@@ -256,5 +269,23 @@
 
   .grow {
     flex: 1;
+  }
+
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 2px 8px;
+    border: 1px solid var(--border-control);
+    border-radius: var(--radius-badge);
+    background: var(--bg-button);
+    color: var(--text-button);
+    font: 12px var(--font-sans);
+    cursor: pointer;
+  }
+
+  .chip:hover {
+    background: var(--bg-button-hover);
+    color: var(--text-strong);
   }
 </style>

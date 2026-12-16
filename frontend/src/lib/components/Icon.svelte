@@ -20,6 +20,7 @@
     | 'edit'
     | 'plus'
     | 'caret'
+    | 'more'
 </script>
 
 <script lang="ts">
@@ -77,6 +78,10 @@
     <path d="M4 20h4L19 9l-4-4L4 16z" />
   {:else if name === 'plus'}
     <path d="M12 5v14M5 12h14" />
+  {:else if name === 'more'}
+    <circle cx="5" cy="12" r="1.3" fill="currentColor" />
+    <circle cx="12" cy="12" r="1.3" fill="currentColor" />
+    <circle cx="19" cy="12" r="1.3" fill="currentColor" />
   {:else if name === 'caret'}
     <path d="M7 10l5 5 5-5" />
   {:else if name === 'eye-off'}

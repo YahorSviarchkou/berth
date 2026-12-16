@@ -1,25 +1,29 @@
 import { Events } from '@wailsio/runtime'
+import { SvelteSet } from 'svelte/reactivity'
 import { ScenarioDone, ScenarioOutput } from '../../bindings/events'
 import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
 import type { Project, Service } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
 import type { Scenario } from '../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
 import { isRunning } from './containers'
 import { docker } from './docker.svelte'
-import { confirm, errorText, toasts } from './ui.svelte'
+import { confirm, errorText, layout, toasts } from './ui.svelte'
 
-// Lines a run panel keeps; a long build prints thousands.
+// Lines a run keeps; a long build prints thousands.
 const maxLines = 5000
+const maxToastName = 40
 
 export type RunAction = 'up' | 'stop'
 
 export type RunState = {
   id: string
+  // Empty until the call that started the run has returned.
   scenario: string
   project: string
   action: RunAction
-  lines: string[]
   done: boolean
   error: string
+  // Cancel was pressed; the run may still end on its own.
+  cancelling: boolean
 }
 
 // The services `docker compose up` of roots starts: roots and everything
@@ -49,9 +53,12 @@ export function serviceStates(project: string): Map<string, string> {
   return out
 }
 
-export function runningCount(sc: Scenario): number {
-  const states = serviceStates(sc.project.name)
-  return (sc.services ?? []).filter((s) => isRunning(states.get(s) ?? '')).length
+export function runTitle(run: { action: RunAction; scenario: string }): string {
+  return `${run.action === 'up' ? 'Up' : 'Stop'} · ${run.scenario || 'scenario'}`
+}
+
+function shortName(name: string): string {
+  return name.length > maxToastName ? `${name.slice(0, maxToastName - 1)}…` : name
 }
 
 class Scenarios {
@@ -59,12 +66,18 @@ class Scenarios {
   loaded = $state(false)
   error = $state('')
 
+  // Runs by ID, without their output: that lives in `lines`, outside the
+  // reactive state, and `linesVersion` says it changed.
   runs: Record<string, RunState> = $state({})
+  private lines = new Map<string, string[]>()
+  linesVersion = $state(0)
   // The run the panel shows; null hides the panel.
   shown: string | null = $state(null)
+  panelCollapsed = $state(false)
+  // Projects whose run is being started: the call has not returned yet.
+  private starting = new SvelteSet<string>()
 
-  // The editor dialog: a draft to edit, with the projects it may pick from
-  // when the draft has none yet.
+  // The editor dialog's draft.
   editing: Scenario | null = $state.raw(null)
 
   private started = false
@@ -73,22 +86,22 @@ class Scenarios {
     if (this.started) return
     this.started = true
 
-    // Output and the end of a run can arrive before RunScenario returns its
-    // ID, so both create the run when it is not known yet.
+    // Output and the end of a run can arrive before the call that started
+    // it returns its ID: both create the run, and begin() fills it in.
     Events.On(ScenarioOutput, (ev) => {
-      const run = this.run(ev.data.runId)
-      const lines = run.lines.concat(ev.data.lines ?? [])
-      run.lines = lines.length > maxLines ? lines.slice(lines.length - maxLines) : lines
+      this.run(ev.data.runId)
+      const id = ev.data.runId
+      const lines = (this.lines.get(id) ?? []).concat(ev.data.lines ?? [])
+      this.lines.set(id, lines.length > maxLines ? lines.slice(lines.length - maxLines) : lines)
+      this.linesVersion++
     })
     Events.On(ScenarioDone, (ev) => {
       const run = this.run(ev.data.runId)
       run.done = true
       run.error = ev.data.error
-      if (this.shown !== run.id) {
-        const what = `${run.action === 'up' ? 'Up' : 'Stop'} ${run.scenario}`
-        if (run.error) toasts.show(`${what}: ${run.error}`, 'error')
-        else toasts.show(`${what}: done`)
-      }
+      // Not started by this window yet: begin() shows it in the panel.
+      if (!run.project) return
+      this.settle(run)
     })
 
     void this.load()
@@ -107,18 +120,48 @@ class Scenarios {
 
   private run(id: string): RunState {
     if (!this.runs[id]) {
-      this.runs[id] = { id, scenario: '', project: '', action: 'up', lines: [], done: false, error: '' }
+      this.runs[id] = { id, scenario: '', project: '', action: 'up', done: false, error: '', cancelling: false }
     }
     return this.runs[id]
+  }
+
+  linesOf(id: string): string[] {
+    return this.lines.get(id) ?? []
+  }
+
+  // The panel shows run id and is on screen.
+  private visible(id: string): boolean {
+    return this.shown === id && !layout.logsFullScreen
+  }
+
+  // A finished run that is not on screen says how it ended in a toast and
+  // is dropped.
+  private settle(run: RunState) {
+    if (this.visible(run.id)) return
+    const what = `${run.action === 'up' ? 'Up' : 'Stop'} · ${shortName(run.scenario)}`
+    if (run.error === 'cancelled') toasts.show(`${what}: cancelled`)
+    else if (run.error) toasts.show(`${what} failed: ${run.error}`, 'error')
+    else toasts.show(`${what}: done`)
+    if (this.shown !== run.id) this.drop(run.id)
+  }
+
+  private drop(id: string) {
+    delete this.runs[id]
+    this.lines.delete(id)
   }
 
   of(project: string): Scenario[] {
     return this.items.filter((s) => s.project.name === project)
   }
 
-  // A run of the project is going; Go refuses a second one.
+  // A run of the project is starting or going; Go refuses a second one.
   busy(project: string): boolean {
-    return Object.values(this.runs).some((r) => r.project === project && !r.done)
+    return this.starting.has(project) || Object.values(this.runs).some((r) => r.project === project && !r.done)
+  }
+
+  // The run of the project that is going, if any.
+  activeRun(project?: string): RunState | undefined {
+    return Object.values(this.runs).find((r) => !r.done && r.project !== '' && (!project || r.project === project))
   }
 
   // Projects a new scenario can be made for: those with containers, and
@@ -131,35 +174,52 @@ class Scenarios {
   }
 
   async up(sc: Scenario) {
-    await this.begin(sc, 'up', () => App.RunScenario(sc.id))
+    await this.begin(sc.project.name, sc.name, 'up', () => App.RunScenario(sc.id))
   }
 
   async stop(sc: Scenario) {
-    await this.begin(sc, 'stop', () => App.StopScenario(sc.id))
+    await this.begin(sc.project.name, sc.name, 'stop', () => App.StopScenario(sc.id))
   }
 
-  private async begin(sc: Scenario, action: RunAction, call: () => Promise<string>) {
+  private async begin(project: string, name: string, action: RunAction, call: () => Promise<string>) {
+    if (this.busy(project)) return
+    this.starting.add(project)
     try {
       const id = await call()
       const run = this.run(id)
-      run.scenario = sc.name
-      run.project = sc.project.name
+      run.scenario = name
+      run.project = project
       run.action = action
-      this.shown = id
+      this.show(id)
+      // Ended before the call returned, while the logs fill the screen.
+      if (run.done) this.settle(run)
     } catch (err) {
       toasts.error(err)
+    } finally {
+      this.starting.delete(project)
     }
   }
 
-  cancel(runId: string) {
-    void App.CancelScenarioRun(runId).catch((err) => toasts.error(err))
+  show(id: string) {
+    const prev = this.shown ? this.runs[this.shown] : undefined
+    if (prev && prev.id !== id && prev.done) this.drop(prev.id)
+    this.shown = id
+    this.panelCollapsed = false
   }
 
+  cancel(id: string) {
+    const run = this.runs[id]
+    if (!run || run.done || run.cancelling) return
+    run.cancelling = true
+    void App.CancelScenarioRun(id).catch((err) => toasts.error(err))
+  }
+
+  // Hides the panel. A finished run is dropped; a running one goes on, the
+  // footer leads back to it and a toast says how it ended.
   closePanel() {
     const run = this.shown ? this.runs[this.shown] : undefined
-    // A finished run is dropped; a running one keeps going and toasts its end.
-    if (run?.done) delete this.runs[run.id]
     this.shown = null
+    if (run?.done) this.drop(run.id)
   }
 
   edit(sc: Scenario) {
