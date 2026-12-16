@@ -190,7 +190,7 @@
                   <th scope="row" class="ellipsis"><a class="name" href={href.container(c.id)} title={c.name}>{c.name}</a></th>
                   <td class="mono ellipsis image" title={c.image}>{c.image}</td>
                   <td class="ellipsis" title={c.status}>
-                    <span class="status"><StatusDot tone={stateTone(c.state)} />{listStatus(c.state, c.status)}</span>
+                    <span class="status"><StatusDot tone={stateTone(c.state)} />{listStatus(c.state, c.status, docker.sinceLoad)}</span>
                   </td>
                   <td class="mono ellipsis" title={ports.map((p) => p.text).join(', ')}>
                     {#if ports.length > 0}<PortLinks {ports} />{:else}<span class="muted">—</span>{/if}

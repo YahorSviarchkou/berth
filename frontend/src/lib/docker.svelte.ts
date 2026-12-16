@@ -38,6 +38,8 @@ export function serial(fn: () => Promise<void>): () => Promise<void> {
 
 class List<T> {
   items: T[] = $state.raw([])
+  // When items last arrived, in ms.
+  loadedAt = $state(0)
   loaded = $state(false)
   loading = $state(false)
   error = $state('')
@@ -48,6 +50,7 @@ class List<T> {
       this.loading = true
       try {
         this.items = (await fetch()) ?? []
+        this.loadedAt = Date.now()
         this.error = ''
         this.loaded = true
       } catch (err) {
@@ -125,6 +128,9 @@ class Docker {
   volumeSizes = new VolumeSizes(() => this.visible)
 
   listStats: Record<string, Sample> = $state.raw({})
+  // When the last round of list stats arrived: the list's uptimes count on
+  // from its load to here, with no timer of their own.
+  listStatsAt = $state(0)
 
   containers: Container[] = $derived(this.groups.items.flatMap((g) => g.containers ?? []))
   runningCount = $derived(this.containers.filter((c) => isRunning(c.state)).length)
@@ -159,6 +165,7 @@ class Docker {
       const next = { ...this.listStats }
       for (const s of ev.data ?? []) next[s.id] = s
       this.listStats = next
+      this.listStatsAt = Date.now()
     })
 
     // The screen that owns the stream marks its own view; the toast says why.
@@ -198,6 +205,11 @@ class Docker {
     const kept: Record<string, Sample> = {}
     for (const [id, s] of Object.entries(this.listStats)) if (running.has(id)) kept[id] = s
     this.listStats = kept
+  }
+
+  // Seconds from the last containers load to the last stats round.
+  get sinceLoad(): number {
+    return Math.max(0, (this.listStatsAt - this.groups.loadedAt) / 1000)
   }
 
   containerByName(name: string): Container | undefined {

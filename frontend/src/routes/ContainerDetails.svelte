@@ -30,6 +30,8 @@
   let busy = $state(false)
   let sample = $state.raw<Sample | null>(null)
   let cpuHistory = $state.raw<number[]>([])
+  // The header's uptime counts to the last sample or load, with no timer.
+  let now = $state(Date.now())
   // The stats stream stopped on an error: the cards keep its last values.
   let statsStale = $state(false)
 
@@ -37,6 +39,7 @@
   const load = serial(async () => {
     try {
       detail = await App.Container(id)
+      now = Date.now()
       loadError = ''
     } catch (err) {
       loadError = errorText(err)
@@ -52,6 +55,7 @@
       const s = ev.data
       if (!sameContainer(s.id)) return
       sample = s
+      now = Date.now()
       statsStale = false
       cpuHistory = [...cpuHistory, s.cpuPercent].slice(-historyLength)
     })
@@ -120,7 +124,7 @@
             <h1>{detail.name}</h1>
             <span class="pill {stateTone(detail.state)}">
               <StatusDot tone={stateTone(detail.state)} size={7} />
-              {detailStatus(detail.state, detail.startedAt, detail.finishedAt, detail.exitCode)}
+              {detailStatus(detail.state, detail.startedAt, detail.finishedAt, detail.exitCode, now)}
             </span>
           </div>
           <div class="meta">

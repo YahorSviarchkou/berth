@@ -50,7 +50,11 @@ export function relativeTime(t: number | string | Date, now = Date.now()): strin
 export function compactSince(t: number | string | Date, now = Date.now()): string {
   const d = toDate(t)
   if (!d) return ''
-  const s = Math.max(0, Math.round((now - d.getTime()) / 1000))
+  return compactSeconds((now - d.getTime()) / 1000)
+}
+
+export function compactSeconds(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds))
   if (s < 60) return `${s}s`
   const m = Math.floor(s / 60)
   if (m < 60) return `${m}m`

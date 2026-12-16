@@ -1,5 +1,5 @@
 import type { Port } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
-import { compactSince, relativeTime } from './format'
+import { compactSeconds, compactSince, relativeTime } from './format'
 
 export type Tone = 'running' | 'busy' | 'stopped'
 
@@ -19,41 +19,38 @@ export function stateTone(state: string): Tone {
   return 'busy'
 }
 
-const upUnits: Record<string, string> = {
-  second: 's',
-  seconds: 's',
-  minute: 'm',
-  minutes: 'm',
-  hour: 'h',
-  hours: 'h',
-  day: 'd',
-  days: 'd',
-  week: 'w',
-  weeks: 'w',
-  month: 'mo',
-  months: 'mo',
-  year: 'y',
-  years: 'y',
+const unitSeconds: Record<string, number> = {
+  second: 1,
+  minute: 60,
+  hour: 3600,
+  day: 86400,
+  week: 7 * 86400,
+  month: 30 * 86400,
+  year: 365 * 86400,
 }
 
-// Turns the "Up 2 hours (healthy)" text of the containers list into "2h".
-function compactUp(status: string): string {
+// Reads the uptime from the "Up 2 hours (healthy)" text of the containers
+// list, as precise as Docker's wording; null when the text says no uptime.
+export function upSeconds(status: string): number | null {
   const m = /^Up\s+(.*?)(\s+\(.*\))?$/.exec(status)
-  if (!m) return ''
-  const body = m[1]
-  if (/^less than a second$/i.test(body)) return '0s'
-  if (/^about an? hour$/i.test(body)) return '1h'
-  if (/^about a minute$/i.test(body)) return '1m'
-  const n = /^(\d+)\s+(\w+)$/.exec(body)
-  if (n && upUnits[n[2].toLowerCase()]) return `${n[1]}${upUnits[n[2].toLowerCase()]}`
-  return body
+  if (!m) return null
+  const body = m[1].toLowerCase()
+  if (body === 'less than a second') return 0
+  if (body === 'about a minute') return 60
+  if (body === 'about an hour') return 3600
+  const n = /^(\d+)\s+([a-z]+?)s?$/.exec(body)
+  if (!n || !(n[2] in unitSeconds)) return null
+  return Number(n[1]) * unitSeconds[n[2]]
 }
 
-export function listStatus(state: string, status: string): string {
+// The list's status text. The list holds Docker's status text from its last
+// load, so a running container's uptime adds `elapsed`, the seconds since
+// that load.
+export function listStatus(state: string, status: string, elapsed = 0): string {
   switch (state) {
     case 'running': {
-      const up = compactUp(status)
-      return up ? `Running · ${up}` : 'Running'
+      const up = upSeconds(status)
+      return up === null ? 'Running' : `Running · ${compactSeconds(up + Math.max(0, elapsed))}`
     }
     case 'restarting':
       return 'Restarting…'
@@ -74,14 +71,20 @@ export function listStatus(state: string, status: string): string {
   }
 }
 
-export function detailStatus(state: string, startedAt: string, finishedAt: string, exitCode: number): string {
+export function detailStatus(
+  state: string,
+  startedAt: string,
+  finishedAt: string,
+  exitCode: number,
+  now = Date.now(),
+): string {
   switch (state) {
     case 'running': {
-      const up = compactSince(startedAt)
+      const up = compactSince(startedAt, now)
       return up ? `Running · ${up}` : 'Running'
     }
     case 'exited': {
-      const ago = relativeTime(finishedAt)
+      const ago = relativeTime(finishedAt, now)
       return `Exited (${exitCode})${ago === '—' ? '' : ` · ${ago}`}`
     }
     default:
