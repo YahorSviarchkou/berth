@@ -4,6 +4,8 @@ A lightweight desktop GUI for the native Docker Engine on Ubuntu.
 
 [![CI](https://github.com/YahorSviarchkou/berth/actions/workflows/ci.yml/badge.svg)](https://github.com/YahorSviarchkou/berth/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
+Website: [yahorsviarchkou.github.io/berth](https://yahorsviarchkou.github.io/berth/) · Download: [Releases](https://github.com/YahorSviarchkou/berth/releases)
+
 ## Why Berth
 
 On Linux the Docker Engine runs natively, so Docker Desktop and its VM are
@@ -78,7 +80,25 @@ Destructive actions always ask first and say what will be deleted.
 
 ## Install
 
-Berth installs into your home folder and needs no sudo:
+Download a release from the
+[Releases](https://github.com/YahorSviarchkou/berth/releases) page. Each
+release has two packages, both for Ubuntu 22.04 on amd64:
+
+| File | Installs |
+|---|---|
+| `berth-<version>-linux-amd64.tar.gz` | For your user, no sudo, with `install.sh` |
+| `berth_<version>_amd64.deb` | System-wide, with apt |
+
+Check the downloads against the release's `SHA256SUMS` with
+`sha256sum -c --ignore-missing SHA256SUMS`. The newest full release is also
+at
+[releases/latest/download/berth-linux-amd64.tar.gz](https://github.com/YahorSviarchkou/berth/releases/latest/download/berth-linux-amd64.tar.gz);
+`latest` skips pre-releases, so until the first full release use the
+Releases page.
+
+### Tarball, no sudo
+
+Berth installs into your home folder:
 
 | File | Installed to |
 |---|---|
@@ -86,16 +106,8 @@ Berth installs into your home folder and needs no sudo:
 | Menu entry | `~/.local/share/applications/berth.desktop` |
 | Icon | `~/.local/share/icons/hicolor/256x256/apps/berth.png` |
 
-### From a release or a CI build
-
-Download `berth-linux-amd64.tar.gz` from the
-[Releases](https://github.com/YahorSviarchkou/berth/releases) page, or from
-the Artifacts of a [CI run](https://github.com/YahorSviarchkou/berth/actions/workflows/ci.yml)
-(needs a GitHub login; `gh run download -n berth-linux-amd64.tar.gz` works
-too). Then:
-
 ```sh
-tar -xzf berth-linux-amd64.tar.gz
+tar -xzf berth-<version>-linux-amd64.tar.gz
 ./berth-linux-amd64/install.sh
 ```
 
@@ -103,6 +115,20 @@ Start Berth from the app menu. The installer warns about missing runtime
 packages, the `docker` group and the `docker` CLI; it installs either way.
 
 To remove it: `./berth-linux-amd64/uninstall.sh`.
+
+A CI build works the same way: the Artifacts of a
+[CI run](https://github.com/YahorSviarchkou/berth/actions/workflows/ci.yml)
+have `berth-linux-amd64.tar.gz` (needs a GitHub login;
+`gh run download -n berth-linux-amd64.tar.gz` works too).
+
+### .deb, system-wide
+
+```sh
+sudo apt install ./berth_<version>_amd64.deb
+```
+
+It installs to `/usr/local/bin` and pulls in `libgtk-3-0` and
+`libwebkit2gtk-4.1-0`. To remove it: `sudo apt remove berth`.
 
 ### From source
 
