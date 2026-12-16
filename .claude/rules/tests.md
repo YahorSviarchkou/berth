@@ -14,7 +14,7 @@ The development Docker holds the owner's own projects. Tests and manual checks c
 
 ## What to test
 
-- Pure logic with table-driven Go tests: grouping by compose project, image source detection, secret masking in env, the log ring buffer, event batching.
+- Pure logic with table-driven Go tests: grouping by compose project, image source detection, secret masking in env, log line parsing, event batching.
 - Services against a fake Docker client (the interface from `go.md`).
 - Integration with a real Docker: `testcontainers-go` starts small containers (`redis`, `hello-world`) and a compose project from `testdata/`; mark these tests with `//go:build integration` and run them with `go test -tags integration ./...`. They must pass on Ubuntu, and on Windows with Docker Desktop while development runs there.
 - `internal/desktop` tests are Linux only (`//go:build linux`); the `_other.go` stub needs none.

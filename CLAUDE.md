@@ -24,7 +24,7 @@ Planned layout; folders appear as the stages of the plan land.
 | `internal/docker` | Lists and actions over the Docker SDK |
 | `internal/events` | One `/events` subscription, batching, fan-out to the frontend |
 | `internal/stats` | Stats for the list, refreshed while it is visible; a stream for the open container |
-| `internal/logs` | Log stream, ring buffer, copy and export |
+| `internal/logs` | Log stream, copy and export |
 | `internal/compose` | Compose project paths from labels, Dockerfile paths from `build.context` and `build.dockerfile` |
 | `internal/desktop` | Linux only: open a folder, open a terminal, the Downloads folder, tray (`_linux.go`; `_other.go` stub for development builds) |
 | `frontend/` | Svelte + TypeScript + Vite UI (no SvelteKit), one route per screen of the design |
