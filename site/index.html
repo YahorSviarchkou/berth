@@ -1,0 +1,231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <!-- Everything is served from this site; the only outside request is the
+       optional release lookup in main.js. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <title>Berth: a lightweight Docker GUI for Ubuntu</title>
+  <meta name="description" content="Berth is a small desktop app for the native Docker Engine on Ubuntu: containers grouped by compose project, logs, environment, mounts, images and volumes. No VM, no open ports. MIT licensed.">
+  <meta name="theme-color" content="#141619">
+  <meta name="color-scheme" content="dark">
+  <link rel="canonical" href="https://yahorsviarchkou.github.io/berth/">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="Berth">
+  <meta property="og:title" content="Berth: a lightweight Docker GUI for Ubuntu">
+  <meta property="og:description" content="See containers grouped by compose project, start and stop them, read logs, and clean up images and volumes. The native Docker Engine, no VM.">
+  <meta property="og:url" content="https://yahorsviarchkou.github.io/berth/">
+  <meta property="og:image" content="https://yahorsviarchkou.github.io/berth/screenshots/containers.png">
+  <meta property="og:image:width" content="1280">
+  <meta property="og:image:height" content="800">
+  <meta property="og:image:alt" content="Berth's Containers screen: the containers of a compose project with status, ports, CPU and memory">
+  <meta name="twitter:card" content="summary_large_image">
+
+  <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="preload" href="fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script src="main.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="top">
+    <div class="wrap top-in">
+      <a class="brand" href="./" aria-label="Berth, home">
+        <img src="apple-touch-icon.png" width="28" height="28" alt="">
+        <span>Berth</span>
+      </a>
+      <nav aria-label="Sections">
+        <ul>
+          <li class="nav-wide"><a href="#features">Features</a></li>
+          <li><a href="#install">Install</a></li>
+          <li><a href="https://github.com/YahorSviarchkou/berth">GitHub</a></li>
+        </ul>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero" aria-labelledby="hero-title">
+      <div class="wrap">
+        <img class="hero-icon" src="apple-touch-icon.png" width="72" height="72" alt="">
+        <h1 id="hero-title">Berth</h1>
+        <p class="tagline">A lightweight desktop GUI for the native Docker Engine on Ubuntu.</p>
+        <p class="lead">Containers grouped by compose project, logs, environment and mounts, images and volumes. Everyday Docker work without Docker Desktop and its VM.</p>
+        <div class="actions">
+          <a class="btn primary" href="https://github.com/YahorSviarchkou/berth/releases">
+            <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M8 1.5v8.2m0 0L4.8 6.5M8 9.7l3.2-3.2M2.5 11v2.5h11V11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+            Download for Ubuntu
+          </a>
+          <a class="btn" href="https://github.com/YahorSviarchkou/berth">
+            <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+            View on GitHub
+          </a>
+        </div>
+        <p class="meta">
+          <span id="release" hidden></span>
+          <span>Ubuntu 22.04 · amd64 · MIT licence</span>
+        </p>
+        <figure class="shot hero-shot">
+          <img src="screenshots/containers.png" width="1280" height="800" fetchpriority="high"
+               alt="The Containers screen: the berth-dev compose project with four running containers, their images, status, published ports, CPU and memory, and Restart all and Stop all buttons.">
+        </figure>
+      </div>
+    </section>
+
+    <section class="why" aria-labelledby="why-title">
+      <div class="wrap">
+        <h2 id="why-title">Why Berth</h2>
+        <p class="section-lead">On Linux the Docker Engine runs natively, so Docker Desktop and its VM are not needed to run containers, only to look at them. Berth is the small window for that everyday part.</p>
+        <ul class="cards">
+          <li class="card">
+            <h3>Native, no VM</h3>
+            <p>Talks to the local Engine socket through the official Docker Go SDK. Nothing between you and <code>docker-ce</code>.</p>
+          </li>
+          <li class="card">
+            <h3>Light when idle</h3>
+            <p>Streams run only while their screen is open. Closed to the tray, Berth keeps one Docker events stream and nothing else.</p>
+          </li>
+          <li class="card">
+            <h3>Nothing exposed</h3>
+            <p>Berth opens no network port. Every destructive action asks first and says exactly what will be deleted.</p>
+          </li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="features" id="features" aria-labelledby="features-title">
+      <div class="wrap">
+        <h2 id="features-title">Features</h2>
+
+        <article class="feature">
+          <figure class="shot">
+            <a href="screenshots/containers.png">
+              <img src="screenshots/containers.png" width="1280" height="800" loading="lazy"
+                 alt="Containers grouped under the berth-dev compose project, with the compose file path, a state filter and a search field.">
+            </a>
+          </figure>
+          <div class="feature-text">
+            <h3>Containers</h3>
+            <ul>
+              <li>Grouped by compose project, with standalone containers apart.</li>
+              <li>Per project: running count, Restart all, Stop all, open the project folder, copy the compose file path.</li>
+              <li>Start, stop, restart and remove each container; Remove stopped for the list.</li>
+              <li>Filter by state and search by name, image or port.</li>
+              <li>CPU and memory while the list is on screen; published ports as links.</li>
+              <li>Live updates from Docker events, no polling.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="feature">
+          <figure class="shot">
+            <a href="screenshots/details-logs.png">
+              <img src="screenshots/details-logs.png" width="1280" height="800" loading="lazy"
+                 alt="Container details on the Logs tab: a followed log stream with a text filter, tail length, timestamps, Copy and Export .log.">
+            </a>
+          </figure>
+          <div class="feature-text">
+            <h3>Container details</h3>
+            <ul>
+              <li>Logs: follow, tail length, timestamps, text filter, copy, and Export .log to Downloads.</li>
+              <li>Environment: every variable, with secrets hidden until revealed.</li>
+              <li>Mounts: bind mounts with Open folder, volumes and tmpfs.</li>
+              <li>Shell &amp; files: <code>docker exec</code> in your terminal, and a ready <code>docker cp</code> command.</li>
+              <li>Live CPU, memory, network and block I/O.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="feature">
+          <figure class="shot">
+            <a href="screenshots/images.png">
+              <img src="screenshots/images.png" width="1280" height="800" loading="lazy"
+                 alt="The Images screen: repository, tag, size, age and the containers that use each image, with Dockerfile paths for compose builds.">
+            </a>
+          </figure>
+          <div class="feature-text">
+            <h3>Images</h3>
+            <ul>
+              <li>Repository, tag, size, created, and which containers use each image.</li>
+              <li>The Dockerfile path for images built by compose, with Open build folder.</li>
+              <li>Filter by in use or dangling; remove an image, or Remove dangling with the space it frees.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="feature">
+          <figure class="shot">
+            <a href="screenshots/volumes.png">
+              <img src="screenshots/volumes.png" width="1280" height="800" loading="lazy"
+                 alt="The Volumes screen: driver, size, mountpoint and the containers that use each volume.">
+            </a>
+          </figure>
+          <div class="feature-text">
+            <h3>Volumes</h3>
+            <ul>
+              <li>Driver, size, mountpoint with Copy, and the containers that use each volume.</li>
+              <li>Filter by in use or unused; remove a volume, or Remove unused.</li>
+            </ul>
+            <h3 class="sub">Tray</h3>
+            <ul>
+              <li>Closing the window keeps Berth in the tray, with running and stopped counts in the tooltip.</li>
+              <li>While the window is hidden, only the Docker events stream stays open.</li>
+            </ul>
+          </div>
+        </article>
+      </div>
+    </section>
+
+    <section class="reqs" aria-labelledby="reqs-title">
+      <div class="wrap">
+        <h2 id="reqs-title">Requirements</h2>
+        <ul class="checklist">
+          <li>Ubuntu 22.04 (GNOME), amd64.</li>
+          <li>Docker Engine (<code>docker-ce</code>) running locally.</li>
+          <li>Your user in the <code>docker</code> group: <code>sudo usermod -aG docker $USER</code>, then log out and back in.</li>
+          <li>GTK 3 and WebKit2GTK 4.1, present on a standard Ubuntu desktop: <code>sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0</code>.</li>
+          <li>Optional: the <code>docker</code> CLI, used only by Open in terminal.</li>
+          <li>For the tray icon: the Ubuntu AppIndicators extension, on by default.</li>
+        </ul>
+      </div>
+    </section>
+
+    <section class="install" id="install" aria-labelledby="install-title">
+      <div class="wrap">
+        <h2 id="install-title">Install</h2>
+        <p class="section-lead">Download the files from the <a href="https://github.com/YahorSviarchkou/berth/releases">Releases page</a><span id="release-hint" hidden></span>.</p>
+        <div class="cards two">
+          <div class="card">
+            <h3>Tarball, no sudo</h3>
+            <p>Installs into your home folder: <code>~/.local/bin</code>, the app menu and the icon theme.</p>
+            <pre><code>tar -xzf berth-<span class="ver">&lt;version&gt;</span>-linux-amd64.tar.gz
+./berth-linux-amd64/install.sh</code></pre>
+            <p class="small">Start Berth from the app menu. The installer warns about missing packages, the <code>docker</code> group and the <code>docker</code> CLI. To remove it: <code>./berth-linux-amd64/uninstall.sh</code>.</p>
+          </div>
+          <div class="card">
+            <h3>.deb, system-wide</h3>
+            <p>Installs to <code>/usr/local/bin</code> and pulls in the GTK and WebKit runtime.</p>
+            <pre><code>sudo apt install ./berth_<span class="ver">&lt;version&gt;</span>_amd64.deb</code></pre>
+            <p class="small">To remove it: <code>sudo apt remove berth</code>.</p>
+          </div>
+        </div>
+        <p class="small">Each release has <code>SHA256SUMS</code>. To check the files you downloaded, run in their folder:</p>
+        <pre><code>sha256sum -c --ignore-missing SHA256SUMS</code></pre>
+        <p class="small">The newest full release is also at <a href="https://github.com/YahorSviarchkou/berth/releases/latest/download/berth-linux-amd64.tar.gz"><code>releases/latest/download/berth-linux-amd64.tar.gz</code></a>. That link skips pre-releases.</p>
+        <p class="small">To build from source, see <a href="https://github.com/YahorSviarchkou/berth#from-source">From source</a> in the README.</p>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-in">
+      <p>Berth is open source under the <a href="https://github.com/YahorSviarchkou/berth/blob/main/LICENSE">MIT licence</a>. Source on <a href="https://github.com/YahorSviarchkou/berth">GitHub</a>.</p>
+      <p class="small">Set in Inter and JetBrains Mono, under the SIL Open Font License (<a href="fonts/LICENSE-Inter.txt">Inter</a>, <a href="fonts/LICENSE-JetBrainsMono.txt">JetBrains Mono</a>). Docker is a trademark of Docker, Inc.; Berth is not affiliated with Docker.</p>
+    </div>
+  </footer>
+</body>
+</html>

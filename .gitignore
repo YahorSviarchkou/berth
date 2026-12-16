@@ -32,3 +32,6 @@
 
 # Agent worktrees
 /.claude/worktrees/
+
+# The Pages workflow copies docs/screenshots here; local previews do the same
+/site/screenshots/
