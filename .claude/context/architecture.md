@@ -58,10 +58,10 @@ Pushes from Go to the frontend; `main.go` registers their payload types.
 - Window minimized: cancel every stream and the stats refresh, keep `/events`, and refuse new streams until the window is restored. Restored: resync once.
 - Window closed: hide to the tray, cancel every stream and the stats refresh but `/events`, keep the tray tooltip current. First close shows a one-time notification through `desktop.Notify` (Linux only).
 - Tray "Open Berth": show the window, resync once. Tray "Quit Berth": cancel everything and exit.
-- Scenario run: lives only while its `docker compose` commands run, whatever the window does; its batching ticker stops with it. Shutdown cancels running commands (interrupt, then kill after 10 s) and waits up to 5 s.
+- Scenario run: lives only while its `docker compose` commands run, whatever the window does; its batching ticker stops with it. Shutdown cancels running commands (interrupt, then kill after 10 s) and waits up to 12 s, past that grace. `ScenarioRuns` lists the runs that are going, so a reloaded window picks them up.
 
 ## Scenarios and the compose CLI
 
 Scenarios are the one place Berth runs `docker compose` instead of the SDK: creating a project's containers from nothing (build, pull, networks, `depends_on`) would mean re-implementing compose. The CLI gets `DOCKER_HOST` set to the endpoint of Berth's own client, so it reaches the Engine the footer shows. A scenario keeps the project's name, folder and compose files, so it runs after `down`, when no container carries the labels. Missing `docker` or the compose plugin gives `docker compose not found: install docker-compose-plugin`.
 
-The runner allows one run per project, of any kind: a scenario's Up (with Stop the other services it stops the rest of the project first, then brings the scenario up), its Stop, and Up all, which is `docker compose up -d` (the services without a profile, read from `config`) and stops nothing. The frontend shows every run in the one run panel; a run whose panel is hidden shows as a footer chip and ends with a toast.
+The runner allows one run per project, of any kind: a scenario's Up (with Stop the other services it stops the rest of the project first, then brings the scenario up), its Stop, and Up all, which is a plain `docker compose up -d` (compose picks the services, so `COMPOSE_PROFILES` from the environment or the project's `.env` applies) and stops nothing. The frontend shows every run in the one run panel; a run whose panel is hidden shows as a footer chip and ends with a toast.
