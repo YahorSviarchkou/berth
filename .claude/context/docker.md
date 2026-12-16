@@ -50,3 +50,14 @@ Root filesystem path (`docker.rootFS`, Files card):
 ## Docker contexts
 
 `client.FromEnv` ignores the current Docker context (`docker context use`), which rootless setups often rely on. `docker.Connect` therefore reads it itself when `DOCKER_HOST` is unset: `currentContext` from `$DOCKER_CONFIG/config.json` (default `~/.docker/config.json`); if it is set and not `default`, the endpoint `Endpoints.docker.Host` from `$DOCKER_CONFIG/contexts/meta/<sha256 hex of the name>/meta.json`, applied with `client.WithHost` on top of `FromEnv`. Any missing or unreadable file falls back to `FromEnv` alone, and so does an endpoint the SDK refuses (such as `ssh://`). TLS settings of a context are not read. Open in terminal passes `-H <DaemonHost>` and the container ID to `docker exec`, so the CLI reaches the same Engine.
+
+## Compose CLI (scenarios)
+
+Only `internal/compose/cli.go` runs it, with an argument list, never a shell. Checked on Docker Compose v5.6.0:
+
+- Global options in the `--name=value` form, so no value reads as an option: `docker compose --project-name=<p> --project-directory=<dir> --file=<f>... --profile=* --ansi=never`, then `--progress=plain` for `up` and `stop`, then `--` before service names. The command runs in the project folder.
+- `--profile=*` enables every profile. Without it `config` leaves out services behind profiles, and when an always-on service depends on a profiled one, every command fails with `service "x" depends on undefined service "y": invalid compose project`.
+- Services: `config --format=json`, the `services` map with `depends_on` (a map, also filled for `links`, `network_mode: service:` and `volumes_from`) and `profiles`. Warnings go to stderr, the JSON to stdout.
+- `up --detach -- <svc>...` starts the named services and their `depends_on`, profiled ones included, and nothing else. A profiled service named explicitly starts even without `--profile`.
+- `stop -- <svc>...` stops only the named services, not the ones that depend on them; services without containers are skipped silently.
+- Cancel: an interrupt, then a kill after 10 s. On Windows the kill ends `docker.exe` but the `docker-compose` plugin it started runs on to the end.

@@ -23,7 +23,8 @@ flowchart LR
 | `internal/events` | One `/events` subscription for the whole app; merges events arriving within ~100 ms into one push; reconnects and resyncs once |
 | `internal/stats` | Stats (`stream=false`) for running containers on the list, refreshed about every 5 s while the Containers screen is visible, at most 4 requests in flight; a stream for the open container only |
 | `internal/logs` | Log stream with `follow`, demultiplexing stdout and stderr, a tail capped at `logs.MaxTail` lines, copy and export to a `.log` file read again from Docker |
-| `internal/compose` | Project name, working dir and config files from container labels; Dockerfile path for images built by compose from the service's `build.context` and `build.dockerfile` |
+| `internal/compose` | Project name, working dir and config files from container labels; Dockerfile path for images built by compose from the service's `build.context` and `build.dockerfile`; the `docker compose` CLI (`cli.go`) for scenarios: services with their `depends_on`, `up`, `stop` |
+| `internal/scenarios` | Scenarios (saved subsets of a project's services) in `<UserConfigDir>/berth/scenarios.json`, and the runner: one run per project, output batched per ~100 ms, exclusive mode stops the rest of the project |
 | `internal/desktop` | Linux only: open a folder, open a terminal with `docker exec`, desktop notifications, the Downloads folder; a stub elsewhere so development builds run (`Notify` returns `ErrUnsupported`, so Windows runs write no toast registry keys) |
 | `internal/update` | The update check: the newest release on GitHub against the running version, at most one request a day, the answer and the dismissed version in `<user config dir>/berth/update.json`. Which releases count: never drafts; GitHub's `prerelease` flag is ignored, since every release so far is a preview with a plain `X.Y.Z` tag; a semver pre-release tag (`1.1.0-rc.1`) only when the running version is a pre-release itself; tags longer than 64 characters or with identifiers outside `[0-9A-Za-z-]` never |
 
@@ -42,6 +43,8 @@ Pushes from Go to the frontend; `main.go` registers their payload types.
 | `stream:ended` | `StreamEnded` | A logs stream reached the end of the log, as when the container stops (not when it was stopped); the logs tab follows again once the container runs |
 | `app:visibility` | `bool` | The window was shown (`true`) or hidden or minimised (`false`) |
 | `update:available` | `update.Notice` | The update check found a newer release, once per version per session; `UpdateNotice()` returns the same for a UI that loads later, and `dismissed` says the toast was dismissed for that version |
+| `scenario:output` | `scenarios.Output` | New lines of a scenario run's `docker compose` output, batched per ~100 ms or 200 lines; `runId` is what `RunScenario` or `StopScenario` returned, and may arrive before the call returns |
+| `scenario:done` | `scenarios.Done` | A scenario run ended; `error` is empty on success, `cancelled` after `CancelScenarioRun` or shutdown |
 
 ## Volumes
 
@@ -55,3 +58,8 @@ Pushes from Go to the frontend; `main.go` registers their payload types.
 - Window minimized: cancel every stream and the stats refresh, keep `/events`, and refuse new streams until the window is restored. Restored: resync once.
 - Window closed: hide to the tray, cancel every stream and the stats refresh but `/events`, keep the tray tooltip current. First close shows a one-time notification through `desktop.Notify` (Linux only).
 - Tray "Open Berth": show the window, resync once. Tray "Quit Berth": cancel everything and exit.
+- Scenario run: lives only while its `docker compose` commands run, whatever the window does; its batching ticker stops with it. Shutdown cancels running commands (interrupt, then kill after 10 s) and waits up to 5 s.
+
+## Scenarios and the compose CLI
+
+Scenarios are the one place Berth runs `docker compose` instead of the SDK: creating a project's containers from nothing (build, pull, networks, `depends_on`) would mean re-implementing compose. The CLI gets `DOCKER_HOST` set to the endpoint of Berth's own client, so it reaches the Engine the footer shows. A scenario keeps the project's name, folder and compose files, so it runs after `down`, when no container carries the labels. Missing `docker` or the compose plugin gives `docker compose not found: install docker-compose-plugin`.
