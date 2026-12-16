@@ -66,12 +66,22 @@
     return v.anonymous && v.name.length > 16 ? `${v.name.slice(0, 16)}…` : v.name
   }
 
+  // Anonymous volumes are 64 hex characters; 12 tell them apart, as for IDs.
+  function shortName(v: Volume): string {
+    return v.anonymous ? v.name.slice(0, 12) : v.name
+  }
+
+  function removalItem(v: Volume): string {
+    const size = sizes.pending || !sizes.known ? -1 : sizes.of(v.name)
+    return size < 0 ? shortName(v) : `${shortName(v)} · ${formatBytes(size)}`
+  }
+
   async function removeUnused() {
     const list = unused
     if (list.length === 0) return
     const ok = await confirm.ask({
       title: `Remove ${list.length} unused ${list.length === 1 ? 'volume' : 'volumes'}?`,
-      items: list.map((v) => v.name),
+      items: list.map(removalItem),
       warning: 'The data in these volumes is deleted for good. It cannot be restored.',
       confirmLabel: 'Remove unused',
     })
@@ -99,7 +109,7 @@
   <FilterChips options={chips} bind:value={filter} label="Filter volumes" />
   <div class="grow"></div>
   <button class="btn" disabled={unused.length === 0 || volumes.loading} onclick={removeUnused}>
-    <Icon name="trash" size={14} />Remove unused{showUnusedSize ? ` · ${formatBytes(unusedSize)}` : ''}
+    <Icon name="trash" size={14} />Remove unused<span class="size">{showUnusedSize ? `· ${formatBytes(unusedSize)}` : ''}</span>
   </button>
 </div>
 
@@ -162,7 +172,13 @@
               </td>
               <td class="muted ellipsis">{relativeTime(v.created)}</td>
               <td class="right">
-                <button class="ib del" aria-label="Remove volume" title="Remove volume" onclick={() => removeVolume(v)}>
+                <button
+                  class="ib del"
+                  aria-label="Remove volume"
+                  title={users.length > 0 ? `Used by ${users.join(', ')}. Remove the container first.` : 'Remove volume'}
+                  disabled={users.length > 0}
+                  onclick={() => removeVolume(v)}
+                >
                   <Icon name="trash" />
                 </button>
               </td>
@@ -211,5 +227,11 @@
 
   .small {
     font-size: 12px;
+  }
+
+  /* Room for the size, so the button does not grow when system df answers. */
+  .size {
+    display: inline-block;
+    min-width: 8ch;
   }
 </style>
