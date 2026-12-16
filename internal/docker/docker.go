@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"sync"
 
 	"github.com/moby/moby/client"
 )
@@ -60,6 +61,10 @@ func Connect() (*client.Client, error) {
 // actions.
 type Service struct {
 	api API
+
+	mu        sync.Mutex
+	host      engineHost
+	hostKnown bool
 }
 
 // NewService returns a Service that talks to the Engine through api.

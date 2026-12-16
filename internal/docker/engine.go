@@ -18,6 +18,7 @@ func (s *Service) Engine(ctx context.Context) (Engine, error) {
 	if err != nil {
 		return Engine{}, fmt.Errorf("read docker info: %w", err)
 	}
+	s.rememberHost(info.Info.OperatingSystem, info.Info.DockerRootDir)
 	return Engine{
 		Version:       v.Version,
 		APIVersion:    v.APIVersion,

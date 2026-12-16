@@ -16,6 +16,9 @@ type listAPI struct {
 	containersErr error
 	inspect       client.ContainerInspectResult
 	inspectErr    error
+	info          client.SystemInfoResult
+	infoErr       error
+	infoCalls     int
 	images        client.ImageListResult
 	imagesErr     error
 	du            client.DiskUsageResult
@@ -45,6 +48,17 @@ func (f *listAPI) ContainerList(_ context.Context, o client.ContainerListOptions
 
 func (f *listAPI) ContainerInspect(context.Context, string, client.ContainerInspectOptions) (client.ContainerInspectResult, error) {
 	return f.inspect, f.inspectErr
+}
+
+func (f *listAPI) ServerVersion(context.Context, client.ServerVersionOptions) (client.ServerVersionResult, error) {
+	return client.ServerVersionResult{}, nil
+}
+
+func (f *listAPI) DaemonHost() string { return "" }
+
+func (f *listAPI) Info(context.Context, client.InfoOptions) (client.SystemInfoResult, error) {
+	f.infoCalls++
+	return f.info, f.infoErr
 }
 
 func (f *listAPI) ImageList(_ context.Context, o client.ImageListOptions) (client.ImageListResult, error) {

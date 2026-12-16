@@ -118,10 +118,7 @@ func (s *Service) Container(ctx context.Context, id string) (ContainerDetail, er
 		d.Networks = slices.Sorted(maps.Keys(ns.Networks))
 		d.Ports = portMapPorts(ns.Ports)
 	}
-	// The containerd image store does not always report MergedDir.
-	if gd := c.GraphDriver; gd != nil {
-		d.RootFS = gd.Data["MergedDir"]
-	}
+	d.RootFS, d.RootFSNote = rootFS(c, s.engineHost(ctx))
 	return d, nil
 }
 

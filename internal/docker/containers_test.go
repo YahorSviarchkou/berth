@@ -228,7 +228,7 @@ func TestServiceContainerSparseInspect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got.Name != "x" || got.RootFS != "" || got.Env == nil || got.Mounts == nil || got.Tmpfs == nil || got.Networks == nil {
+	if got.Name != "x" || got.RootFS != "" || got.RootFSNote != noteNoPath || got.Env == nil || got.Mounts == nil || got.Tmpfs == nil || got.Networks == nil {
 		t.Errorf("got %+v", got)
 	}
 }

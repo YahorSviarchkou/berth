@@ -75,8 +75,11 @@ type ContainerDetail struct {
 	// image sets none.
 	WorkingDir string `json:"workingDir"`
 	// RootFS is the host path of the container's merged filesystem; empty
-	// when the storage driver does not expose one.
+	// when the Engine does not expose one.
 	RootFS string `json:"rootFs"`
+	// RootFSNote says why RootFS is empty, or that the path is not on this
+	// machine (Docker Desktop's VM); empty when RootFS is a plain host path.
+	RootFSNote string `json:"rootFsNote"`
 }
 
 // Image is one row of the images list. UsedBy holds the names of containers
