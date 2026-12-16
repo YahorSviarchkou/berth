@@ -9,8 +9,8 @@ export async function removeContainer(c: Target): Promise<boolean> {
   const ok = await confirm.ask({
     title: 'Remove container?',
     message: running
-      ? 'This container is running. Removing it stops it first and deletes it with its writable layer.'
-      : 'The container and its writable layer are deleted. Named volumes stay.',
+      ? 'This container is running. Removing it stops it first and deletes it with its writable layer. Named volumes are kept.'
+      : 'The container and its writable layer are deleted. Named volumes are kept.',
     items: [c.name],
     acknowledge: running ? 'Stop and remove the running container (force)' : undefined,
     confirmLabel: 'Remove',
@@ -24,7 +24,7 @@ export async function removeStopped(list: Target[]): Promise<boolean> {
   if (stopped.length === 0) return false
   const ok = await confirm.ask({
     title: `Remove ${stopped.length} stopped ${stopped.length === 1 ? 'container' : 'containers'}?`,
-    message: 'These containers and their writable layers are deleted. Named volumes stay.',
+    message: 'These containers and their writable layers are deleted. Named volumes are kept.',
     items: stopped.map((c) => c.name),
     confirmLabel: 'Remove stopped',
   })
