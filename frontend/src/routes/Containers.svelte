@@ -10,7 +10,7 @@
   import SearchBox from '../lib/components/SearchBox.svelte'
   import StatusDot from '../lib/components/StatusDot.svelte'
   import VirtualRows from '../lib/components/VirtualRows.svelte'
-  import { isStopped, listStatus, publishedPorts, stateTone } from '../lib/containers'
+  import { isRunning, isStopped, listStatus, publishedPorts, stateTone } from '../lib/containers'
   import { docker } from '../lib/docker.svelte'
   import { abbreviateHome, formatBytes, formatPercent, relativeTo } from '../lib/format'
   import { href, router } from '../lib/router.svelte'
@@ -39,8 +39,8 @@
   ])
 
   function matches(c: Container): boolean {
-    if (filter === 'running' && isStopped(c.state)) return false
-    if (filter === 'stopped' && !isStopped(c.state)) return false
+    if (filter === 'running' && !isRunning(c.state)) return false
+    if (filter === 'stopped' && isRunning(c.state)) return false
     const q = query.trim().toLowerCase()
     if (!q) return true
     return (
@@ -64,7 +64,7 @@
   }
 
   function runningIn(g: Group): Container[] {
-    return (g.containers ?? []).filter((c) => !isStopped(c.state))
+    return (g.containers ?? []).filter((c) => isRunning(c.state))
   }
 
   async function act(ids: string[], call: () => Promise<unknown>) {

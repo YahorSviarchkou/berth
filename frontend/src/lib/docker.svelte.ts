@@ -6,7 +6,7 @@ import type { Group } from '../../bindings/github.com/YahorSviarchkou/berth/inte
 import type { Container, Engine, Volume } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
 import type { Change } from '../../bindings/github.com/YahorSviarchkou/berth/internal/events'
 import type { Sample } from '../../bindings/github.com/YahorSviarchkou/berth/internal/stats'
-import { isStopped } from './containers'
+import { isRunning } from './containers'
 import { errorText, toasts } from './ui.svelte'
 
 // Emitted by Go when the window is shown (true) or hidden to the tray (false).
@@ -103,7 +103,7 @@ class Docker {
   listStats: Record<string, Sample> = $state.raw({})
 
   containers: Container[] = $derived(this.groups.items.flatMap((g) => g.containers ?? []))
-  runningCount = $derived(this.containers.filter((c) => !isStopped(c.state)).length)
+  runningCount = $derived(this.containers.filter((c) => isRunning(c.state)).length)
   stoppedCount = $derived(this.containers.length - this.runningCount)
 
   private changeHandlers = new Set<(c: Change) => void>()
@@ -168,7 +168,7 @@ class Docker {
   async loadContainers() {
     await this.groups.load()
     // Drop samples of containers that stopped or went away.
-    const running = new Set(this.containers.filter((c) => !isStopped(c.state)).map((c) => c.id))
+    const running = new Set(this.containers.filter((c) => isRunning(c.state)).map((c) => c.id))
     const kept: Record<string, Sample> = {}
     for (const [id, s] of Object.entries(this.listStats)) if (running.has(id)) kept[id] = s
     this.listStats = kept

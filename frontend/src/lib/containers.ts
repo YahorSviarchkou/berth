@@ -3,6 +3,12 @@ import { compactSince, relativeTime } from './format'
 
 export type Tone = 'running' | 'busy' | 'stopped'
 
+// Running as Go and the tray count it: paused and restarting containers are not.
+export function isRunning(state: string): boolean {
+  return state === 'running'
+}
+
+// Stopped for good, so it can be removed without force.
 export function isStopped(state: string): boolean {
   return state === 'exited' || state === 'created' || state === 'dead'
 }
