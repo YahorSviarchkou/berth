@@ -68,7 +68,7 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
       runs) and a ⋯ button. Stop all, then Start all; Restart all from ⋯.
       Open project folder opens `testdata/compose` in Files; Copy compose
       file path copies the right path.
-- [ ] The ⋯ menu: Restart all; the scenarios with New scenario… and Manage
+- [ ] The ⋯ menu: Restart all, Up all; the scenarios with New scenario… and Manage
       scenarios; Remove… last, in red. Restart all is dimmed with a reason
       when nothing runs. It stays fully on screen at the minimum window
       size and above the run panel; Esc closes it and puts focus back on
@@ -145,12 +145,16 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
       running · Show output" and leads back to it; the run's end shows as a
       toast if the panel stays hidden.
 - [ ] Stop stops `worker` only; `cache` keeps running.
+- [ ] Up all from the ⋯ menu (and from the project on the Scenarios screen)
+      starts `app`, `cache`, `logger` and `web`, not `worker`, and stops
+      nothing; the panel says "Bringing up every service without a
+      profile".
 - [ ] Up a scenario with `app` after `docker image rm berth-dev-app`: the
       panel shows the build; Cancel switches to Cancelling… at once, the run
       ends with Cancelled and leaves no `docker-compose` process (`pgrep -fa
       docker-compose`).
-- [ ] A second Up of the same project while one runs is refused with a
-      short message.
+- [ ] A second Up or Up all of the same project while one runs is refused
+      with a short message; the buttons are dimmed meanwhile.
 - [ ] With Berth open, edit `scenarios.json` by hand to add a service
       `gone`, then open the Scenarios screen: the editor shows `gone` as
       missing, and Up says "Skipped, not in the compose files: gone". Saving

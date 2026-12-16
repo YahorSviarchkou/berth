@@ -29,8 +29,8 @@ the official Docker Go SDK.
 
 - Containers grouped by compose project, with standalone containers apart.
 - Per project: running count, Stop all or Start all, open the project
-  folder, copy the compose file path; Restart all, the project's scenarios
-  and Remove… in its ⋯ menu.
+  folder, copy the compose file path; Restart all, Up all, the project's
+  scenarios and Remove… in its ⋯ menu.
 - Start, stop, restart and remove each container; Remove stopped for the list.
 - Filter by state (all, running, stopped) and search by name, image or port.
 - CPU and memory per container while the list is on screen; published ports
@@ -72,6 +72,8 @@ the official Docker Go SDK.
 - Without the option scenarios add up: Up leaves the other services as
   they are. With "Stop the other services", Up first stops the rest of the
   project, so variants that take the same port can be switched.
+- Up all brings the whole project up as `docker compose up -d` does (every
+  service without a profile), from the ⋯ menu or the Scenarios screen.
 - Live output of the run with Cancel. Scenarios are personal: they live in
   `~/.config/berth/scenarios.json`, not in the project.
 
