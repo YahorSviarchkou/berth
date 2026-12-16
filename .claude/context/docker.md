@@ -7,7 +7,7 @@ What Berth reads from the Docker Engine API and how. Check the SDK docs before u
 | Need | Endpoint (SDK) | Notes |
 |---|---|---|
 | Containers list | `GET /containers/json?all=1` (`ContainerList`) | Ports, state, status text, labels |
-| One container | `GET /containers/{id}/json` (`ContainerInspect`) | Env, mounts, network; `GraphDriver.Data.MergedDir` for the root filesystem path, which depends on the image store (below) |
+| One container | `GET /containers/{id}/json` (`ContainerInspect`) | Env, mounts, network; root filesystem path from `GraphDriver` or `Storage`, which depends on the image store (below) |
 | Actions | `start`, `stop`, `restart`, `DELETE /containers/{id}` | Remove of a running container needs `force`; ask the user |
 | Stats | `GET /containers/{id}/stats` | `stream=false` returns after a second sample (about a second), so CPU % can use `precpu_stats`; do not use `one-shot`. The list refreshes running containers about every 5 s while the Containers screen is visible and the window is shown, with at most 4 requests in flight |
 | Logs | `GET /containers/{id}/logs` | `follow`, `tail`, `timestamps`; non-TTY output is multiplexed with 8-byte headers (`stdcopy`) |
@@ -29,9 +29,16 @@ What Berth reads from the Docker Engine API and how. Check the SDK docs before u
 
 ## Image store
 
-Newer Docker Engine releases can use the containerd image store instead of the classic `overlay2` graph driver; `docker info` shows which one (`Storage Driver`, and `driver-type: io.containerd.snapshotter.v1` for containerd). With containerd, `GraphDriver` may not point at `/var/lib/docker/overlay2/.../merged`, and `RepoDigests` and `system df` sizes can differ. Check both engines in stage 1 and update this file.
+Docker Engine 29 uses the containerd image store by default on new installs; upgraded installs keep the `overlay2` graph driver. `docker info` shows which (`Storage Driver`, and `driver-type: io.containerd.snapshotter.v1` for containerd). With containerd, `RepoDigests` and `system df` sizes can differ.
 
-<!-- TODO(linux): check which image store docker-ce on the target Ubuntu uses, and what ContainerInspect returns for the root filesystem path with it. -->
+Root filesystem path (`docker.rootFS`, Files card):
+
+- Graph driver: `GraphDriver.Data.MergedDir`, for running and stopped containers.
+- containerd, API 1.52 and later: no `GraphDriver`; `Storage.RootFS.Snapshot.Name` names the snapshotter (`overlayfs`). Before 1.52 the daemon sends `GraphDriver` with that name and no `Data`. No field holds the path. The daemon mounts a running container's snapshot at `<DockerRootDir>/rootfs/<snapshotter>/<container ID>` and unmounts it on stop (moby `daemon/snapshotter/mount.go`, `mounter.target`, the same in 28.5 and 29.x); Berth derives that path for running containers only, with `DockerRootDir` from `Info`.
+- Docker Desktop (`Info.OperatingSystem` is `Docker Desktop`): every path is inside its VM; Berth says so.
+- Otherwise `rootFsNote` says why there is no path; `docker cp` is the way out.
+
+<!-- TODO(linux): check the derived rootfs path on docker-ce with the containerd image store, and with rootless Docker, where the mount lives in RootlessKit's namespace. -->
 
 ## Platform notes
 
