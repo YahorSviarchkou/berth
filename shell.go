@@ -51,23 +51,36 @@ func newShell(app *application.App, window *application.WebviewWindow, berth *Ap
 		e.Cancel()
 		s.hide()
 	})
-	hidden := func(*application.WindowEvent) { berth.setVisible(false) }
+	// Wails delivers window events from separate goroutines, so a hide can
+	// arrive after the show that followed it: both handlers check the
+	// window's state now before they act on the event.
+	hidden := func(*application.WindowEvent) { applyIfCurrent(window, false, berth.setVisible) }
 	window.OnWindowEvent(events.Common.WindowMinimise, hidden)
 	window.OnWindowEvent(events.Common.WindowHide, hidden)
 	// Restore also fires when a maximised window is restored; setVisible
 	// ignores it then.
 	// TODO(linux): the GTK3 build reports no minimise or restore, so a
 	// minimised window keeps its streams; check on Ubuntu.
-	shown := func(*application.WindowEvent) {
-		if window.IsVisible() && !window.IsMinimised() {
-			berth.setVisible(true)
-		}
-	}
+	shown := func(*application.WindowEvent) { applyIfCurrent(window, true, berth.setVisible) }
 	window.OnWindowEvent(events.Common.WindowUnMinimise, shown)
 	window.OnWindowEvent(events.Common.WindowRestore, shown)
 	window.OnWindowEvent(events.Common.WindowShow, shown)
 
 	return s
+}
+
+// windowState is the part of the window applyIfCurrent reads.
+type windowState interface {
+	IsVisible() bool
+	IsMinimised() bool
+}
+
+// applyIfCurrent calls set(visible) only if the window is in that state
+// now: shown means visible and not minimised.
+func applyIfCurrent(w windowState, visible bool, set func(visible bool)) {
+	if (w.IsVisible() && !w.IsMinimised()) == visible {
+		set(visible)
+	}
 }
 
 // setTooltip shows text on the tray icon.

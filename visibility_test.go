@@ -98,3 +98,31 @@ func TestStreamEnded(t *testing.T) {
 		t.Fatalf("error emitted %v, want %v", got, want)
 	}
 }
+
+type fakeWindow struct{ visible, minimised bool }
+
+func (w fakeWindow) IsVisible() bool   { return w.visible }
+func (w fakeWindow) IsMinimised() bool { return w.minimised }
+
+func TestApplyIfCurrent(t *testing.T) {
+	tests := []struct {
+		name    string
+		w       fakeWindow
+		visible bool
+		want    []bool
+	}{
+		{"late hide after show", fakeWindow{visible: true}, false, nil},
+		{"hide", fakeWindow{}, false, []bool{false}},
+		{"minimise", fakeWindow{visible: true, minimised: true}, false, []bool{false}},
+		{"show", fakeWindow{visible: true}, true, []bool{true}},
+		{"late show after hide", fakeWindow{}, true, nil},
+		{"restore while minimised", fakeWindow{visible: true, minimised: true}, true, nil},
+	}
+	for _, tt := range tests {
+		var got []bool
+		applyIfCurrent(tt.w, tt.visible, func(v bool) { got = append(got, v) })
+		if !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: set %v, want %v", tt.name, got, tt.want)
+		}
+	}
+}
