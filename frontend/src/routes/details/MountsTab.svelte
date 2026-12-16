@@ -1,21 +1,15 @@
 <script lang="ts">
   import { App } from '../../../bindings/github.com/YahorSviarchkou/berth'
-  import type { Mount } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
+  import type { Mount, TmpfsMount } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
   import Icon from '../../lib/components/Icon.svelte'
   import { href } from '../../lib/router.svelte'
   import { attempt } from '../../lib/ui.svelte'
 
-  let { mounts, tmpfs }: { mounts: Mount[]; tmpfs: string[] } = $props()
+  let { mounts, tmpfs }: { mounts: Mount[]; tmpfs: TmpfsMount[] } = $props()
 
   const badge: Record<string, string> = { bind: 'blue', volume: 'purple', tmpfs: 'grey' }
 
-  // HostConfig.Tmpfs entries may carry options after the path ("/run:rw,size=64m").
-  const tmpfsRows = $derived(
-    tmpfs.map((t) => {
-      const [path, options = ''] = t.split(':', 2)
-      return { path, readOnly: options.split(',').includes('ro') }
-    }),
-  )
+  const tmpfsRows = $derived(tmpfs.map((t) => ({ path: t.target, readOnly: t.options.split(',').includes('ro') })))
 </script>
 
 <div class="scroll-x">

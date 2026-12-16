@@ -77,7 +77,7 @@ func (s *Service) Container(ctx context.Context, id string) (ContainerDetail, er
 		Command:      strings.TrimSpace(strings.Join(append([]string{c.Path}, c.Args...), " ")),
 		Env:          []EnvVar{},
 		Mounts:       []Mount{},
-		Tmpfs:        []string{},
+		Tmpfs:        []TmpfsMount{},
 		Networks:     []string{},
 	}
 	if st := c.State; st != nil {
@@ -109,7 +109,9 @@ func (s *Service) Container(ctx context.Context, id string) (ContainerDetail, er
 	// Inspect builds Mounts from a map, so its order changes between calls.
 	slices.SortFunc(d.Mounts, func(a, b Mount) int { return cmp.Compare(a.Destination, b.Destination) })
 	if hc := c.HostConfig; hc != nil {
-		d.Tmpfs = slices.Sorted(maps.Keys(hc.Tmpfs))
+		for _, target := range slices.Sorted(maps.Keys(hc.Tmpfs)) {
+			d.Tmpfs = append(d.Tmpfs, TmpfsMount{Target: target, Options: hc.Tmpfs[target]})
+		}
 	}
 	if ns := c.NetworkSettings; ns != nil {
 		d.Networks = slices.Sorted(maps.Keys(ns.Networks))

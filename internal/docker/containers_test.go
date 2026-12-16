@@ -165,7 +165,7 @@ func TestServiceContainer(t *testing.T) {
 			Labels: map[string]string{"berth.test": "true"},
 			Env:    []string{"PATH=/usr/bin", "API_TOKEN=x=y", "EMPTY=", "BARE"},
 		},
-		HostConfig: &container.HostConfig{Tmpfs: map[string]string{"/tmp": "", "/run": "size=1m"}},
+		HostConfig: &container.HostConfig{Tmpfs: map[string]string{"/tmp": "", "/run": "ro,size=1m"}},
 		Mounts: []container.MountPoint{
 			{Type: mount.TypeVolume, Name: "uploads", Source: "/var/lib/docker/volumes/uploads/_data", Destination: "/app/uploads", RW: true},
 			{Type: mount.TypeBind, Name: "ignored", Source: "/host/config", Destination: "/app/config", RW: false},
@@ -209,7 +209,7 @@ func TestServiceContainer(t *testing.T) {
 			{Type: "bind", Source: "/host/config", Destination: "/app/config", ReadOnly: true},
 			{Type: "volume", Name: "uploads", Source: "/var/lib/docker/volumes/uploads/_data", Destination: "/app/uploads"},
 		},
-		Tmpfs:    []string{"/run", "/tmp"},
+		Tmpfs:    []TmpfsMount{{Target: "/run", Options: "ro,size=1m"}, {Target: "/tmp"}},
 		Networks: []string{"alpha", "zeta"},
 		RootFS:   "/var/lib/docker/overlay2/x/merged",
 	}

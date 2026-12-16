@@ -8,5 +8,6 @@ export type {
     EnvVar,
     Mount,
     Port,
+    TmpfsMount,
     Volume
 } from "./models.js";

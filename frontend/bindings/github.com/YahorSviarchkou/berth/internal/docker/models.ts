@@ -49,7 +49,7 @@ export interface ContainerDetail {
     "command": string;
     "env": EnvVar[] | null;
     "mounts": Mount[] | null;
-    "tmpfs": string[] | null;
+    "tmpfs": TmpfsMount[] | null;
     "networks": string[] | null;
 
     /**
@@ -100,6 +100,15 @@ export interface Port {
     "privatePort": number;
     "publicPort": number;
     "type": string;
+}
+
+/**
+ * TmpfsMount is one tmpfs mount from the container's HostConfig: its path
+ * in the container and the mount options, such as "ro,size=64m".
+ */
+export interface TmpfsMount {
+    "target": string;
+    "options": string;
 }
 
 /**

@@ -51,19 +51,26 @@ type Mount struct {
 	ReadOnly    bool   `json:"readOnly"`
 }
 
+// TmpfsMount is one tmpfs mount from the container's HostConfig: its path
+// in the container and the mount options, such as "ro,size=64m".
+type TmpfsMount struct {
+	Target  string `json:"target"`
+	Options string `json:"options"`
+}
+
 // ContainerDetail is the inspected state of one container for the details
 // screen.
 type ContainerDetail struct {
 	Container
-	StartedAt    string   `json:"startedAt"`
-	FinishedAt   string   `json:"finishedAt"`
-	ExitCode     int      `json:"exitCode"`
-	RestartCount int      `json:"restartCount"`
-	Command      string   `json:"command"`
-	Env          []EnvVar `json:"env"`
-	Mounts       []Mount  `json:"mounts"`
-	Tmpfs        []string `json:"tmpfs"`
-	Networks     []string `json:"networks"`
+	StartedAt    string       `json:"startedAt"`
+	FinishedAt   string       `json:"finishedAt"`
+	ExitCode     int          `json:"exitCode"`
+	RestartCount int          `json:"restartCount"`
+	Command      string       `json:"command"`
+	Env          []EnvVar     `json:"env"`
+	Mounts       []Mount      `json:"mounts"`
+	Tmpfs        []TmpfsMount `json:"tmpfs"`
+	Networks     []string     `json:"networks"`
 	// RootFS is the host path of the container's merged filesystem; empty
 	// when the storage driver does not expose one.
 	RootFS string `json:"rootFs"`
