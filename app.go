@@ -264,6 +264,12 @@ func requireID(id string) error {
 	return nil
 }
 
+// Version returns the Berth version this binary was built as, "dev"
+// outside release builds.
+func (a *App) Version() string {
+	return version
+}
+
 // Engine returns the version and platform of the connected Docker Engine.
 func (a *App) Engine(ctx context.Context) (docker.Engine, error) {
 	if err := a.ready(); err != nil {

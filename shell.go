@@ -27,10 +27,12 @@ type shell struct {
 }
 
 // newShell creates the tray icon and menu and hooks the window events.
-func newShell(app *application.App, window *application.WebviewWindow, berth *App, trayIcon []byte) *shell {
+func newShell(app *application.App, window *application.WebviewWindow, berth *App, trayIcon []byte, version string) *shell {
 	s := &shell{app: app, window: window, berth: berth}
 
 	menu := app.NewMenu()
+	menu.Add("Berth " + version).SetEnabled(false)
+	menu.AddSeparator()
 	menu.Add("Open Berth").OnClick(func(*application.Context) { s.show() })
 	menu.Add("Quit Berth").OnClick(func(*application.Context) { s.quit() })
 

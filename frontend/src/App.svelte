@@ -2,6 +2,7 @@
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte'
   import ErrorScreen from './lib/components/ErrorScreen.svelte'
   import Toasts from './lib/components/Toasts.svelte'
+  import { App as Backend } from '../bindings/github.com/YahorSviarchkou/berth'
   import { docker } from './lib/docker.svelte'
   import { formatBytes } from './lib/format'
   import { href, router } from './lib/router.svelte'
@@ -11,6 +12,9 @@
   import Volumes from './routes/Volumes.svelte'
 
   docker.start()
+
+  let version = $state('')
+  Backend.Version().then((v) => (version = v))
 
   const route = $derived(router.route)
   const section = $derived(route.name === 'container' ? 'containers' : route.name)
@@ -82,15 +86,18 @@
   </div>
 
   <footer>
-    {#if docker.connection === 'connected' && docker.engine}
-      <span class="engine">
+    <span class="engine">
+      {#if version}
+        <span>Berth {version} ·</span>
+      {/if}
+      {#if docker.connection === 'connected' && docker.engine}
         <span class="dot ok"></span>Docker Engine {docker.engine.version} · <span class="mono">{docker.engine.host}</span>
-      </span>
-    {:else if docker.connection === 'down'}
-      <span class="engine"><span class="dot down"></span>Not connected to Docker</span>
-    {:else}
-      <span class="engine"><span class="dot"></span>Connecting to Docker…</span>
-    {/if}
+      {:else if docker.connection === 'down'}
+        <span class="dot down"></span>Not connected to Docker
+      {:else}
+        <span class="dot"></span>Connecting to Docker…
+      {/if}
+    </span>
 
     {#if docker.connection === 'connected'}
       {#if section === 'containers'}

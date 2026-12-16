@@ -2,7 +2,10 @@ package main
 
 import (
 	"embed"
+	"fmt"
+	"io"
 	"log"
+	"os"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -17,6 +20,10 @@ var assets embed.FS
 
 //go:embed build/trayicon.png
 var trayIcon []byte
+
+// version is the Berth release version. Release builds set it at build
+// time with -ldflags "-X main.version=X.Y.Z"; every other build says dev.
+var version = "dev"
 
 // The binding generator reads these calls to type the events for the
 // frontend, so they stay in init with constant names.
@@ -34,6 +41,9 @@ func init() {
 }
 
 func main() {
+	if printVersion(os.Args[1:], os.Stdout) {
+		return
+	}
 	if err := run(); err != nil {
 		log.Fatal(err)
 	}
@@ -71,8 +81,20 @@ func run() error {
 		URL:              "/",
 	})
 
-	sh := newShell(app, window, berth, trayIcon)
+	sh := newShell(app, window, berth, trayIcon, version)
 	berth.attach(func(name string, data any) { app.Event.Emit(name, data) }, sh.setTooltip)
 
 	return app.Run()
+}
+
+// printVersion writes "berth <version>" to w and reports true when the
+// arguments ask for --version, so main can exit before Wails starts.
+func printVersion(args []string, w io.Writer) bool {
+	for _, a := range args {
+		if a == "--version" {
+			fmt.Fprintf(w, "berth %s\n", version)
+			return true
+		}
+	}
+	return false
 }

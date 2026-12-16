@@ -185,6 +185,14 @@ export function StopLogs(gen: number): $CancellablePromise<void> {
 }
 
 /**
+ * Version returns the Berth version this binary was built as, "dev"
+ * outside release builds.
+ */
+export function Version(): $CancellablePromise<string> {
+    return $Call.ByID(2431199839);
+}
+
+/**
  * VolumeSizes returns the size of each volume by name, -1 when unknown. It
  * is slow, so only the Volumes screen calls it.
  */
