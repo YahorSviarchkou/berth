@@ -147,8 +147,11 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
 - [ ] Stop stops `worker` only; `cache` keeps running.
 - [ ] Up all from the ⋯ menu (and from the project on the Scenarios screen)
       starts `app`, `cache`, `logger` and `web`, not `worker`, and stops
-      nothing; the panel says "Bringing up every service without a
-      profile".
+      nothing. With `COMPOSE_PROFILES=tools` in `testdata/compose/.env`
+      (remove it afterwards) it starts `worker` too.
+- [ ] Reload the window (Ctrl+R in a dev build) while a run goes on: the
+      footer chip leads back to it, and Up of that project stays dimmed
+      until it ends.
 - [ ] Up a scenario with `app` after `docker image rm berth-dev-app`: the
       panel shows the build; Cancel switches to Cancelling… at once, the run
       ends with Cancelled and leaves no `docker-compose` process (`pgrep -fa

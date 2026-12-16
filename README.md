@@ -72,8 +72,9 @@ the official Docker Go SDK.
 - Without the option scenarios add up: Up leaves the other services as
   they are. With "Stop the other services", Up first stops the rest of the
   project, so variants that take the same port can be switched.
-- Up all brings the whole project up as `docker compose up -d` does (every
-  service without a profile), from the ⋯ menu or the Scenarios screen.
+- Up all runs a plain `docker compose up -d` for the project (the services
+  without a profile, plus the profiles `COMPOSE_PROFILES` enables), from the
+  ⋯ menu or the Scenarios screen.
 - Live output of the run with Cancel. Scenarios are personal: they live in
   `~/.config/berth/scenarios.json`, not in the project.
 
