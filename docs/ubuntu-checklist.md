@@ -159,8 +159,8 @@ docker compose -f testdata/compose/compose.yaml down -v         # remove at the 
 
 ## Open TODO(linux) items in the code
 
-Line numbers are from `main` at `52966ab`; search for `TODO(linux)` if they
-moved. Tick each one and remove the TODO in the code once it is confirmed.
+Line numbers may have moved since; search for `TODO(linux)` to find each
+one. Tick each one and remove the TODO in the code once it is confirmed.
 
 - [ ] `internal/desktop/desktop_linux.go:26`: `xdg-open` shows the folder in
       Files (Folders section above).
@@ -179,3 +179,5 @@ moved. Tick each one and remove the TODO in the code once it is confirmed.
       (`docker info`: Storage Driver, `driver-type`), and what the container
       root filesystem path looks like with it (`docker inspect --format
       '{{json .GraphDriver}}' <container>`).
+- [ ] `frontend/src/lib/theme.css:80`: the thin dark scrollbars show in
+      WebKitGTK (log pane, tables, the details page).
