@@ -173,9 +173,9 @@ moved. Tick each one and remove the TODO in the code once it is confirmed.
       shows in GNOME.
 - [ ] `shell.go:37`: the tray icon shows in the GNOME top bar (AppIndicator
       extension) and a click opens Berth.
-- [ ] `shell.go:59`: the GTK3 build reports no minimise or restore, so a
+- [ ] `shell.go:62`: the GTK3 build reports no minimise or restore, so a
       minimised window may keep its streams: check with the socket count.
-- [ ] `.claude/context/docker.md:36`: which image store `docker-ce` uses
+- [ ] `.claude/context/docker.md:34`: which image store `docker-ce` uses
       (`docker info`: Storage Driver, `driver-type`), and what the container
       root filesystem path looks like with it (`docker inspect --format
       '{{json .GraphDriver}}' <container>`).
