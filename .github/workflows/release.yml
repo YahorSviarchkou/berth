@@ -1,0 +1,120 @@
+name: Release
+
+# Run by hand from main (Actions > Release > Run workflow). Checks and
+# builds through build.yml with the version stamped in, then tags the
+# dispatched commit v<version> and publishes a GitHub Release with the
+# tarball, the .deb, SHA256SUMS and a stable-named tarball copy.
+run-name: Release v${{ inputs.version }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Version X.Y.Z, without the v
+        type: string
+        required: true
+      prerelease:
+        description: Mark the release as a pre-release
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+# One release at a time, never cancelled halfway.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate the version
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Check the branch, the version and the tag
+        env:
+          VERSION: ${{ inputs.version }}
+          REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
+        run: |
+          if [ "$GITHUB_REF" != "refs/heads/main" ]; then
+            echo "::error::Run the release from main, not $GITHUB_REF"
+            exit 1
+          fi
+          # X.Y.Z only, no leading zeros, no v, no pre-release suffix: the
+          # prerelease input marks pre-releases.
+          if ! [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::version must be X.Y.Z without the v, got '$VERSION'"
+            exit 1
+          fi
+          # --exit-code: 0 when the tag exists, 2 when it does not.
+          set +e
+          git ls-remote --exit-code --tags "$REPO_URL" "refs/tags/v$VERSION" >/dev/null
+          rc=$?
+          set -e
+          case $rc in
+            0) echo "::error::Tag v$VERSION already exists"; exit 1 ;;
+            2) echo "Tag v$VERSION is free" ;;
+            *) echo "::error::Could not list the tags of $REPO_URL (exit $rc)"; exit 1 ;;
+          esac
+
+  build:
+    name: Build
+    needs: validate
+    uses: ./.github/workflows/build.yml
+    with:
+      version: ${{ inputs.version }}
+
+  release:
+    name: Publish the GitHub Release
+    needs: build
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - name: Download the tarball
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.tarball }}
+          path: dist
+
+      - name: Download the .deb
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.deb }}
+          path: dist
+
+      # berth-linux-amd64.tar.gz keeps one URL for the newest full release:
+      # releases/latest/download/berth-linux-amd64.tar.gz (latest skips
+      # pre-releases).
+      - name: Add the stable-named copy and SHA256SUMS
+        working-directory: dist
+        env:
+          TARBALL: ${{ needs.build.outputs.tarball }}
+          DEB: ${{ needs.build.outputs.deb }}
+        run: |
+          cp "$TARBALL" berth-linux-amd64.tar.gz
+          sha256sum "$TARBALL" "$DEB" berth-linux-amd64.tar.gz > SHA256SUMS
+          cat SHA256SUMS
+
+      # gh creates the tag on the dispatched commit together with the
+      # release.
+      - name: Create the tag and the release
+        working-directory: dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
+          TARBALL: ${{ needs.build.outputs.tarball }}
+          DEB: ${{ needs.build.outputs.deb }}
+        run: |
+          flags=()
+          if [ "$PRERELEASE" = "true" ]; then
+            flags+=(--prerelease)
+          fi
+          gh release create "v$VERSION" \
+            --target "$GITHUB_SHA" \
+            --title "Berth v$VERSION" \
+            --generate-notes \
+            "${flags[@]}" \
+            "$TARBALL" "$DEB" berth-linux-amd64.tar.gz SHA256SUMS
