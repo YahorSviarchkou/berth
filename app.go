@@ -698,6 +698,38 @@ func (a *App) ProjectServices(ctx context.Context, project compose.Project) ([]c
 	return a.compose.Services(ctx, project)
 }
 
+// ProjectGraph returns the dependency graph of a compose project, laid out
+// in start order, for the Dependencies view. It runs docker compose config;
+// when that fails, as when the compose files have moved, it reads the
+// depends_on labels of the project's containers instead and says why in
+// Reason. The view joins container state itself from the live list.
+func (a *App) ProjectGraph(ctx context.Context, project compose.Project) (compose.Graph, error) {
+	if err := a.ready(); err != nil {
+		return compose.Graph{}, err
+	}
+	services, err := a.compose.Services(ctx, project)
+	if err == nil {
+		g := compose.BuildGraph(services)
+		g.Source = compose.GraphFromCompose
+		return g, nil
+	}
+	if ctx.Err() != nil {
+		return compose.Graph{}, ctx.Err()
+	}
+	cs, lerr := a.docker.Containers(ctx)
+	if lerr != nil {
+		return compose.Graph{}, err
+	}
+	services = compose.LabelServices(project.Name, cs)
+	if len(services) == 0 {
+		return compose.Graph{}, err
+	}
+	g := compose.BuildGraph(services)
+	g.Source = compose.GraphFromLabels
+	g.Reason = err.Error()
+	return g, nil
+}
+
 // RunScenario brings up the services of scenario id and returns the ID of
 // the run, whose output arrives as scenario:output events and whose end as
 // a scenario:done event. A project runs one scenario at a time.

@@ -134,6 +134,17 @@ export function OpenTerminal(id: string, shell: string): $CancellablePromise<voi
 }
 
 /**
+ * ProjectGraph returns the dependency graph of a compose project, laid out
+ * in start order, for the Dependencies view. It runs docker compose config;
+ * when that fails, as when the compose files have moved, it reads the
+ * depends_on labels of the project's containers instead and says why in
+ * Reason. The view joins container state itself from the live list.
+ */
+export function ProjectGraph(project: compose$0.Project): $CancellablePromise<compose$0.Graph> {
+    return $Call.ByID(1129654878, project);
+}
+
+/**
  * ProjectResources returns the containers, networks and candidate volumes
  * of a compose project, for the confirmation before RemoveProject.
  */

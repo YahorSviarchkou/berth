@@ -6,6 +6,94 @@
 import * as docker$0 from "../docker/models.js";
 
 /**
+ * Dependency is one depends_on entry of a service.
+ */
+export interface Dependency {
+    "service": string;
+
+    /**
+     * Condition is one of the Condition constants.
+     */
+    "condition": string;
+
+    /**
+     * Required false lets the service start when the dependency is missing
+     * or fails; compose then only warns.
+     */
+    "required": boolean;
+}
+
+/**
+ * Graph is the dependency graph of a compose project, laid out in layers.
+ */
+export interface Graph {
+    /**
+     * Nodes come by layer, then row.
+     */
+    "nodes": GraphNode[] | null;
+    "edges": GraphEdge[] | null;
+
+    /**
+     * Source is GraphFromCompose or GraphFromLabels.
+     */
+    "source": string;
+
+    /**
+     * Reason is why the graph comes from labels: what docker compose config
+     * said. Empty for GraphFromCompose.
+     */
+    "reason": string;
+
+    /**
+     * Warning names the dependency cycles; empty when there are none.
+     */
+    "warning": string;
+}
+
+/**
+ * GraphEdge is one depends_on entry, pointing in start order: From is the
+ * service depended on, To the service that waits for it.
+ */
+export interface GraphEdge {
+    "from": string;
+    "to": string;
+    "condition": string;
+    "required": boolean;
+}
+
+/**
+ * GraphNode is a service in the dependency graph.
+ */
+export interface GraphNode {
+    "service": string;
+
+    /**
+     * Layer is the column in start order: 0 for services that depend on
+     * nothing, otherwise one more than the highest layer of the services it
+     * depends on. The services of a cycle share one layer.
+     */
+    "layer": number;
+
+    /**
+     * Row is the place of the node in its layer, from 0 at the top, chosen
+     * to keep edges short.
+     */
+    "row": number;
+    "profiles": string[] | null;
+
+    /**
+     * Undefined marks a service that others depend on but that is not in
+     * the list the graph was built from.
+     */
+    "undefined": boolean;
+
+    /**
+     * Cycle marks a service on a dependency cycle.
+     */
+    "cycle": boolean;
+}
+
+/**
  * Group is one block of the containers list: the containers of one compose
  * project, or the standalone containers.
  */
@@ -51,6 +139,12 @@ export interface Service {
      * always on.
      */
     "profiles": string[] | null;
+
+    /**
+     * Dependencies are DependsOn with the condition of each, in the same
+     * order.
+     */
+    "dependencies": Dependency[] | null;
 }
 
 /**
