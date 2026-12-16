@@ -50,7 +50,8 @@ jobs:
         run: go test -tags gtk3,integration ./...
 
       - name: Install the Wails CLI
-        run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+        # The CLI links Wails' Linux code too; without gtk3 it needs GTK4.
+        run: go install -tags gtk3 github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 
       # Production build through the Taskfile (adds -tags gtk3), then
       # bin/berth-linux-amd64.tar.gz with the binary, desktop file, icon
