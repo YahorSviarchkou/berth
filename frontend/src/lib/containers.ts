@@ -40,7 +40,10 @@ export function upSeconds(status: string): number | null {
   if (body === 'about an hour') return 3600
   const n = /^(\d+)\s+([a-z]+?)s?$/.exec(body)
   if (!n || !(n[2] in unitSeconds)) return null
-  return Number(n[1]) * unitSeconds[n[2]]
+  // Docker rounds hours to the nearest one; take the lower bound so the list
+  // agrees with the details screen, which rounds down.
+  const round = n[2] === 'hour' ? 1800 : 0
+  return Number(n[1]) * unitSeconds[n[2]] - round
 }
 
 // The list's status text. The list holds Docker's status text from its last
