@@ -14,6 +14,9 @@ import (
 // commas, in no fixed order, and empty when there are none.
 const labelDependsOn = "com.docker.compose.depends_on"
 
+// labelOneOff is "True" on the containers of `docker compose run`.
+const labelOneOff = "com.docker.compose.oneoff"
+
 // Sources of a Graph.
 const (
 	// GraphFromCompose means docker compose config resolved the project:
@@ -345,11 +348,12 @@ func orderRows(names []string, layer map[string]int, adj map[string][]string) ma
 // of its containers, for when docker compose config cannot resolve the
 // project. The labels carry no profiles and no required flag: every
 // dependency counts as required. Services without a container are known
-// only as dependencies of others.
+// only as dependencies of others. Containers of `docker compose run` are
+// left out.
 func LabelServices(project string, cs []docker.Container) []Service {
 	byName := make(map[string]*Service)
 	for _, c := range cs {
-		if c.Labels[labelProject] != project {
+		if c.Labels[labelProject] != project || c.Labels[labelOneOff] == "True" {
 			continue
 		}
 		name := c.Labels[labelService]

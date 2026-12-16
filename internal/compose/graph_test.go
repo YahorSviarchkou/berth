@@ -208,6 +208,8 @@ func TestLabelServices(t *testing.T) {
 		c("shop", "web", "api:service_started:true,cache:service_healthy:false"),
 		c("shop", "api", ""),
 		c("other", "web", "db:service_started:false"),
+		// A `compose run` container of a service with no other container.
+		{Labels: map[string]string{labelProject: "shop", labelService: "debug", labelOneOff: "True", labelDependsOn: "web:service_started:false"}},
 		{Labels: map[string]string{}},
 	}
 	got := LabelServices("shop", cs)
