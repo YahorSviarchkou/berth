@@ -2,7 +2,7 @@
 
 A lightweight desktop GUI for the native Docker Engine on Ubuntu.
 
-[![CI](https://github.com/YahorSviarchkou/berth/actions/workflows/ci.yml/badge.svg)](https://github.com/YahorSviarchkou/berth/actions/workflows/ci.yml)
+[![CI](https://github.com/YahorSviarchkou/berth/actions/workflows/ci.yml/badge.svg)](https://github.com/YahorSviarchkou/berth/actions/workflows/ci.yml) [![License: MIT](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 
 ## Why Berth
 
@@ -172,3 +172,7 @@ The manual test plan for Ubuntu is [docs/ubuntu-checklist.md](docs/ubuntu-checkl
 |---|---|
 | ![Images with Dockerfile paths](docs/screenshots/images.png) | ![Volumes with sizes](docs/screenshots/volumes.png) |
 -->
+
+## License
+
+MIT, see [LICENSE](LICENSE).

@@ -12,7 +12,6 @@ maintainer: ${GIT_COMMITTER_NAME} <${GIT_COMMITTER_EMAIL}>
 description: "Lightweight desktop GUI for the Docker Engine"
 vendor: "Berth"
 homepage: "https://github.com/YahorSviarchkou/berth"
-# TODO(discuss): the repository has no LICENSE file yet; pick one and keep this line in step.
 license: "MIT"
 release: "1"
 
