@@ -1,6 +1,6 @@
 # Platforms
 
-Berth targets Ubuntu 22.04 with `docker-ce` and nothing else. Windows with Docker Desktop is a temporary development host: Berth must build and run there under `wails3 dev`, but it gets no features of its own.
+Berth targets Ubuntu 22.04 with `docker-ce` and nothing else. Windows with Docker Desktop is a temporary development host: Berth must build and run there under `wails3 dev`, but it gets no features of its own. Releases also carry that build as a zip for developers, to look at the UI on Windows (`berth-X.Y.Z-windows-amd64-developer.zip`, from the `windows` job in `.github/workflows/build.yml`): keep it building and its unit tests passing, and keep the Linux-only stubs' messages clear, but do not add Windows implementations for it.
 
 - Ubuntu 22.04 ships WebKit2GTK 4.1, not WebKitGTK 6.0: Linux builds use Wails v3's legacy GTK3 path, `-tags gtk3`, with `libgtk-3-dev` and `libwebkit2gtk-4.1-dev`. Wails announced that this path will go away (it is still in v3.1.0): check it on every Wails upgrade, and pin the last version that has it until the target moves to Ubuntu 24.04.
 

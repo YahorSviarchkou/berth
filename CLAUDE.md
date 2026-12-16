@@ -6,7 +6,8 @@ Private notes and links live in `local/`, which git ignores: `local/links.md` ha
 
 ## Platforms
 
-- Target, and the only supported platform: Ubuntu with `docker-ce`. Berth is a Linux app; there is no Windows or macOS release.
+- Target, and the only supported platform: Ubuntu with `docker-ce`. Berth is a Linux app; there is no macOS build.
+- Windows: releases carry an unsupported `berth.exe` zip for developers who want to see the UI on Windows with Docker Desktop (built by CI, unsigned). It is the development build as is: no Windows features, no installer; Windows bugs are fixed only when the fix is shared code.
 - Development, for now: Windows with Docker Desktop, with compose projects as test data. Berth must build and run there under `wails dev`, and everything that goes through the Docker API must work there, but Windows gets no features of its own.
 - OS-specific behaviour (opening folders, the terminal, the Downloads folder, the GNOME tray, `/var/lib/docker` paths) is written for Linux only, behind the split in `.claude/rules/platform.md`, and verified on Ubuntu.
 
