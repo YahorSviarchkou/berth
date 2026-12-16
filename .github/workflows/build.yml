@@ -1,0 +1,145 @@
+name: Check and build
+
+# The one check-and-build job, called by ci.yml on every push and pull
+# request and by release.yml for a release. It runs every check on the
+# target release (Ubuntu 22.04), builds the tarball and the .deb, and
+# uploads each as an artifact named after the file.
+on:
+  workflow_call:
+    inputs:
+      version:
+        description: >-
+          Release version X.Y.Z, stamped into the build files and the
+          package names. Empty for CI builds: the files keep their tracked
+          version and the packages keep unversioned names.
+        type: string
+        required: false
+        default: ''
+    outputs:
+      tarball:
+        description: File and artifact name of the tarball
+        value: ${{ jobs.build.outputs.tarball }}
+      deb:
+        description: File and artifact name of the .deb
+        value: ${{ jobs.build.outputs.deb }}
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Check and build (Ubuntu 22.04)
+    runs-on: ubuntu-22.04
+    outputs:
+      tarball: ${{ steps.names.outputs.tarball }}
+      deb: ${{ steps.names.outputs.deb }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      # Ubuntu 22.04 has WebKit2GTK 4.1 only: Wails' GTK3 path, -tags gtk3.
+      - name: Install GTK3 and WebKit2GTK 4.1
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libgtk-3-dev libwebkit2gtk-4.1-dev
+
+      - name: Install frontend dependencies
+        run: npm ci --prefix frontend
+
+      - name: Check frontend
+        run: npm --prefix frontend run check
+
+      # Packages that import Wails need -tags gtk3 to compile on 22.04.
+      - name: Go vet
+        run: go vet -tags gtk3 ./...
+
+      - name: Go unit tests
+        run: go test -tags gtk3 ./...
+
+      - name: Go integration tests (Docker on the runner)
+        run: go test -tags gtk3,integration ./...
+
+      - name: Install the Wails CLI
+        # The CLI links Wails' Linux code too; without gtk3 it needs GTK4.
+        run: go install -tags gtk3 github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
+
+      # The release version goes into the checkout only, never back into
+      # the repository: build/config.yml info.version (the Wails project
+      # version) and the .deb version in nfpm.yaml.
+      - name: Stamp the version
+        if: inputs.version != ''
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::version must be X.Y.Z, got '$VERSION'"
+            exit 1
+          fi
+          sed -i -E "s/^(  version: )\"[^\"]*\"/\1\"$VERSION\"/" build/config.yml
+          sed -i -E "s/^(version: )\"[^\"]*\"/\1\"$VERSION\"/" build/linux/nfpm/nfpm.yaml
+          # Fail if either file changed shape and the version was not set.
+          grep -q "^  version: \"$VERSION\"" build/config.yml
+          grep -q "^version: \"$VERSION\"" build/linux/nfpm/nfpm.yaml
+          git diff --stat
+
+      # Production build through the Taskfile (adds -tags gtk3), then
+      # bin/berth-linux-amd64.tar.gz with the binary, desktop file, icon
+      # and install scripts.
+      - name: Build the Linux tarball
+        run: wails3 task linux:tarball
+
+      # The optional system-wide package, bin/berth.deb, through nfpm. The
+      # binary from the step above is reused from the Go build cache.
+      - name: Build the .deb
+        env:
+          # nfpm.yaml reads the maintainer from these.
+          GIT_COMMITTER_NAME: ${{ github.repository_owner }}
+          GIT_COMMITTER_EMAIL: ${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com
+        run: wails3 task linux:package
+
+      # Releases: berth-X.Y.Z-linux-amd64.tar.gz and berth_X.Y.Z_amd64.deb.
+      # CI keeps berth-linux-amd64.tar.gz, the name the README gives for
+      # CI artifacts, and berth_amd64.deb. The folder inside the tarball
+      # is berth-linux-amd64 either way.
+      - name: Name the packages
+        id: names
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          if [ -n "$VERSION" ]; then
+            tarball="berth-$VERSION-linux-amd64.tar.gz"
+            deb="berth_${VERSION}_amd64.deb"
+            mv bin/berth-linux-amd64.tar.gz "bin/$tarball"
+          else
+            tarball="berth-linux-amd64.tar.gz"
+            deb="berth_amd64.deb"
+          fi
+          mv bin/berth.deb "bin/$deb"
+          echo "tarball=$tarball" >> "$GITHUB_OUTPUT"
+          echo "deb=$deb" >> "$GITHUB_OUTPUT"
+          ls -l bin
+
+      - name: Upload the tarball
+        uses: actions/upload-artifact@v7
+        with:
+          path: bin/${{ steps.names.outputs.tarball }}
+          # Upload the file as is, not wrapped in a zip; the artifact takes
+          # the file name.
+          archive: false
+          if-no-files-found: error
+
+      - name: Upload the .deb
+        uses: actions/upload-artifact@v7
+        with:
+          path: bin/${{ steps.names.outputs.deb }}
+          archive: false
+          if-no-files-found: error
