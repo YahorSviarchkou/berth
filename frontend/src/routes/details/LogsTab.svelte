@@ -368,7 +368,7 @@
 
   .pane {
     flex: 1 1 0;
-    min-height: 360px;
+    min-height: 100px;
     border: 1px solid var(--border);
     border-radius: var(--radius-card);
     background: var(--bg-code);

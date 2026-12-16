@@ -321,6 +321,12 @@
     gap: 12px;
   }
 
+  /* Four cards stay on one row down to the 960 px minimum window width. */
+  .cards .card {
+    flex-basis: 160px;
+    min-width: 0;
+  }
+
   .cards.stale {
     opacity: 0.45;
   }
@@ -386,10 +392,13 @@
     border-bottom-color: var(--accent);
   }
 
+  /* The page fills the window; the log pane takes the height left, so the
+     page itself does not scroll on the Logs tab. */
   .panel {
     flex: 1;
     display: flex;
     flex-direction: column;
+    min-height: 0;
     padding: 16px 20px 20px;
   }
 </style>
