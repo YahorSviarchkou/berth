@@ -20,7 +20,13 @@ export function isUntagged(img: ImageView): boolean {
   return !img.repository || img.repository === '<none>'
 }
 
-export function imageLabel(img: ImageView): string {
-  if (isUntagged(img)) return shortId(img.id)
-  return img.tag && img.tag !== '<none>' ? `${img.repository}:${img.tag}` : img.repository
+// Every real tag of the image; untagged images list "<none>:<none>" or nothing.
+export function imageTags(img: ImageView): string[] {
+  return (img.repoTags ?? []).filter((t) => t !== '<none>:<none>')
+}
+
+// What a confirmation lists for the image: each tag removal untags, so name them all.
+export function removalItems(img: ImageView): string[] {
+  const tags = imageTags(img)
+  return tags.length > 0 ? tags : [shortId(img.id)]
 }

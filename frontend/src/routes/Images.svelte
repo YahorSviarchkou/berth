@@ -9,7 +9,7 @@
   import { isStopped } from '../lib/containers'
   import { docker } from '../lib/docker.svelte'
   import { abbreviateHome, dirname, formatBytes, relativeTime, shortId } from '../lib/format'
-  import { imageLabel, isUntagged, registryLabel } from '../lib/images'
+  import { imageTags, isUntagged, registryLabel, removalItems } from '../lib/images'
   import { href } from '../lib/router.svelte'
   import { attempt, confirm } from '../lib/ui.svelte'
 
@@ -47,7 +47,7 @@
       if (filter === 'used' && !used(i)) return false
       if (filter === 'dangling' && !i.dangling) return false
       if (!q) return true
-      return i.repository.toLowerCase().includes(q) || i.tag.toLowerCase().includes(q)
+      return i.repository.toLowerCase().includes(q) || imageTags(i).some((t) => t.toLowerCase().includes(q))
     })
   })
 
@@ -62,17 +62,20 @@
     const ok = await confirm.ask({
       title: `Remove ${list.length} dangling ${list.length === 1 ? 'image' : 'images'}?`,
       message: `These untagged images are deleted and free ${formatBytes(list.reduce((s, i) => s + i.size, 0))}.`,
-      items: list.map(imageLabel),
+      items: list.flatMap(removalItems),
       confirmLabel: 'Remove dangling',
     })
     if (ok) await attempt(() => App.RemoveImages(list.map((i) => i.id)))
   }
 
   async function removeImage(img: ImageView) {
+    const tags = imageTags(img)
     const ok = await confirm.ask({
       title: 'Remove image?',
-      message: `The image is deleted and frees up to ${formatBytes(img.size)}. It can be pulled or built again.`,
-      items: [imageLabel(img)],
+      message:
+        `The image is deleted and frees up to ${formatBytes(img.size)}. It can be pulled or built again.` +
+        (tags.length > 1 ? ` All ${tags.length} tags are removed.` : ''),
+      items: removalItems(img),
       confirmLabel: 'Remove',
     })
     if (ok) await attempt(() => App.RemoveImages([img.id]))
@@ -122,9 +125,12 @@
           {#snippet row(img: ImageView)}
             {@const users = img.usedBy ?? []}
             {@const untagged = isUntagged(img)}
+            {@const tags = imageTags(img)}
             <tr class="row">
               <th scope="row" class="ellipsis" class:dim={untagged} title={img.repository}>{untagged ? '<none>' : img.repository}</th>
-              <td class="mono ellipsis" class:dim={untagged} title={img.tag}>{img.tag || '<none>'}</td>
+              <td class="mono ellipsis" class:dim={untagged} title={tags.length > 1 ? tags.join('\n') : img.tag}>
+                {img.tag || '<none>'}{#if tags.length > 1}<span class="more">+{tags.length - 1}</span>{/if}
+              </td>
               <td>
                 <div class="source">
                   {#if img.source.kind === 'registry'}
@@ -230,6 +236,13 @@
     font-size: 11px;
     padding: 2px 7px;
     align-self: flex-start;
+  }
+
+  .more {
+    margin-left: 6px;
+    font-family: var(--font-sans);
+    font-size: 11px;
+    color: var(--text-muted);
   }
 
   .sub {
