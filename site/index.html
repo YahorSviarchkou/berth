@@ -213,6 +213,22 @@
             <p class="small">To remove it: <code>sudo apt remove berth</code>.</p>
           </div>
         </div>
+        <h3 class="sub" id="update">Update to a new version</h3>
+        <p class="section-lead">Berth shows its version in the status bar and in the tray menu; <code>berth --version</code> prints it too. Compare it with the newest release on the <a href="https://github.com/YahorSviarchkou/berth/releases">Releases page</a>. To update, install the new release the same way you installed the old one; it replaces the old version.</p>
+        <div class="cards two">
+          <div class="card">
+            <h3>Tarball</h3>
+            <pre><code>tar -xzf berth-<span class="ver">&lt;version&gt;</span>-linux-amd64.tar.gz
+./berth-linux-amd64/install.sh</code></pre>
+            <p class="small">Safe while Berth is running. Then choose Quit Berth in the tray menu and start it again from the app menu.</p>
+          </div>
+          <div class="card">
+            <h3>.deb</h3>
+            <pre><code>sudo apt install ./berth_<span class="ver">&lt;version&gt;</span>_amd64.deb</code></pre>
+            <p class="small">apt upgrades the installed package. Quit Berth in the tray menu and start it again.</p>
+          </div>
+        </div>
+        <p class="small">Switching from the tarball to the .deb? Run <code>./berth-linux-amd64/uninstall.sh</code> first: the copy in <code>~/.local</code> would otherwise start instead of the system one.</p>
         <p class="small">Each release has <code>SHA256SUMS</code>. To check the files you downloaded, run in their folder:</p>
         <pre><code>sha256sum -c --ignore-missing SHA256SUMS</code></pre>
         <p class="small">The newest full release is also at <a href="https://github.com/YahorSviarchkou/berth/releases/latest/download/berth-linux-amd64.tar.gz"><code>releases/latest/download/berth-linux-amd64.tar.gz</code></a>. That link skips pre-releases.</p>

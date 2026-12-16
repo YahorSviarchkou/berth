@@ -537,3 +537,18 @@ section {
     font-size: 1.5rem;
   }
 }
+
+/* Update block inside Install */
+
+.install h3.sub {
+  margin: 40px 0 8px;
+  font-size: 20px;
+}
+
+.install h3.sub + .section-lead {
+  margin-bottom: 16px;
+}
+
+.install .cards + .small {
+  margin-top: 16px;
+}

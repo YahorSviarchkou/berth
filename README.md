@@ -130,6 +130,21 @@ sudo apt install ./berth_<version>_amd64.deb
 It installs to `/usr/local/bin` and pulls in `libgtk-3-0` and
 `libwebkit2gtk-4.1-0`. To remove it: `sudo apt remove berth`.
 
+### Update
+
+Berth shows its version in the status bar and the tray menu, and
+`berth --version` prints it. To update, install the newer release the same
+way as the old one; it replaces the installed version:
+
+- Tarball: unpack the new tarball and run `./berth-linux-amd64/install.sh`
+  again. This is safe while Berth runs; then choose Quit Berth in the tray
+  menu and start it again.
+- .deb: `sudo apt install ./berth_<version>_amd64.deb`, then restart Berth
+  the same way.
+
+Moving from the tarball to the .deb, run `uninstall.sh` first, or the copy
+in `~/.local` keeps starting instead of the system one.
+
 ### From source
 
 Install the build dependencies, Go (the version in `go.mod`, from
