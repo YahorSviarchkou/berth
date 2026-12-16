@@ -24,7 +24,8 @@ What Berth reads from the Docker Engine API and how. Check the SDK docs before u
 |---|---|
 | `com.docker.compose.project` | Group containers by project; removing a project takes every container, network and named volume with this label, orphans included |
 | `com.docker.compose.project.working_dir` | Folder of the compose project |
-| `com.docker.compose.project.config_files` | Compose files, comma-separated |
+| `com.docker.compose.project.config_files` | Compose files, comma-separated; `-` for a project run from a spec on stdin (Dockerfile apps), which Berth skips |
+| `berth.app` | Set by Berth on a Dockerfile app's container and image: the app's ID in `scenarios.json`. The group's actions go by it, not by the compose files |
 | `com.docker.compose.service` | Service name; its `build.context` and `build.dockerfile` in the compose files give the Dockerfile path |
 | `com.docker.compose.depends_on` | The service's `depends_on` when compose created the container, for the dependency graph when `config` fails (below) |
 | `com.docker.compose.oneoff` | `True` on `docker compose run` containers; the dependency graph leaves them out |
@@ -53,7 +54,7 @@ Root filesystem path (`docker.rootFS`, Files card):
 
 `client.FromEnv` ignores the current Docker context (`docker context use`), which rootless setups often rely on. `docker.Connect` therefore reads it itself when `DOCKER_HOST` is unset: `currentContext` from `$DOCKER_CONFIG/config.json` (default `~/.docker/config.json`); if it is set and not `default`, the endpoint `Endpoints.docker.Host` from `$DOCKER_CONFIG/contexts/meta/<sha256 hex of the name>/meta.json`, applied with `client.WithHost` on top of `FromEnv`. Any missing or unreadable file falls back to `FromEnv` alone, and so does an endpoint the SDK refuses (such as `ssh://`). TLS settings of a context are not read. Open in terminal passes `-H <DaemonHost>` and the container ID to `docker exec`, so the CLI reaches the same Engine.
 
-## Compose CLI (scenarios)
+## Compose CLI (scenarios, Open…, Dockerfile apps)
 
 Only `internal/compose/cli.go` runs it, with an argument list, never a shell. Checked on Docker Compose v5.6.0:
 
@@ -64,4 +65,6 @@ Only `internal/compose/cli.go` runs it, with an argument list, never a shell. Ch
 - `up --detach -- <svc>...` starts the named services and their `depends_on`, profiled ones included, and nothing else. A profiled service named explicitly starts even without `--profile`.
 - Up all is the one command without `--profile=*`: `--project-name`, `--project-directory`, `--file`, `--ansi=never`, `--progress=plain`, then `up --detach` with no service list, so compose picks the services and honours `COMPOSE_PROFILES` from the environment or the project's `.env`. When every service is behind a profile that is off, compose prints only `no service selected` and exits 1; Berth says why instead.
 - `stop -- <svc>...` stops only the named services, not the ones that depend on them; services without containers are skipped silently.
+- Open…: `docker compose --project-directory=<dir> --file=<f> [--file=<override>] --profile=* --ansi=never config --format=json`; its `name` is the project name. The override (`compose.override.yaml` and the other three names) is added only when `<f>` is the file compose itself would pick in that folder. A YAML file that is no compose file fails with `additional properties 'x' not allowed`; an empty one with `empty compose file`.
+- Dockerfile apps (`spec.go`): `--project-name=<p> --project-directory=<context> --file=- --ansi=never --progress=plain`, the JSON spec on stdin. `up --detach --build [--force-recreate]`, `start`, `stop`, `down [--rmi=local]` all work with the same spec. Containers get `config_files=-` and `working_dir=<context>`. `$` in values must be `$$`; an absolute `build.dockerfile` outside the context works. Named volumes keep their own name through `name:`, so `down` without `-v` keeps them and Remove deletes the ones the user ticked through the SDK.
 - Cancel: an interrupt, then a kill after 10 s. On Windows the kill ends `docker.exe` but the `docker-compose` plugin it started runs on to the end.

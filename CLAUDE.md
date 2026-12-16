@@ -27,8 +27,9 @@ Planned layout; folders appear as the stages of the plan land.
 | `internal/stats` | Stats for the list, refreshed while it is visible; a stream for the open container |
 | `internal/logs` | Log stream, copy and export |
 | `internal/update` | The once-a-day check for a newer Berth release on GitHub |
-| `internal/compose` | Compose project paths from labels, Dockerfile paths from `build.context` and `build.dockerfile`, the `docker compose` CLI for scenarios |
-| `internal/scenarios` | Scenarios: saved subsets of a project's services, stored in the user's config folder, run through the compose CLI |
+| `internal/compose` | Compose project paths from labels, Dockerfile paths from `build.context` and `build.dockerfile`, the `docker compose` CLI for scenarios, opened compose files and Dockerfile apps (spec on stdin) |
+| `internal/apps` | Dockerfile apps: parsing a Dockerfile (stages, `EXPOSE`, `ARG`), the run settings, the one-service compose spec and the equivalent `docker build && docker run` |
+| `internal/scenarios` | The store in the user's config folder (scenarios, opened compose projects, Dockerfile apps) and the runner that runs them through the compose CLI |
 | `internal/desktop` | Linux only: open a folder, open a terminal, the Downloads folder, tray (`_linux.go`; `_other.go` stub for development builds) |
 | `frontend/` | Svelte + TypeScript + Vite UI (no SvelteKit), one route per screen of the design |
 | `.claude/` | Agent rules (`rules/`) and reference context (`context/`) |
