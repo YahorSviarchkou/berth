@@ -313,7 +313,11 @@ func (c *CLI) command(ctx context.Context, dir string, args []string) *exec.Cmd 
 	cmd.Env = childEnv(os.Environ(), c.host)
 	cmd.Cancel = func() error {
 		// An interrupt lets compose stop what it started cleanly. Where a
-		// process cannot be interrupted, as on Windows, it is killed.
+		// process cannot be interrupted, as on Windows, it is killed; the
+		// compose plugin it started then runs on to the end.
+		// TODO(linux): check that the docker CLI passes the interrupt on to
+		// the compose plugin, so Cancel stops `up` and no docker-compose
+		// process is left (`pgrep -f docker-compose`).
 		if err := cmd.Process.Signal(os.Interrupt); err != nil {
 			return cmd.Process.Kill()
 		}
