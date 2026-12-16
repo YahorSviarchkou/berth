@@ -156,7 +156,7 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 	a.streams = newStreams(ctx)
 	go a.tooltipLoop(ctx)
 	a.refreshTooltip()
-	go a.updates.Run(ctx, updateDelay, func(n update.Notice) { a.emit(eventUpdate, n) })
+	go a.checkUpdate(ctx)
 	if a.events != nil {
 		hub := events.NewHub(a.events, eventsWindow, a.onChange, a.onState)
 		go hub.Run(ctx)
@@ -223,9 +223,11 @@ func (a *App) countTooltip(ctx context.Context) string {
 }
 
 // setVisible stops every stream but the events hub when the window hides
-// or minimises, and asks the frontend to reload when it comes back. Repeated
-// calls with the same value do nothing, so every platform signal for the
-// same change can call it.
+// or minimises, and asks the frontend to reload when it comes back. Showing
+// the window also runs the update check again, which asks GitHub only when
+// a day has passed, so Berth kept in the tray for days still learns of a
+// release without a timer. Repeated calls with the same value do nothing,
+// so every platform signal for the same change can call it.
 func (a *App) setVisible(visible bool) {
 	a.mu.Lock()
 	if a.visible == visible {
@@ -241,6 +243,7 @@ func (a *App) setVisible(visible bool) {
 		return
 	}
 	a.streams.resume()
+	go a.checkUpdate(a.streams.parent)
 	a.emit(eventVisibility, true)
 	a.emit(eventDockerChanged, events.Change{Containers: true, Images: true, Volumes: true, Resync: true})
 }
@@ -276,6 +279,12 @@ func requireID(id string) error {
 // outside release builds.
 func (a *App) Version() string {
 	return version
+}
+
+// checkUpdate runs the update check after updateDelay and pushes a release
+// it has not pushed before. update.Checker runs one check at a time.
+func (a *App) checkUpdate(ctx context.Context) {
+	a.updates.Run(ctx, updateDelay, func(n update.Notice) { a.emit(eventUpdate, n) })
 }
 
 // UpdateNotice returns the newer release the update check found, or nil
