@@ -59,6 +59,13 @@ export interface GraphEdge {
     "to": string;
     "condition": string;
     "required": boolean;
+
+    /**
+     * Via are the slots the edge passes through in each layer between From
+     * and To, in order, so that it never runs under a node of a middle
+     * layer. Empty for edges between neighbouring layers and within one.
+     */
+    "via": number[] | null;
 }
 
 /**
@@ -75,8 +82,9 @@ export interface GraphNode {
     "layer": number;
 
     /**
-     * Row is the place of the node in its layer, from 0 at the top, chosen
-     * to keep edges short.
+     * Row is the slot of the node in its layer, from 0 at the top, chosen
+     * to keep edges short. Slots are shared with the waypoints of edges
+     * that cross the layer (GraphEdge.Via).
      */
     "row": number;
     "profiles": string[] | null;
