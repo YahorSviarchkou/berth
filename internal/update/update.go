@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -59,9 +60,16 @@ type Checker struct {
 	client  *http.Client
 	now     func() time.Time
 
-	// mu guards notice and every read-modify-write of the state file.
+	// busy keeps a second Run from starting while one waits or checks.
+	busy atomic.Bool
+
+	// mu guards notice, reported and every read-modify-write of the state
+	// file.
 	mu     sync.Mutex
 	notice *Notice
+	// reported is the version Run last passed to found, so a later Run in
+	// the same session does not report it again.
+	reported string
 }
 
 // New returns a Checker for the running version, keeping its state in
@@ -90,13 +98,17 @@ func (c *Checker) Enabled() bool {
 	return v == "" || v == "0"
 }
 
-// Run waits delay, so the check never competes with startup, then checks
-// once and calls found when a newer release exists. Failures are logged at
-// debug level only: being offline is not worth a word to the user.
+// Run waits delay, so the check never competes with startup or with the
+// resync after showing the window, then checks once and calls found when a
+// newer release exists that this Checker has not reported yet. A Run that
+// starts while another is waiting or checking returns at once, and found is
+// never called after ctx ends. Failures are logged at debug level only:
+// being offline is not worth a word to the user.
 func (c *Checker) Run(ctx context.Context, delay time.Duration, found func(Notice)) {
-	if !c.Enabled() {
+	if !c.Enabled() || !c.busy.CompareAndSwap(false, true) {
 		return
 	}
+	defer c.busy.Store(false)
 	select {
 	case <-ctx.Done():
 		return
@@ -106,48 +118,68 @@ func (c *Checker) Run(ctx context.Context, delay time.Duration, found func(Notic
 	if err != nil {
 		slog.Debug("update check", "err", err)
 	}
-	if n != nil {
+	if n == nil || ctx.Err() != nil {
+		return
+	}
+	c.mu.Lock()
+	seen := c.reported == n.Version
+	c.reported = n.Version
+	c.mu.Unlock()
+	if !seen {
 		found(*n)
 	}
 }
 
 // Check returns the newer release, or nil when Berth is up to date or the
 // check is disabled. It asks GitHub only when the last request is older
-// than Interval and otherwise answers from update.json. A failed request
-// still counts as one, so a rate limit or an outage is not retried on
-// every start; the last known answer stays in use. The error says why the
-// request failed, next to the notice from the state that is still valid.
+// than Interval and otherwise answers from update.json.
+//
+// The attempt is written to update.json before the request, and the
+// request is skipped when that write fails: without the file there is no
+// way to keep to one request a day. Any HTTP answer counts as the day's
+// request, so a rate limit or an outage at GitHub is not retried on every
+// start. When no answer came at all (offline, DNS, timeout), the previous
+// lastCheck is put back, so an offline start does not use up the day. The
+// last known answer stays in use either way; the error says what failed.
 func (c *Checker) Check(ctx context.Context) (*Notice, error) {
 	if !c.Enabled() {
 		return nil, nil
 	}
+	now := c.now()
+
 	c.mu.Lock()
 	st, loadErr := c.load()
-	c.mu.Unlock()
-
-	now := c.now()
 	// A last check in the future means the clock moved back: check now.
 	if loadErr == nil && !st.LastCheck.After(now) && now.Sub(st.LastCheck) < Interval {
-		return c.remember(st), nil
+		defer c.mu.Unlock()
+		return c.rememberLocked(st), nil
 	}
+	prev := st.LastCheck
+	st.LastCheck = now
+	if err := c.save(st); err != nil {
+		defer c.mu.Unlock()
+		return c.rememberLocked(st), errors.Join(loadErr, fmt.Errorf("skip the update check: %w", err))
+	}
+	c.mu.Unlock()
 
-	latest, fetchErr := c.fetch(ctx)
-	if errors.Is(fetchErr, context.Canceled) {
-		return nil, fetchErr
-	}
+	latest, answered, fetchErr := c.fetch(ctx)
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	st, loadErr = c.load()
-	if loadErr != nil {
-		st = state{}
+	st, err := c.load()
+	if err != nil {
+		st = state{LastCheck: now}
 	}
-	st.LastCheck = now
-	if fetchErr == nil {
+	var saveErr error
+	switch {
+	case fetchErr == nil:
 		st.Latest = latest
+		saveErr = c.save(st)
+	case !answered && st.LastCheck.Equal(now):
+		st.LastCheck = prev
+		saveErr = c.save(st)
 	}
-	saveErr := c.save(st)
-	return c.rememberLocked(st), errors.Join(loadErr, fetchErr, saveErr)
+	return c.rememberLocked(st), errors.Join(loadErr, err, fetchErr, saveErr)
 }
 
 // Notice returns the result of the last Check, nil before it or when no
@@ -188,12 +220,6 @@ func (c *Checker) Dismiss(version string) error {
 	return nil
 }
 
-func (c *Checker) remember(st state) *Notice {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return c.rememberLocked(st)
-}
-
 func (c *Checker) rememberLocked(st state) *Notice {
 	c.notice = nil
 	cur, ok := parseVersion(c.current)
@@ -211,29 +237,37 @@ type release struct {
 	Draft   bool   `json:"draft"`
 }
 
-// fetch returns the highest version among the listed releases that are
-// not drafts. Pre-releases count: every Berth release is one so far.
-func (c *Checker) fetch(ctx context.Context) (string, error) {
+// fetch returns the highest version among the listed releases, and
+// whether GitHub answered at all, so Check can tell an HTTP error from no
+// connection.
+//
+// Which releases count: drafts never. GitHub's prerelease flag is ignored,
+// because every Berth release so far is published as a preview with a
+// plain X.Y.Z tag. A semver pre-release tag (1.1.0-rc.1) counts only when
+// the running version is a pre-release itself, so release builds are never
+// offered a release candidate. Tags that are not versions are skipped.
+func (c *Checker) fetch(ctx context.Context) (latest string, answered bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, requestTimeout)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
 	if err != nil {
-		return "", fmt.Errorf("list releases: %w", err)
+		return "", false, fmt.Errorf("list releases: %w", err)
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 	req.Header.Set("User-Agent", "Berth/"+c.current)
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return "", fmt.Errorf("list releases: %w", err)
+		return "", false, fmt.Errorf("list releases: %w", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("list releases: %s", resp.Status)
+		return "", true, fmt.Errorf("list releases: %s", resp.Status)
 	}
 	var releases []release
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxBody)).Decode(&releases); err != nil {
-		return "", fmt.Errorf("list releases: %w", err)
+		return "", true, fmt.Errorf("list releases: %w", err)
 	}
+	cur, _ := parseVersion(c.current)
 	var best semver
 	found := false
 	for _, r := range releases {
@@ -241,7 +275,7 @@ func (c *Checker) fetch(ctx context.Context) (string, error) {
 			continue
 		}
 		v, ok := parseVersion(r.TagName)
-		if !ok {
+		if !ok || len(v.pre) > 0 && len(cur.pre) == 0 {
 			continue
 		}
 		if !found || compareVersions(v, best) > 0 {
@@ -249,9 +283,9 @@ func (c *Checker) fetch(ctx context.Context) (string, error) {
 		}
 	}
 	if !found {
-		return "", errors.New("list releases: no release with a version tag")
+		return "", true, errors.New("list releases: no release with a version tag")
 	}
-	return best.String(), nil
+	return best.String(), true, nil
 }
 
 func (c *Checker) load() (state, error) {

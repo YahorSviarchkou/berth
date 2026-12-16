@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -29,7 +30,7 @@ func newServer(t *testing.T, status int, body string) *server {
 		if got := r.Header.Get("Accept"); got != "application/vnd.github+json" {
 			t.Errorf("Accept = %q", got)
 		}
-		if got := r.Header.Get("User-Agent"); got != "Berth/0.2.0" {
+		if got := r.Header.Get("User-Agent"); !strings.HasPrefix(got, "Berth/0.") {
 			t.Errorf("User-Agent = %q", got)
 		}
 		w.WriteHeader(status)
@@ -68,34 +69,55 @@ func rel(tag string, draft, pre bool) map[string]any {
 
 func TestCheckPicksNewestRelease(t *testing.T) {
 	for _, tc := range []struct {
-		name string
-		body []map[string]any
-		want string // "" for no notice
+		name    string
+		current string // "" for 0.2.0
+		body    []map[string]any
+		want    string // "" for no notice
 	}{
-		{"newest of several, not first in the list", []map[string]any{
+		{"newest of several, not first in the list", "", []map[string]any{
 			rel("v0.2.1", false, true), rel("v0.10.0", false, true), rel("v0.3.0", false, true),
 		}, "0.10.0"},
-		{"drafts skipped", []map[string]any{
+		{"drafts skipped", "", []map[string]any{
 			rel("v0.9.0", true, false), rel("v0.2.2", false, true),
 		}, "0.2.2"},
-		{"pre-release tag counts", []map[string]any{
+		{"github's prerelease flag ignored", "", []map[string]any{
+			rel("v0.2.3", false, false), rel("v0.2.4", false, true),
+		}, "0.2.4"},
+		{"pre-release tag skipped for a release build", "", []map[string]any{
 			rel("v0.3.0-rc.1", false, true), rel("v0.2.1", false, true),
-		}, "0.3.0-rc.1"},
-		{"release beats its own pre-release", []map[string]any{
+		}, "0.2.1"},
+		{"pre-release tag counts for a pre-release build", "0.2.0-rc.1", []map[string]any{
+			rel("v0.2.0-rc.2", false, true), rel("v0.1.9", false, true),
+		}, "0.2.0-rc.2"},
+		{"release counts for a pre-release build", "0.2.0-rc.1", []map[string]any{
+			rel("v0.2.0-rc.2", false, true), rel("v0.2.0", false, true),
+		}, "0.2.0"},
+		{"bad tags skipped", "", []map[string]any{
+			rel("v0.9.0-rc_1", false, true), rel("v0.8.0+x!", false, true),
+			rel("v0.7.0-"+strings.Repeat("a", 64), false, true), rel("v0.2.6", false, true),
+		}, "0.2.6"},
+		{"release beats its own pre-release", "", []map[string]any{
 			rel("v0.3.0-rc.1", false, true), rel("v0.3.0", false, false),
 		}, "0.3.0"},
-		{"pre-release of the running version is older", []map[string]any{
-			rel("v0.2.0-rc.2", false, true),
+		{"the running pre-release itself", "0.2.0-rc.1", []map[string]any{
+			rel("v0.2.0-rc.1", false, true), rel("v0.1.0", false, true),
 		}, ""},
-		{"same version", []map[string]any{rel("v0.2.0", false, true)}, ""},
-		{"older only", []map[string]any{rel("v0.1.0", false, true)}, ""},
-		{"tags that are not versions skipped", []map[string]any{
+		{"only pre-release tags for a release build", "", []map[string]any{
+			rel("v0.3.0-rc.1", false, true), rel("v0.1.0", false, true),
+		}, ""},
+		{"same version", "", []map[string]any{rel("v0.2.0", false, true)}, ""},
+		{"older only", "", []map[string]any{rel("v0.1.0", false, true)}, ""},
+		{"tags that are not versions skipped", "", []map[string]any{
 			rel("nightly", false, true), rel("v0.2.5", false, true),
 		}, "0.2.5"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := newServer(t, http.StatusOK, releases(t, tc.body...))
-			c, _ := newChecker(t, "0.2.0", srv.URL)
+			current := tc.current
+			if current == "" {
+				current = "0.2.0"
+			}
+			c, _ := newChecker(t, current, srv.URL)
 			n, err := c.Check(context.Background())
 			if err != nil {
 				t.Fatalf("Check: %v", err)
@@ -256,18 +278,65 @@ func TestCheckFailuresAreQuiet(t *testing.T) {
 }
 
 func TestCheckOffline(t *testing.T) {
-	srv := newServer(t, http.StatusOK, "[]")
-	url := srv.URL
-	srv.Close()
-	c, _ := newChecker(t, "0.2.0", url)
+	srv := newServer(t, http.StatusOK, releases(t, rel("v0.2.1", false, true)))
+	closed := newServer(t, http.StatusOK, "[]")
+	offline := closed.URL
+	closed.Close()
+
+	c, now := newChecker(t, "0.2.0", offline)
 	n, err := c.Check(context.Background())
 	if err == nil || n != nil {
 		t.Fatalf("Check = %+v, %v", n, err)
+	}
+	if st, err := c.load(); err != nil || !st.LastCheck.IsZero() {
+		t.Errorf("offline check wrote lastCheck: %+v, %v", st, err)
 	}
 	called := false
 	c.Run(context.Background(), 0, func(Notice) { called = true })
 	if called {
 		t.Error("Run reported a notice while offline")
+	}
+
+	// An earlier lastCheck survives an offline start unchanged.
+	before := start.Add(-2 * Interval)
+	if err := c.save(state{LastCheck: before, Latest: "0.2.1"}); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := c.Check(context.Background()); n == nil || n.Version != "0.2.1" {
+		t.Errorf("offline with a stored answer: notice %+v", n)
+	}
+	if st, _ := c.load(); !st.LastCheck.Equal(before) {
+		t.Errorf("lastCheck = %v, want %v", st.LastCheck, before)
+	}
+
+	// Back online the same day, the check runs.
+	*now = start.Add(time.Hour)
+	c.url = srv.URL
+	if _, err := c.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if srv.hits.Load() != 1 {
+		t.Errorf("%d requests once online, want 1", srv.hits.Load())
+	}
+}
+
+func TestCheckSkipsWhenStateUnwritable(t *testing.T) {
+	srv := newServer(t, http.StatusOK, releases(t, rel("v0.2.1", false, true)))
+	c, _ := newChecker(t, "0.2.0", srv.URL)
+	// A file where the berth folder should be: nothing can be written.
+	blocker := filepath.Join(t.TempDir(), "blocker")
+	if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	c.path = filepath.Join(blocker, "berth", stateFile)
+
+	for i := range 3 {
+		if _, err := c.Check(context.Background()); err == nil {
+			t.Errorf("check %d: no error", i)
+		}
+	}
+	if got := srv.hits.Load(); got != 0 {
+		t.Errorf("%d requests without a state file, want 0", got)
 	}
 }
 
@@ -361,5 +430,64 @@ func TestRunWaitsAndStopsOnCancel(t *testing.T) {
 	c.Run(context.Background(), time.Millisecond, func(n Notice) { got = n })
 	if got.Version != "0.2.1" {
 		t.Errorf("Run found %+v", got)
+	}
+}
+
+func TestRunNoNoticeAfterCancelDuringCheck(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		cancel()
+		_, _ = w.Write([]byte(releases(t, rel("v0.2.1", false, true))))
+	}))
+	defer srv.Close()
+	c, _ := newChecker(t, "0.2.0", srv.URL)
+	// With a stored answer, Check returns a notice whatever the request did.
+	if err := c.save(state{LastCheck: start.Add(-2 * Interval), Latest: "0.2.1"}); err != nil {
+		t.Fatal(err)
+	}
+	c.Run(ctx, 0, func(n Notice) { t.Errorf("found %+v after cancel", n) })
+}
+
+func TestRunOneAtATime(t *testing.T) {
+	srv := newServer(t, http.StatusOK, releases(t, rel("v0.2.1", false, true)))
+	c, _ := newChecker(t, "0.2.0", srv.URL)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.Run(ctx, time.Hour, func(Notice) {})
+	}()
+	for !c.busy.Load() {
+		time.Sleep(time.Millisecond)
+	}
+	c.Run(context.Background(), 0, func(n Notice) { t.Errorf("second Run found %+v", n) })
+	cancel()
+	<-done
+	if srv.hits.Load() != 0 {
+		t.Errorf("%d requests while a Run was waiting", srv.hits.Load())
+	}
+}
+
+func TestRunReportsEachVersionOnce(t *testing.T) {
+	body := releases(t, rel("v0.2.1", false, true))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(body))
+	}))
+	defer srv.Close()
+	c, now := newChecker(t, "0.2.0", srv.URL)
+
+	var found []string
+	run := func() { c.Run(context.Background(), 0, func(n Notice) { found = append(found, n.Version) }) }
+	run()
+	run() // the window shown again within the day
+	*now = start.Add(Interval)
+	run() // a day later, same release
+	body = releases(t, rel("v0.3.0", false, true))
+	*now = start.Add(2 * Interval)
+	run() // a newer release
+	if want := []string{"0.2.1", "0.3.0"}; strings.Join(found, ",") != strings.Join(want, ",") {
+		t.Errorf("found %v, want %v", found, want)
 	}
 }
