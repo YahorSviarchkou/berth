@@ -552,3 +552,48 @@ section {
 .install .cards + .small {
   margin-top: 16px;
 }
+
+/* Direct downloads at the top of Install */
+
+.downloads {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px 16px;
+  margin: 0 0 8px;
+}
+
+.dl-file {
+  margin-left: 6px;
+  font-family: var(--font-mono, monospace);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  opacity: 0.8;
+}
+
+.dl-sums {
+  font-size: 0.875rem;
+}
+
+.dl-meta {
+  margin: 0 0 24px;
+}
+
+.downloads + .dl-meta[hidden] + .cards {
+  margin-top: 24px;
+}
+
+@media (max-width: 600px) {
+  .downloads .dl {
+    width: 100%;
+    height: auto;
+    min-height: 44px;
+    padding: 10px 18px;
+    white-space: normal;
+  }
+
+  .dl-file {
+    display: block;
+    margin-left: 0;
+  }
+}
