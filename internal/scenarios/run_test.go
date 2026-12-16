@@ -57,6 +57,12 @@ func (f *fakeCompose) Up(ctx context.Context, _ compose.Project, services []stri
 	return f.upErr
 }
 
+func (f *fakeCompose) UpAll(_ context.Context, _ compose.Project, onLine func(string)) error {
+	f.record("up all")
+	onLine("Container up")
+	return f.upErr
+}
+
 func (f *fakeCompose) Stop(_ context.Context, _ compose.Project, services []string, onLine func(string)) error {
 	f.record("stop " + strings.Join(services, " "))
 	onLine("Container stopped")
@@ -234,6 +240,9 @@ func TestRunnerOnePerProjectAndCancel(t *testing.T) {
 		t.Fatal(err)
 	}
 	<-f.started
+	if runs := r.Runs(); len(runs) != 1 || runs[0] != run || run.Name != sc.Name || run.Action != "up" {
+		t.Errorf("Runs = %+v, want the one %+v named %s", runs, run, sc.Name)
+	}
 	if _, err := r.Stop(sc); err == nil {
 		t.Error("a second run of the same project started")
 	}
@@ -253,12 +262,21 @@ func TestRunnerOnePerProjectAndCancel(t *testing.T) {
 	if d := rec.wait(t); d.RunID != run.ID || d.Error != ErrCancelled.Error() {
 		t.Errorf("Done = %+v, want cancelled", d)
 	}
+	if runs := r.Runs(); len(runs) != 0 {
+		t.Errorf("Runs after the end = %+v", runs)
+	}
 	// The project is free again.
 	f.block = false
 	if _, err := r.Up(sc); err != nil {
 		t.Errorf("Up after the cancel: %v", err)
 	}
 	rec.wait(t)
+}
+
+func TestShutdownWaitsPastTheGrace(t *testing.T) {
+	if shutdownWait <= compose.CancelGrace {
+		t.Errorf("shutdownWait %v must be longer than the cancel grace %v", shutdownWait, compose.CancelGrace)
+	}
 }
 
 func TestRunnerShutdown(t *testing.T) {
@@ -325,8 +343,7 @@ func TestRunnerBatches(t *testing.T) {
 }
 
 func TestRunnerUpAll(t *testing.T) {
-	withProfiles := append(slices.Clone(shop), compose.Service{Name: "debug", Profiles: []string{"tools"}})
-	f := &fakeCompose{services: withProfiles}
+	f := &fakeCompose{services: shop}
 	r, rec := newRunner(t, f)
 	p := project(t, "shop")
 	run, err := r.UpAll(p)
@@ -336,13 +353,12 @@ func TestRunnerUpAll(t *testing.T) {
 	if d := rec.wait(t); d.Error != "" || run.Action != "up-all" || run.ScenarioID != "" || run.Project != "shop" {
 		t.Errorf("Done = %+v, Run = %+v", d, run)
 	}
-	// What a plain `docker compose up -d` starts: no profiled services, and
-	// nothing is stopped.
-	if !reflect.DeepEqual(f.calls, []string{"services", "up auth cache db web worker"}) {
+	// A plain up -d: compose picks the services, nothing is read or stopped.
+	if !reflect.DeepEqual(f.calls, []string{"up all"}) {
 		t.Errorf("calls = %q", f.calls)
 	}
 
-	f = &fakeCompose{services: []compose.Service{{Name: "debug", Profiles: []string{"tools"}}}}
+	f = &fakeCompose{upErr: errors.New("every service of shop is behind a profile that is not enabled")}
 	r, rec = newRunner(t, f)
 	if _, err := r.UpAll(p); err != nil {
 		t.Fatal(err)

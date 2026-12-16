@@ -1,6 +1,7 @@
 package scenarios
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -16,8 +17,10 @@ import (
 const (
 	defaultFlushEvery = 100 * time.Millisecond
 	defaultBatchSize  = 200
-	// shutdownWait bounds how long Shutdown waits for cancelled commands.
-	shutdownWait = 5 * time.Second
+	// shutdownWait bounds how long Shutdown waits for cancelled commands:
+	// longer than a command's grace before it is killed, so no compose
+	// process is left writing into a pipe that is gone.
+	shutdownWait = compose.CancelGrace + 2*time.Second
 )
 
 // Compose is the part of the compose CLI a Runner uses; tests pass a fake.
@@ -25,6 +28,7 @@ type Compose interface {
 	Services(ctx context.Context, p compose.Project) ([]compose.Service, error)
 	Up(ctx context.Context, p compose.Project, services []string, onLine func(string)) error
 	Stop(ctx context.Context, p compose.Project, services []string, onLine func(string)) error
+	UpAll(ctx context.Context, p compose.Project, onLine func(string)) error
 }
 
 var _ Compose = (*compose.CLI)(nil)
@@ -47,7 +51,9 @@ type Done struct {
 type Run struct {
 	ID         string `json:"id"`
 	ScenarioID string `json:"scenarioId"`
-	Project    string `json:"project"`
+	// Name is the scenario's name, or the project's for Up all.
+	Name    string `json:"name"`
+	Project string `json:"project"`
 	// Action is "up", "stop" or "up-all".
 	Action string `json:"action"`
 }
@@ -102,7 +108,7 @@ func NewRunner(c Compose, onOutput func(Output), onDone func(Done)) *Runner {
 // stops the rest of the project, so a variant that takes the same port as
 // a running one can start.
 func (r *Runner) Up(sc Scenario) (Run, error) {
-	return r.start(sc.Project.Name, sc.ID, "up", func(ctx context.Context, line func(string)) error {
+	return r.start(sc.Project.Name, sc.ID, sc.Name, "up", func(ctx context.Context, line func(string)) error {
 		return r.up(ctx, sc, line)
 	})
 }
@@ -110,18 +116,36 @@ func (r *Runner) Up(sc Scenario) (Run, error) {
 // Stop stops the services of sc; the services they depend on keep running,
 // since other scenarios may share them.
 func (r *Runner) Stop(sc Scenario) (Run, error) {
-	return r.start(sc.Project.Name, sc.ID, "stop", func(ctx context.Context, line func(string)) error {
+	return r.start(sc.Project.Name, sc.ID, sc.Name, "stop", func(ctx context.Context, line func(string)) error {
 		return r.stop(ctx, sc, line)
 	})
 }
 
-// UpAll brings up project p as a plain `docker compose up -d` would: every
-// service that is not behind a profile, with what it depends on. Nothing
-// else is stopped, so it adds to what scenarios started.
+// UpAll brings up project p with a plain `docker compose up -d`: the
+// services without a profile and those of the profiles COMPOSE_PROFILES
+// enables, with what they depend on. Nothing is stopped, so it adds to what
+// scenarios started.
 func (r *Runner) UpAll(p compose.Project) (Run, error) {
-	return r.start(p.Name, "", "up-all", func(ctx context.Context, line func(string)) error {
+	return r.start(p.Name, "", p.Name, "up-all", func(ctx context.Context, line func(string)) error {
 		return r.upAll(ctx, p, line)
 	})
+}
+
+// Runs returns the runs that are going, oldest first, so a window that
+// was reloaded finds the runs it started before.
+func (r *Runner) Runs() []Run {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	out := make([]Run, 0, len(r.byProject))
+	for _, a := range r.byProject {
+		out = append(out, a.run)
+	}
+	slices.SortFunc(out, func(a, b Run) int {
+		x, _ := strconv.ParseUint(a.ID, 10, 64)
+		y, _ := strconv.ParseUint(b.ID, 10, 64)
+		return cmp.Compare(x, y)
+	})
+	return out
 }
 
 // Cancel cancels run id; it reports false when no such run is going.
@@ -151,7 +175,7 @@ func (r *Runner) Shutdown() {
 	}
 }
 
-func (r *Runner) start(project, scenarioID, action string, steps func(ctx context.Context, line func(string)) error) (Run, error) {
+func (r *Runner) start(project, scenarioID, name, action string, steps func(ctx context.Context, line func(string)) error) (Run, error) {
 	r.mu.Lock()
 	if r.ctx.Err() != nil {
 		r.mu.Unlock()
@@ -164,7 +188,7 @@ func (r *Runner) start(project, scenarioID, action string, steps func(ctx contex
 	r.next++
 	ctx, cancel := context.WithCancel(r.ctx)
 	a := &active{
-		run:    Run{ID: strconv.FormatUint(r.next, 10), ScenarioID: scenarioID, Project: project, Action: action},
+		run:    Run{ID: strconv.FormatUint(r.next, 10), ScenarioID: scenarioID, Name: name, Project: project, Action: action},
 		cancel: cancel,
 	}
 	r.byProject[project] = a
@@ -292,19 +316,6 @@ func (r *Runner) stop(ctx context.Context, sc Scenario, line func(string)) error
 }
 
 func (r *Runner) upAll(ctx context.Context, p compose.Project, line func(string)) error {
-	all, err := r.compose.Services(ctx, p)
-	if err != nil {
-		return err
-	}
-	var plain []string
-	for _, s := range all {
-		if len(s.Profiles) == 0 {
-			plain = append(plain, s.Name)
-		}
-	}
-	if len(plain) == 0 {
-		return fmt.Errorf("every service of %s is behind a profile: bring them up with a scenario", p.Name)
-	}
-	line("Bringing up every service without a profile: " + strings.Join(plain, ", "))
-	return r.compose.Up(ctx, p, plain, line)
+	line("Bringing up the project as docker compose up -d does")
+	return r.compose.UpAll(ctx, p, line)
 }

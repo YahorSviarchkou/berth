@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -39,19 +40,41 @@ func TestRunnerIntegration(t *testing.T) {
 		t.Skipf("no compose CLI: %v", err)
 	}
 
-	state := func() map[string]string {
+	// origin is the folder and the files a service's container was created
+	// from; the stand may come from another checkout.
+	type origin struct{ dir, files string }
+	containers := func() (map[string]string, map[string]origin) {
 		t.Helper()
 		cs, err := engine.Containers(ctx)
 		if err != nil {
 			t.Fatal(err)
 		}
-		out := make(map[string]string)
+		states, origins := make(map[string]string), make(map[string]origin)
 		for _, c := range cs {
 			if c.Labels["com.docker.compose.project"] == p.Name {
-				out[c.Labels["com.docker.compose.service"]] = c.State
+				svc := c.Labels["com.docker.compose.service"]
+				states[svc] = c.State
+				origins[svc] = origin{c.Labels["com.docker.compose.project.working_dir"], c.Labels["com.docker.compose.project.config_files"]}
 			}
 		}
-		return out
+		return states, origins
+	}
+	state := func() map[string]string {
+		t.Helper()
+		s, _ := containers()
+		return s
+	}
+	dcIn := func(o origin, args ...string) {
+		full := []string{"compose", "--project-name=" + p.Name, "--project-directory=" + o.dir}
+		for _, f := range strings.Split(o.files, ",") {
+			full = append(full, "--file="+f)
+		}
+		full = append(append(full, "--profile=*"), args...)
+		cmd := exec.Command("docker", full...)
+		cmd.Env = append(cmd.Environ(), "DOCKER_HOST="+api.DaemonHost())
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Errorf("docker %v: %v\n%s", full, err, out)
+		}
 	}
 	dc := func(args ...string) {
 		full := append([]string{"compose", "--project-name=" + p.Name, "--file=" + p.ConfigFiles[0], "--profile=*"}, args...)
@@ -71,7 +94,8 @@ func TestRunnerIntegration(t *testing.T) {
 		}
 		return string(out)
 	}
-	before, hadVolumes := state(), volumes() != ""
+	before, origins := containers()
+	hadVolumes := volumes() != ""
 	t.Cleanup(func() {
 		if len(before) == 0 {
 			// Volumes the test created go too; ones that were there stay.
@@ -83,11 +107,18 @@ func TestRunnerIntegration(t *testing.T) {
 			return
 		}
 		var remove, start, stop []string
-		for svc, st := range state() {
+		states, now := containers()
+		for svc, st := range states {
 			was, existed := before[svc]
 			switch {
 			case !existed:
 				remove = append(remove, svc)
+			case now[svc] != origins[svc] && origins[svc].dir != "":
+				// Recreated from this checkout: back to where it came from.
+				dcIn(origins[svc], "up", "--detach", "--no-deps", "--no-build", "--", svc)
+				if was != "running" {
+					stop = append(stop, svc)
+				}
 			case was == "running" && st != "running":
 				start = append(start, svc)
 			case was != "running" && st == "running":
@@ -170,5 +201,21 @@ func TestRunnerIntegration(t *testing.T) {
 	got = state()
 	if got["worker"] != "exited" || got["cache"] != "running" {
 		t.Errorf("after Stop: %v, want worker exited and cache still running", got)
+	}
+
+	// Up all is a plain up -d: the services without a profile come back,
+	// worker stays down.
+	if _, err := r.UpAll(p); err != nil {
+		t.Fatal(err)
+	}
+	wait("Up all")
+	got = state()
+	for _, svc := range []string{"web", "app", "logger", "cache"} {
+		if got[svc] != "running" {
+			t.Errorf("%s is %q after Up all; all: %v", svc, got[svc], got)
+		}
+	}
+	if got["worker"] == "running" {
+		t.Errorf("Up all started worker, which is behind a profile: %v", got)
 	}
 }
