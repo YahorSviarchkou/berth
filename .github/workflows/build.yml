@@ -93,9 +93,13 @@ jobs:
 
       # Production build through the Taskfile (adds -tags gtk3), then
       # bin/berth-linux-amd64.tar.gz with the binary, desktop file, icon
-      # and install scripts.
+      # and install scripts. VERSION is linked in as main.version, which
+      # `berth --version`, the tray menu and the footer show; CI builds
+      # without a version say dev.
       - name: Build the Linux tarball
-        run: wails3 task linux:tarball
+        env:
+          VERSION: ${{ inputs.version }}
+        run: wails3 task linux:tarball VERSION="${VERSION:-dev}"
 
       # The optional system-wide package, bin/berth.deb, through nfpm. The
       # binary from the step above is reused from the Go build cache.
@@ -104,7 +108,8 @@ jobs:
           # nfpm.yaml reads the maintainer from these.
           GIT_COMMITTER_NAME: ${{ github.repository_owner }}
           GIT_COMMITTER_EMAIL: ${{ github.repository_owner_id }}+${{ github.repository_owner }}@users.noreply.github.com
-        run: wails3 task linux:package
+          VERSION: ${{ inputs.version }}
+        run: wails3 task linux:package VERSION="${VERSION:-dev}"
 
       # Releases: berth-X.Y.Z-linux-amd64.tar.gz and berth_X.Y.Z_amd64.deb.
       # CI keeps berth-linux-amd64.tar.gz, the name the README gives for
