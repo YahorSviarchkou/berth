@@ -101,9 +101,9 @@
       <thead>
         <tr>
           <th scope="col" style:width="16%">Repository</th>
-          <th scope="col" style:width="12%">Tag</th>
+          <th scope="col" style:width="11%">Tag</th>
           <th scope="col" style:width="22%">Source</th>
-          <th scope="col" style:width="11%">Image ID</th>
+          <th scope="col" style:width="12%">Image ID</th>
           <th scope="col" style:width="10%">Created</th>
           <th scope="col" style:width="8%">Size</th>
           <th scope="col" style:width="16%">Used by</th>
@@ -155,11 +155,11 @@
                     <span class="mono sub ellipsis" title={img.source.path}>{img.source.path}</span>
                   {:else}
                     <span class="badge green src">Built locally</span>
-                    <span class="sub">path unknown · plain docker build</span>
+                    <span class="sub ellipsis" title="Path unknown: built with plain docker build">path unknown · plain docker build</span>
                   {/if}
                 </div>
               </td>
-              <td class="mono muted">{shortId(img.id)}</td>
+              <td class="mono muted ellipsis">{shortId(img.id)}</td>
               <td class="muted">{relativeTime(img.created)}</td>
               <td class="mono">{formatBytes(img.size)}</td>
               <td title={users.join(', ')}>
