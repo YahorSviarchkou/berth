@@ -2,6 +2,7 @@ package compose
 
 import (
 	"cmp"
+	"context"
 	"fmt"
 	"slices"
 	"strings"
@@ -342,6 +343,50 @@ func orderRows(names []string, layer map[string]int, adj map[string][]string) ma
 		sortLayer(l, adj, func(m int) bool { return m < l })
 	}
 	return row
+}
+
+// ServiceReader reads the services of a compose project; *CLI is one.
+type ServiceReader interface {
+	Services(ctx context.Context, p Project) ([]Service, error)
+}
+
+// ContainerLister lists every container; *docker.Service is one.
+type ContainerLister interface {
+	Containers(ctx context.Context) ([]docker.Container, error)
+}
+
+var (
+	_ ServiceReader   = (*CLI)(nil)
+	_ ContainerLister = (*docker.Service)(nil)
+)
+
+// ProjectGraph returns the dependency graph of project p from what docker
+// compose config resolves. When that fails, as when the compose files have
+// moved, it reads the depends_on labels of the project's containers
+// instead and puts the error in Reason; with no container to read either,
+// it returns the error of config.
+func ProjectGraph(ctx context.Context, sr ServiceReader, cl ContainerLister, p Project) (Graph, error) {
+	services, err := sr.Services(ctx, p)
+	if err == nil {
+		g := BuildGraph(services)
+		g.Source = GraphFromCompose
+		return g, nil
+	}
+	if ctx.Err() != nil {
+		return Graph{}, ctx.Err()
+	}
+	cs, lerr := cl.Containers(ctx)
+	if lerr != nil {
+		return Graph{}, err
+	}
+	services = LabelServices(p.Name, cs)
+	if len(services) == 0 {
+		return Graph{}, err
+	}
+	g := BuildGraph(services)
+	g.Source = GraphFromLabels
+	g.Reason = err.Error()
+	return g, nil
 }
 
 // LabelServices reads the services of project from the depends_on labels

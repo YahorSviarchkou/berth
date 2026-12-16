@@ -1,6 +1,8 @@
 package compose
 
 import (
+	"context"
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
@@ -228,5 +230,69 @@ func TestLabelServices(t *testing.T) {
 	g := BuildGraph(got)
 	if l := strings.Join(layout(g), " "); l != "api:0:0 cache:0:1:undefined web:1:0" {
 		t.Errorf("label graph layout %s", l)
+	}
+}
+
+type fakeServices struct {
+	services []Service
+	err      error
+}
+
+func (f fakeServices) Services(context.Context, Project) ([]Service, error) { return f.services, f.err }
+
+type fakeContainers struct {
+	cs    []docker.Container
+	err   error
+	calls *int
+}
+
+func (f fakeContainers) Containers(context.Context) ([]docker.Container, error) {
+	if f.calls != nil {
+		*f.calls++
+	}
+	return f.cs, f.err
+}
+
+func TestProjectGraph(t *testing.T) {
+	p := Project{Name: "shop", WorkingDir: "/srv/shop"}
+	ctx := context.Background()
+	labelled := []docker.Container{{Labels: map[string]string{
+		labelProject: "shop", labelService: "web", labelDependsOn: "db:service_healthy:false",
+	}}}
+	configErr := errors.New("compose file not found: /srv/shop/compose.yaml")
+
+	// Compose answers: the containers are not read.
+	calls := 0
+	g, err := ProjectGraph(ctx, fakeServices{services: []Service{svc("db"), svc("web", dep("db", ConditionHealthy, false))}},
+		fakeContainers{cs: labelled, calls: &calls}, p)
+	if err != nil || g.Source != GraphFromCompose || g.Reason != "" || len(g.Nodes) != 2 || calls != 0 {
+		t.Errorf("compose: %+v, %v, %d container reads", g, err, calls)
+	}
+	if e := g.Edges[0]; e.From != "db" || e.To != "web" || e.Condition != ConditionHealthy || e.Required {
+		t.Errorf("compose edge %+v", e)
+	}
+
+	// Config fails: the labels stand in, with the reason.
+	g, err = ProjectGraph(ctx, fakeServices{err: configErr}, fakeContainers{cs: labelled}, p)
+	if err != nil || g.Source != GraphFromLabels || g.Reason != configErr.Error() {
+		t.Fatalf("labels: %+v, %v", g, err)
+	}
+	if l := strings.Join(layout(g), " "); l != "db:0:0:undefined web:1:0" {
+		t.Errorf("labels layout %s", l)
+	}
+
+	// Nothing to read either: the error of config.
+	if _, err := ProjectGraph(ctx, fakeServices{err: configErr}, fakeContainers{}, p); err != configErr {
+		t.Errorf("no containers: err %v, want %v", err, configErr)
+	}
+	if _, err := ProjectGraph(ctx, fakeServices{err: configErr}, fakeContainers{err: errors.New("down")}, p); err != configErr {
+		t.Errorf("list fails: err %v, want %v", err, configErr)
+	}
+
+	// Cancelled: no fallback.
+	cctx, cancel := context.WithCancel(ctx)
+	cancel()
+	if _, err := ProjectGraph(cctx, fakeServices{err: context.Canceled}, fakeContainers{cs: labelled}, p); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled: err %v", err)
 	}
 }
