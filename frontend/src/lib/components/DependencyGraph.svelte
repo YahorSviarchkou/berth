@@ -7,6 +7,7 @@
 -->
 <script lang="ts">
   import type { CancellablePromise } from '@wailsio/runtime'
+  import { untrack } from 'svelte'
   import { App } from '../../../bindings/github.com/YahorSviarchkou/berth'
   import type { Graph, GraphEdge, GraphNode, Project } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
   import { stateTone } from '../containers'
@@ -61,6 +62,9 @@
   async function load() {
     void call?.cancel()
     loading = true
+    // The services with containers this load sees; a change while it runs
+    // loads again after it.
+    loadedKey = untrack(() => serviceKey)
     const c = App.ProjectGraph(project)
     call = c
     try {
@@ -89,18 +93,27 @@
   let loadedKey = ''
   $effect(() => {
     const key = serviceKey
-    if (graph?.source !== 'labels' || loading) {
-      loadedKey = key
-      return
-    }
-    if (key !== loadedKey) {
-      loadedKey = key
-      void load()
-    }
+    if (loading || graph?.source !== 'labels') return
+    if (key !== loadedKey) void load()
   })
 
   const nodes = $derived(graph?.nodes ?? [])
   const edges = $derived(graph?.edges ?? [])
+
+  // Read from compose, the graph is read once; a container of a service it
+  // does not know means the compose files changed: read them again, once
+  // for each such set of services.
+  const unknownKey = $derived.by(() => {
+    const known = new Set(nodes.map((n) => n.service))
+    return [...byService.keys()].filter((s) => !known.has(s)).sort().join(',')
+  })
+  let reloadedFor = ''
+  $effect(() => {
+    const key = unknownKey
+    if (loading || graph?.source !== 'compose' || key === '' || key === reloadedFor) return
+    reloadedFor = key
+    void load()
+  })
 
   const oneShot = $derived(new Set(edges.filter((e) => e.condition === conditionCompleted).map((e) => e.from)))
   const live = $derived(new Map(nodes.map((n) => [n.service, liveOf(byService.get(n.service), oneShot.has(n.service))])))
@@ -211,17 +224,34 @@
   const ready = $derived(nodes.length > 0 && viewW > 0 && viewH > 0)
 
   // Fit when the graph first shows and when the view resizes, until the
-  // user moves it. Live updates change no geometry, so they never refit.
+  // user moves it; after that only keep the graph in sight. Live updates
+  // change no geometry, so they move nothing.
   $effect(() => {
     if (!ready) return
-    const next = fitView(geometry.width, geometry.height, viewW, viewH)
-    if (!moved) view = next
+    const w = geometry.width
+    const h = geometry.height
+    const vw = viewW
+    const vh = viewH
+    untrack(() => {
+      if (!moved) {
+        show(fitView(w, h, vw, vh), false)
+        return
+      }
+      show(keepInView(view, w, h, vw, vh), false)
+    })
   })
+
+  // Sets the view; animate only when it changes, so a transition that
+  // never starts cannot leave smooth on.
+  function show(v: View, animate: boolean) {
+    if (v.k === view.k && v.x === view.x && v.y === view.y) return
+    smooth = animate
+    view = v
+  }
 
   function setView(v: View, animate: boolean) {
     moved = true
-    smooth = animate
-    view = keepInView(v, geometry.width, geometry.height, viewW, viewH)
+    show(keepInView(v, geometry.width, geometry.height, viewW, viewH), animate)
   }
 
   const zoomBy = (f: number) => setView(zoomAround(view, view.k * f, viewW / 2, viewH / 2), true)
@@ -231,8 +261,7 @@
   // Fit hands the view back to the window: a resize fits again.
   function fit() {
     moved = false
-    smooth = true
-    view = fitView(geometry.width, geometry.height, viewW, viewH)
+    show(fitView(geometry.width, geometry.height, viewW, viewH), true)
   }
 
   // Ctrl or Cmd with the wheel zooms around the cursor; a touchpad pinch
@@ -272,8 +301,9 @@
   let swallowClick = false
 
   function onPointerDown(e: PointerEvent) {
-    if (e.button !== 0 || !ready || (e.target as Element).closest('.zoom')) return
+    if (e.button !== 0 || !ready) return
     swallowClick = false
+    if ((e.target as Element).closest('.zoom')) return
     drag = { id: e.pointerId, sx: e.clientX, sy: e.clientY, x: view.x, y: view.y, on: false }
     window.addEventListener('pointermove', onPointerMove)
     window.addEventListener('pointerup', endDrag)
@@ -292,7 +322,13 @@
 
   function endDrag(e: PointerEvent) {
     if (!drag || e.pointerId !== drag.id) return
-    swallowClick = drag.on
+    // The click that follows this pointerup, if any, comes in the same
+    // task; one that never comes (the drag ended outside) must not eat the
+    // next real click.
+    if (drag.on) {
+      swallowClick = true
+      setTimeout(() => (swallowClick = false), 0)
+    }
     drag = null
     dragging = false
     stopDrag()
@@ -307,7 +343,8 @@
   $effect(() => stopDrag)
 
   function onClickCapture(e: MouseEvent) {
-    if (!swallowClick) return
+    // detail 0: Enter or Space on a node, never part of a drag.
+    if (!swallowClick || e.detail === 0) return
     swallowClick = false
     e.stopPropagation()
     e.preventDefault()
@@ -376,6 +413,16 @@
     if (dx !== 0 || dy !== 0) panBy(dx, dy)
   }
 
+  // Keyboard focus follows the chain and brings the node into view; focus
+  // from a click would pan under a starting drag.
+  function keyboardFocus(el: HTMLElement): boolean {
+    try {
+      return el.matches(':focus-visible')
+    } catch {
+      return true
+    }
+  }
+
   function openNode(l: Live) {
     if (!l.container) return
     const id = l.container.id
@@ -408,8 +455,24 @@
         {#if graph && nodes.length > 0}<span class="count">{counts.up} of {counts.all} up</span>{/if}
       </p>
     </div>
+    <button
+      class="ib"
+      aria-label="Reload"
+      title="Read the compose files again"
+      disabled={loading}
+      onclick={() => void load()}
+    >
+      {#if loading && graph}<Spinner />{:else}<Icon name="restart" size={15} />{/if}
+    </button>
     <button class="ib" aria-label="Close" title="Close" onclick={close}><Icon name="close" /></button>
   </div>
+
+  {#if loadError}
+    <div class="banner failed" role="alert">
+      <span class="grow">{graph ? `Could not read the graph again: ${loadError}` : loadError}</span>
+      <button class="btn small" disabled={loading} onclick={() => void load()}>Retry</button>
+    </div>
+  {/if}
 
   {#if graph?.warning}
     <p class="banner warn" role="alert">{graph.warning}</p>
@@ -442,8 +505,8 @@
   >
     {#if loading && !graph}
       <div class="empty"><Spinner /> Reading the compose project…</div>
-    {:else if loadError && !graph}
-      <div class="load-error">{loadError}</div>
+    {:else if !graph}
+      <div class="empty">No graph to show.</div>
     {:else if nodes.length === 0}
       <div class="empty">This project defines no services.</div>
     {:else}
@@ -453,7 +516,9 @@
         style:width="{geometry.width}px"
         style:height="{geometry.height}px"
         style:transform="translate({view.x}px, {view.y}px) scale({view.k})"
-        ontransitionend={() => (smooth = false)}
+        ontransitionend={(e) => {
+          if (e.target === e.currentTarget && e.propertyName === 'transform') smooth = false
+        }}
       >
         <svg width={geometry.width} height={geometry.height} aria-hidden="true">
           <defs>
@@ -523,7 +588,8 @@
             aria-disabled={l.container === null}
             onmouseenter={() => (pointed = n.service)}
             onmouseleave={() => (pointed = null)}
-            onfocus={() => {
+            onfocus={(e) => {
+              if (!keyboardFocus(e.currentTarget)) return
               focused = n.service
               reveal(n.service)
             }}
@@ -624,6 +690,21 @@
     font-size: 12px;
   }
 
+  .banner.failed {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    border-color: var(--border-danger);
+    background: var(--bg-danger);
+    color: var(--error-text);
+  }
+
+  .banner .grow {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+
   .banner.warn {
     border-color: var(--badge-amber-bg);
     background: var(--badge-amber-bg);
@@ -665,8 +746,7 @@
     cursor: grabbing;
   }
 
-  .canvas > .empty,
-  .canvas > .load-error {
+  .canvas > .empty {
     margin: 16px;
     display: flex;
     align-items: center;
