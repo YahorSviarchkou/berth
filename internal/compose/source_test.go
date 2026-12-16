@@ -26,32 +26,32 @@ func TestImageSource(t *testing.T) {
 		{
 			name: "official image",
 			img:  docker.Image{RepoDigests: []string{"postgres@sha256:abc", "postgres@sha256:def"}},
-			want: Source{Kind: "registry", Registry: "docker.io/library/postgres"},
+			want: Source{Kind: "registry", Registry: "docker.io/library/postgres", Host: "docker.io"},
 		},
 		{
 			name: "docker hub user image",
 			img:  docker.Image{RepoDigests: []string{"dpage/pgadmin4@sha256:abc"}},
-			want: Source{Kind: "registry", Registry: "docker.io/dpage/pgadmin4"},
+			want: Source{Kind: "registry", Registry: "docker.io/dpage/pgadmin4", Host: "docker.io"},
 		},
 		{
 			name: "other registry",
 			img:  docker.Image{RepoDigests: []string{"ghcr.io/x/y@sha256:abc"}},
-			want: Source{Kind: "registry", Registry: "ghcr.io/x/y"},
+			want: Source{Kind: "registry", Registry: "ghcr.io/x/y", Host: "ghcr.io"},
 		},
 		{
 			name: "registry with port",
 			img:  docker.Image{RepoDigests: []string{"localhost:5000/app@sha256:abc"}},
-			want: Source{Kind: "registry", Registry: "localhost:5000/app"},
+			want: Source{Kind: "registry", Registry: "localhost:5000/app", Host: "localhost:5000"},
 		},
 		{
 			name: "explicit docker hub",
 			img:  docker.Image{RepoDigests: []string{"index.docker.io/redis@sha256:abc"}},
-			want: Source{Kind: "registry", Registry: "docker.io/library/redis"},
+			want: Source{Kind: "registry", Registry: "docker.io/library/redis", Host: "docker.io"},
 		},
 		{
 			name: "digest wins over compose labels",
 			img:  docker.Image{RepoDigests: []string{"redis@sha256:abc"}, Labels: composeLabels("fixture", "string-build")},
-			want: Source{Kind: "registry", Registry: "docker.io/library/redis"},
+			want: Source{Kind: "registry", Registry: "docker.io/library/redis", Host: "docker.io"},
 		},
 		{
 			name: "built by compose",

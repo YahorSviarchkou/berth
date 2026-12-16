@@ -9,7 +9,7 @@
   import { isStopped } from '../lib/containers'
   import { docker } from '../lib/docker.svelte'
   import { abbreviateHome, dirname, formatBytes, relativeTime, shortId } from '../lib/format'
-  import { fullName, imageLabel, isUntagged, registryLabel } from '../lib/images'
+  import { imageLabel, isUntagged, registryLabel } from '../lib/images'
   import { href } from '../lib/router.svelte'
   import { attempt, confirm } from '../lib/ui.svelte'
 
@@ -128,8 +128,8 @@
               <td>
                 <div class="source">
                   {#if img.source.kind === 'registry'}
-                    <span class="badge blue src">{registryLabel(img.source.registry)}</span>
-                    <span class="mono sub ellipsis" title={fullName(img)}>{fullName(img)}</span>
+                    <span class="badge blue src">{registryLabel(img.source.host)}</span>
+                    <span class="mono sub ellipsis" title={img.source.registry}>{img.source.registry}</span>
                   {:else if img.source.kind === 'compose'}
                     <span class="badge green src">Built locally · compose</span>
                     {#if img.source.path}

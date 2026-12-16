@@ -49,6 +49,12 @@ export interface Source {
     "registry": string;
 
     /**
+     * Host is the registry host of Registry, its first path segment:
+     * docker.io, ghcr.io, localhost:5000.
+     */
+    "host": string;
+
+    /**
      * Path is the Dockerfile path for Kind "compose" (empty when the compose
      * files do not tell it), or the org.opencontainers.image.source value
      * for Kind "label".

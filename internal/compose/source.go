@@ -21,6 +21,9 @@ type Source struct {
 	// Registry is the full repository name for Kind "registry", with the
 	// registry host: docker.io/library/postgres, ghcr.io/owner/app.
 	Registry string `json:"registry"`
+	// Host is the registry host of Registry, its first path segment:
+	// docker.io, ghcr.io, localhost:5000.
+	Host string `json:"host"`
 	// Path is the Dockerfile path for Kind "compose" (empty when the compose
 	// files do not tell it), or the org.opencontainers.image.source value
 	// for Kind "label".
@@ -55,7 +58,9 @@ func imageSources(imgs []docker.Image, projects map[string]Project, fs *files) [
 func imageSource(img docker.Image, projects map[string]Project, fs *files) Source {
 	if len(img.RepoDigests) > 0 {
 		repo, _, _ := strings.Cut(img.RepoDigests[0], "@")
-		return Source{Kind: kindRegistry, Registry: normalizeRepository(repo)}
+		full := normalizeRepository(repo)
+		host, _, _ := strings.Cut(full, "/")
+		return Source{Kind: kindRegistry, Registry: full, Host: host}
 	}
 	project, service := img.Labels[labelProject], img.Labels[labelService]
 	if project != "" && service != "" {
