@@ -67,6 +67,10 @@
     return (g.containers ?? []).filter((c) => isRunning(c.state))
   }
 
+  function busyIn(g: Group): boolean {
+    return (g.containers ?? []).some((c) => busy.has(c.id))
+  }
+
   async function act(ids: string[], call: () => Promise<unknown>) {
     for (const id of ids) busy.add(id)
     await attempt(call)
@@ -147,14 +151,14 @@
           <div class="grow"></div>
           <button
             class="btn"
-            disabled={running.length === 0}
+            disabled={running.length === 0 || busyIn(group)}
             onclick={() => act(running.map((c) => c.id), () => App.RestartContainers(running.map((c) => c.id)))}
           >
             <Icon name="restart" size={14} />Restart all
           </button>
           <button
             class="btn"
-            disabled={running.length === 0}
+            disabled={running.length === 0 || busyIn(group)}
             onclick={() => act(running.map((c) => c.id), () => App.StopContainers(running.map((c) => c.id)))}
           >
             <Icon name="stop" size={14} />Stop all
