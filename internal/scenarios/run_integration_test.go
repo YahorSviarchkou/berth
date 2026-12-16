@@ -14,8 +14,10 @@ import (
 	"github.com/YahorSviarchkou/berth/internal/docker"
 )
 
-// TestRunnerIntegration runs an exclusive scenario on the berth-dev stand
-// only, and puts the stand back as it found it.
+// TestRunnerIntegration runs the compose CLI and an exclusive scenario on
+// the berth-dev stand only, and puts the stand back as it found it. It is
+// the only integration test that changes the stand: Go runs the tests of
+// different packages at the same time.
 func TestRunnerIntegration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
 	t.Cleanup(cancel)
@@ -78,23 +80,47 @@ func TestRunnerIntegration(t *testing.T) {
 		}
 	})
 
+	// Every service, those behind profiles too, with its dependencies.
+	svcs, err := cli.Services(ctx, p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	byName := make(map[string]compose.Service)
+	for _, s := range svcs {
+		byName[s.Name] = s
+	}
+	for _, name := range []string{"web", "cache", "app", "logger", "worker"} {
+		if _, ok := byName[name]; !ok {
+			t.Errorf("Services misses %s: %+v", name, svcs)
+		}
+	}
+	if w := byName["worker"]; !slices.Equal(w.Profiles, []string{"tools"}) || !slices.Equal(w.DependsOn, []string{"cache"}) {
+		t.Errorf("worker = %+v, want profile tools and dependency cache", w)
+	}
+
 	done := make(chan Done, 1)
 	var lines []string
 	r := NewRunner(cli, func(o Output) { lines = append(lines, o.Lines...) }, func(d Done) { done <- d })
 	t.Cleanup(r.Shutdown)
 
+	wait := func(what string) {
+		t.Helper()
+		select {
+		case d := <-done:
+			if d.Error != "" {
+				t.Fatalf("%s: %s\n%q", what, d.Error, lines)
+			}
+		case <-ctx.Done():
+			t.Fatalf("%s did not end", what)
+		}
+	}
+
+	// worker sits behind a profile and needs cache; the others must stop.
 	sc := Scenario{ID: "it", Name: "worker only", Project: p, Services: []string{"worker", "gone"}, StopOthers: true}
 	if _, err := r.Up(sc); err != nil {
 		t.Fatal(err)
 	}
-	select {
-	case d := <-done:
-		if d.Error != "" {
-			t.Fatalf("Up: %s\n%q", d.Error, lines)
-		}
-	case <-ctx.Done():
-		t.Fatal("Up did not end")
-	}
+	wait("Up")
 
 	got := state()
 	for svc, want := range map[string]string{"worker": "running", "cache": "running"} {
@@ -109,5 +135,15 @@ func TestRunnerIntegration(t *testing.T) {
 	}
 	if !slices.Contains(lines, "Skipped, not in the compose files: gone") {
 		t.Errorf("output does not say gone was skipped: %q", lines)
+	}
+
+	// Stop takes the scenario's own services only.
+	if _, err := r.Stop(sc); err != nil {
+		t.Fatal(err)
+	}
+	wait("Stop")
+	got = state()
+	if got["worker"] != "exited" || got["cache"] != "running" {
+		t.Errorf("after Stop: %v, want worker exited and cache still running", got)
 	}
 }
