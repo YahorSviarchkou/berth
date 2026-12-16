@@ -61,7 +61,60 @@ func TestExportLogFileRemovesPartialFile(t *testing.T) {
 	if path != "" {
 		t.Errorf("path = %q, want empty", path)
 	}
-	if _, err := os.Stat(filepath.Join(dir, "web.log")); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("partial file left behind: %v", err)
+	if entries, _ := os.ReadDir(dir); len(entries) != 0 {
+		t.Errorf("files left behind: %v", entries)
+	}
+}
+
+func writeText(text string) func(w io.Writer) error {
+	return func(w io.Writer) error {
+		_, err := fmt.Fprint(w, text)
+		return err
+	}
+}
+
+func TestExportLogFileKeepsEarlierExports(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "web.log"), []byte("first"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "web-2.log"), []byte("second"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	path, err := exportLogFile(dir, "web.log", writeText("third"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dir, "web-3.log"); path != want {
+		t.Errorf("path = %q, want %q", path, want)
+	}
+	for name, want := range map[string]string{"web.log": "first", "web-2.log": "second", "web-3.log": "third"} {
+		if data, err := os.ReadFile(filepath.Join(dir, name)); err != nil || string(data) != want {
+			t.Errorf("%s = %q, %v; want %q", name, data, err, want)
+		}
+	}
+
+	// A failed export touches none of them.
+	if _, err := exportLogFile(dir, "web.log", func(w io.Writer) error { return errors.New("gone") }); err == nil {
+		t.Fatal("want an error")
+	}
+	if entries, _ := os.ReadDir(dir); len(entries) != 3 {
+		t.Errorf("files after a failed export: %v", entries)
+	}
+}
+
+func TestExportLogFileWritesNoPartialTarget(t *testing.T) {
+	dir := t.TempDir()
+	_, err := exportLogFile(dir, "web.log", func(w io.Writer) error {
+		fmt.Fprint(w, "half")
+		// While the log is written, the export name must not exist yet.
+		if _, err := os.Stat(filepath.Join(dir, "web.log")); !errors.Is(err, os.ErrNotExist) {
+			t.Errorf("web.log exists before the export finished: %v", err)
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
 	}
 }
