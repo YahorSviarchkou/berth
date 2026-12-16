@@ -707,27 +707,7 @@ func (a *App) ProjectGraph(ctx context.Context, project compose.Project) (compos
 	if err := a.ready(); err != nil {
 		return compose.Graph{}, err
 	}
-	services, err := a.compose.Services(ctx, project)
-	if err == nil {
-		g := compose.BuildGraph(services)
-		g.Source = compose.GraphFromCompose
-		return g, nil
-	}
-	if ctx.Err() != nil {
-		return compose.Graph{}, ctx.Err()
-	}
-	cs, lerr := a.docker.Containers(ctx)
-	if lerr != nil {
-		return compose.Graph{}, err
-	}
-	services = compose.LabelServices(project.Name, cs)
-	if len(services) == 0 {
-		return compose.Graph{}, err
-	}
-	g := compose.BuildGraph(services)
-	g.Source = compose.GraphFromLabels
-	g.Reason = err.Error()
-	return g, nil
+	return compose.ProjectGraph(ctx, a.compose, a.docker, project)
 }
 
 // RunScenario brings up the services of scenario id and returns the ID of
