@@ -229,6 +229,7 @@
   // Keep the newest line in view while following, unless the user scrolled up.
   $effect(() => {
     void view
+    void notice
     if (!pane || !follow || !stick) return
     pane.scrollTop = pane.scrollHeight
     scrollTop = pane.scrollTop
