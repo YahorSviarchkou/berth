@@ -10,16 +10,17 @@
   import PortLinks from '../lib/components/PortLinks.svelte'
   import RemoveProjectDialog, { type RemoveProjectChoice } from '../lib/components/RemoveProjectDialog.svelte'
   import AppMenu from '../lib/components/AppMenu.svelte'
+  import GroupHeader from '../lib/components/GroupHeader.svelte'
   import GroupMenu from '../lib/components/GroupMenu.svelte'
   import SearchBox from '../lib/components/SearchBox.svelte'
   import StatusDot from '../lib/components/StatusDot.svelte'
   import VirtualRows from '../lib/components/VirtualRows.svelte'
   import { isRunning, isStopped, listStatus, publishedPorts, stateTone } from '../lib/containers'
   import { docker } from '../lib/docker.svelte'
-  import { abbreviateHome, formatBytes, formatPercent, relativeTo } from '../lib/format'
+  import { formatBytes, formatPercent } from '../lib/format'
   import { projects } from '../lib/projects.svelte'
   import { href, router } from '../lib/router.svelte'
-  import { attempt, copyText, toasts } from '../lib/ui.svelte'
+  import { attempt, toasts } from '../lib/ui.svelte'
 
   type Filter = 'all' | 'running' | 'stopped'
 
@@ -172,67 +173,30 @@
     {@const folded = isCollapsed(group)}
     {@const use = folded ? usage(group) : null}
     <section data-group={group.standalone ? undefined : group.project.name}>
-      <div class="group-head" class:folded>
-        <div class="titles">
-          <div class="title-line">
-            <button
-              class="toggle"
-              aria-expanded={!folded}
-              aria-label="{folded ? 'Expand' : 'Collapse'} {name}"
-              title={searching ? 'Clear the search to collapse groups' : undefined}
-              disabled={searching}
-              onclick={() => setCollapsed([group], !folded)}
-            >
-              <span class="chevron"><Icon name="chevron" size={14} /></span>
-              <span class="group-name">{name}</span>
-            </button>
-            {#if group.standalone}
-              <span class="muted small">{rows.length} {rows.length === 1 ? 'container' : 'containers'}</span>
-            {:else}
-              <span class="muted small">
-                {#if group.app}<span class="badge blue kind" title="Built from a Dockerfile by Berth">Dockerfile</span>{:else}compose ·{/if}
-                {running.length} of {(group.containers ?? []).length} running
-              </span>
-            {/if}
-            {#if use}
-              <span class="usage mono small" title="CPU and memory of the running containers">
-                CPU {formatPercent(use.cpu)} · {formatBytes(use.mem)}
-              </span>
-            {/if}
-          </div>
-          {#if !group.standalone && (files.length > 0 || group.project.workingDir)}
-            <div class="files">
-              <Icon name="file" size={13} />
-              {#if files.length > 0}
-                {#each files as f, i (f)}
-                  {#if i > 0}<span>+</span>{/if}
-                  <span class="mono path" title={f}>
-                    {i === 0 ? abbreviateHome(f) : abbreviateHome(relativeTo(group.project.workingDir, f))}
-                  </span>
-                {/each}
-                {@const what = group.app ? 'Dockerfile path' : 'compose file path'}
-                <button class="sib" aria-label="Copy {what}" title="Copy {what}" onclick={() => copyText(files.join(' '))}>
-                  <Icon name="copy" size={13} />
-                </button>
-              {:else}
-                <span class="mono path">{abbreviateHome(group.project.workingDir)}</span>
-              {/if}
-              {#if group.project.workingDir}
-                <button
-                  class="sib"
-                  aria-label="Open project folder"
-                  title="Open project folder"
-                  onclick={() => attempt(() => App.OpenFolder(group.project.workingDir))}
-                >
-                  <Icon name="folder" size={13} />
-                </button>
-              {/if}
-            </div>
+      <GroupHeader
+        {name}
+        kind={group.standalone ? 'none' : group.app ? 'dockerfile' : 'compose'}
+        state={group.standalone
+          ? `${rows.length} ${rows.length === 1 ? 'container' : 'containers'}`
+          : `${running.length} of ${(group.containers ?? []).length} running`}
+        files={group.standalone ? [] : files}
+        workingDir={group.standalone ? '' : group.project.workingDir}
+        collapse={{
+          folded,
+          disabled: searching,
+          title: searching ? 'Clear the search to collapse groups' : undefined,
+          ontoggle: () => setCollapsed([group], !folded),
+        }}
+      >
+        {#snippet extra()}
+          {#if use}
+            <span class="usage mono small" title="CPU and memory of the running containers">
+              CPU {formatPercent(use.cpu)} · {formatBytes(use.mem)}
+            </span>
           {/if}
-        </div>
-        {#if !group.standalone}
-          <!-- One primary action that follows the state; the rest is in the menu. -->
-          <div class="group-actions">
+        {/snippet}
+        {#snippet actions()}
+          {#if !group.standalone}
             {#if running.length > 0}
               <button
                 class="btn"
@@ -271,9 +235,9 @@
                 onremove={() => askRemove(group)}
               />
             {/if}
-          </div>
-        {/if}
-      </div>
+          {/if}
+        {/snippet}
+      </GroupHeader>
 
       {#if !folded}
         <div class="scroll-x">
@@ -347,113 +311,13 @@
     padding: 0 20px 20px;
   }
 
-  .group-head {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-    margin-bottom: 8px;
-  }
-
-  .group-head.folded {
-    margin-bottom: 0;
-  }
-
-  .titles {
-    flex: 1 1 auto;
-    display: flex;
-    flex-direction: column;
-    gap: 4px;
-    min-width: 0;
-  }
-
-  .title-line {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 10px;
-  }
-
-  .toggle {
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    margin-left: -4px;
-    padding: 2px 6px 2px 2px;
-    border: 0;
-    border-radius: var(--radius-small);
-    background: transparent;
-    color: var(--text);
-    cursor: pointer;
-  }
-
-  .toggle:hover:not(:disabled) {
-    background: var(--bg-hover);
-    color: var(--text-strong);
-  }
-
-  .toggle:disabled {
-    cursor: default;
-  }
-
-  .chevron {
-    display: inline-flex;
-    color: var(--text-muted);
-    transition: transform 120ms ease;
-  }
-
-  .toggle[aria-expanded='true'] .chevron {
-    transform: rotate(90deg);
-  }
-
-  .toggle:disabled .chevron {
-    opacity: 0.45;
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .chevron {
-      transition: none;
-    }
-  }
-
-  .group-actions {
-    display: flex;
-    align-items: center;
-    gap: 8px;
-    margin-left: auto;
-  }
-
   .usage {
     margin-left: auto;
     color: var(--text-secondary);
   }
 
-  .group-name {
-    font-weight: 600;
-    font-size: 14px;
-  }
-
   .small {
     font-size: 12px;
-  }
-
-  .kind {
-    padding: 0 6px;
-    font-size: 11px;
-  }
-
-  .files {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-    font-size: 12px;
-    color: var(--text-muted);
-  }
-
-  .files .path {
-    color: var(--text-secondary);
-    overflow-wrap: anywhere;
   }
 
   .scroll-x {

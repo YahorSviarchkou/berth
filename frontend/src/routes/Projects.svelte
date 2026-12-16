@@ -4,14 +4,17 @@
   (or a file dropped onto the window) adds a compose file or a Dockerfile.
 -->
 <script lang="ts">
-  import type { Project } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
   import type { Scenario } from '../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
+  import { SvelteMap } from 'svelte/reactivity'
+  import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
   import AppMenu from '../lib/components/AppMenu.svelte'
+  import GroupHeader from '../lib/components/GroupHeader.svelte'
   import Icon from '../lib/components/Icon.svelte'
+  import PortLinks from '../lib/components/PortLinks.svelte'
   import ProjectMenu from '../lib/components/ProjectMenu.svelte'
   import Spinner from '../lib/components/Spinner.svelte'
-  import { isRunning } from '../lib/containers'
-  import { abbreviateHome } from '../lib/format'
+  import { isRunning, publishedPorts } from '../lib/containers'
+  import { relativeTime } from '../lib/format'
   import { projects } from '../lib/projects.svelte'
   import { scenarios, serviceStates } from '../lib/scenarios.svelte'
 
@@ -41,18 +44,31 @@
     return { known, up, missing: (sc.services ?? []).length - known }
   }
 
-  // "2 of 5 running", "down", "not created".
+  // "2 of 5 running", "stopped", "not created".
   function projectState(name: string): { text: string; up: number; total: number } {
     const cs = projects.containersOf(name)
     const up = cs.filter((c) => isRunning(c.state)).length
-    if (cs.length === 0) return { text: 'Not created', up, total: 0 }
-    if (up === 0) return { text: 'Stopped', up, total: cs.length }
-    return { text: cs.length === 1 ? 'Running' : `${up} of ${cs.length} running`, up, total: cs.length }
+    if (cs.length === 0) return { text: 'not created', up, total: 0 }
+    if (up === 0) return { text: 'stopped', up, total: cs.length }
+    return { text: cs.length === 1 ? 'running' : `${up} of ${cs.length} running`, up, total: cs.length }
   }
 
-  function files(p: Project): string {
-    const list = p.configFiles ?? []
-    return list.length > 0 ? list.map((f) => abbreviateHome(f)).join(' + ') : abbreviateHome(p.workingDir)
+  // Whether an app's Dockerfile changed since its last build: read once per
+  // build while the screen is open, nothing watches the file.
+  const stale = new SvelteMap<string, boolean>()
+  $effect(() => {
+    for (const app of projects.apps) {
+      const key = `${app.id}:${app.builtAt}`
+      if (!app.builtAt || stale.has(key)) continue
+      stale.set(key, false)
+      App.AppStale(app.id)
+        .then((v) => stale.set(key, v))
+        .catch(() => {})
+    }
+  })
+
+  function appPorts(name: string) {
+    return projects.containersOf(name).flatMap((c) => publishedPorts(c.ports))
   }
 
   function reload() {
@@ -88,97 +104,82 @@
   {/if}
 
   {#if composeProjects.length > 0}
-    <h2 class="kind">Compose projects</h2>
+    <h2 class="kind">Compose projects · {composeProjects.length}</h2>
   {/if}
   {#each composeProjects as p (p.name)}
     {@const busy = scenarios.busy(p.name)}
     {@const items = scenarios.of(p.name)}
     {@const st = projectState(p.name)}
     <section>
-      <div class="head">
-        <span class="name-col">
-          <span class="group-name" title={p.name}>{p.name}</span>
-          <span class="muted small">{st.text}</span>
-        </span>
-        <span class="mono path" title={(p.configFiles ?? []).join('\n') || p.workingDir}>{files(p)}</span>
-        <div class="actions">
-          <button class="btn primary-action" disabled={busy} title={busy ? 'A run of this project is going' : upAllTitle} onclick={() => scenarios.upAll(p)}>
+      <GroupHeader name={p.name} state={st.text} files={p.configFiles ?? []} workingDir={p.workingDir}>
+        {#snippet actions()}
+          <button class="btn" disabled={busy} title={busy ? 'A run of this project is going' : upAllTitle} onclick={() => scenarios.upAll(p)}>
             <Icon name="play" size={14} />Up all
           </button>
           <ProjectMenu project={p} created={st.total > 0} />
-        </div>
-      </div>
+        {/snippet}
+      </GroupHeader>
 
-      {#if items.length > 0}
-        <div class="scroll-x">
-          <table class="t">
-            <thead>
-              <tr>
-                <th scope="col" style:width="26%">Scenario</th>
-                <th scope="col" style:width="38%">Services</th>
-                <th scope="col" style:width="16%">Running</th>
-                <th scope="col" style:width="20%" class="right">Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {#each items as sc (sc.id)}
-                {@const services = sc.services ?? []}
-                {@const n = counts(sc)}
-                <tr>
-                  <th scope="row">
-                    <div class="name-cell">
-                      <span class="name" title={sc.name}>{sc.name}</span>
-                      {#if sc.stopOthers}
-                        <span class="badge grey tag" title="Up first stops the project's other services">stops others</span>
-                      {/if}
-                    </div>
-                  </th>
-                  <td class="mono ellipsis services" title={services.join(', ')}>{services.join(', ')}</td>
-                  <td>
-                    {#if n.known === 0}
-                      <span class="muted" title="None of its services has a container yet">Not created</span>
-                    {:else}
-                      <span class:muted={n.up === 0}>{n.up} of {n.known}</span>
-                    {/if}
-                    {#if n.missing > 0 && n.known > 0}
-                      <span class="missing" title="No container yet, or no longer in the compose files">· {n.missing} missing</span>
-                    {/if}
-                  </td>
-                  <td class="right">
-                    <button class="ib start" aria-label="Up {sc.name}" title={sc.stopOthers ? 'Stop the others, then up' : 'Up'} disabled={busy} onclick={() => scenarios.up(sc)}>
-                      <Icon name="play" />
-                    </button>
-                    <button
-                      class="ib"
-                      aria-label="Stop {sc.name}"
-                      title={n.up === 0 ? 'None of its services runs' : "Stop the scenario's services"}
-                      disabled={busy || n.up === 0}
-                      onclick={() => scenarios.stop(sc)}
-                    >
-                      <Icon name="stop" />
-                    </button>
-                    <button class="ib" aria-label="Edit {sc.name}" title="Edit" onclick={() => scenarios.edit(sc)}>
-                      <Icon name="edit" />
-                    </button>
-                    <button class="ib del" aria-label="Delete {sc.name}" title="Delete" onclick={() => scenarios.remove(sc)}>
-                      <Icon name="trash" />
-                    </button>
-                  </td>
-                </tr>
-              {/each}
-            </tbody>
-          </table>
-        </div>
-      {/if}
+      <div class="box">
+        {#each items as sc (sc.id)}
+          {@const services = sc.services ?? []}
+          {@const n = counts(sc)}
+          <div class="row">
+            <div class="name-cell">
+              <span class="name" title={sc.name}>{sc.name}</span>
+              {#if sc.stopOthers}
+                <span class="badge grey tag" title="Up first stops the project's other services">stops others</span>
+              {/if}
+            </div>
+            <span class="mono services" title={services.join(', ')}>{services.join(', ')}</span>
+            <span class="count">
+              {#if n.known === 0}
+                <span class="muted" title="None of its services has a container yet">not created</span>
+              {:else}
+                <span class:muted={n.up === 0}>{n.up} of {n.known} running</span>
+              {/if}
+              {#if n.missing > 0 && n.known > 0}
+                <span class="missing" title="No container yet, or no longer in the compose files">· {n.missing} missing</span>
+              {/if}
+            </span>
+            <span class="row-actions">
+              <button class="ib start" aria-label="Up {sc.name}" title={sc.stopOthers ? 'Stop the others, then up' : 'Up'} disabled={busy} onclick={() => scenarios.up(sc)}>
+                <Icon name="play" />
+              </button>
+              <button
+                class="ib"
+                aria-label="Stop {sc.name}"
+                title={n.up === 0 ? 'None of its services runs' : "Stop the scenario's services"}
+                disabled={busy || n.up === 0}
+                onclick={() => scenarios.stop(sc)}
+              >
+                <Icon name="stop" />
+              </button>
+              <button class="ib" aria-label="Edit {sc.name}" title="Edit" onclick={() => scenarios.edit(sc)}>
+                <Icon name="edit" />
+              </button>
+              <button class="ib del" aria-label="Delete {sc.name}" title="Delete" onclick={() => scenarios.remove(sc)}>
+                <Icon name="trash" />
+              </button>
+            </span>
+          </div>
+        {:else}
+          <div class="line muted">
+            No scenarios yet. Save a set of services to bring up only what you need.
+            <button class="text-btn" onclick={() => scenarios.create(p)}>New scenario…</button>
+          </div>
+        {/each}
+      </div>
     </section>
   {/each}
 
   {#if projects.apps.length > 0}
-    <h2 class="kind">Dockerfile apps</h2>
+    <h2 class="kind">Dockerfile apps · {projects.apps.length}</h2>
   {/if}
   {#each projects.apps as app (app.id)}
     {@const st = projectState(app.name)}
     {@const busy = scenarios.busy(app.name)}
+    {@const ports = appPorts(app.name)}
     <!-- One primary action that follows the state, as on Containers; the rest is in the menu. -->
     {@const primary =
       st.total === 0
@@ -187,23 +188,30 @@
           ? { label: 'Start', icon: 'play' as const, action: 'app-start' as const, title: 'Start without building' }
           : { label: 'Stop', icon: 'stop' as const, action: 'app-stop' as const, title: 'Stop the container' }}
     <section>
-      <div class="head">
-        <span class="name-col">
-          <span class="group-name" title={app.name}>{app.name}</span>
-          <span class="badge blue kind-badge" title="Built from a Dockerfile by Berth">Dockerfile</span>
-          <span class="muted small">{st.text}</span>
-        </span>
-        <span class="mono path" title={app.dockerfile}>{abbreviateHome(app.dockerfile)}</span>
-        <div class="actions">
-          <button
-            class="btn primary-action"
-            disabled={busy}
-            title={busy ? 'A run of this app is going' : primary.title}
-            onclick={() => projects.run(app, primary.action)}
-          >
+      <GroupHeader name={app.name} kind="dockerfile" state={st.text} files={[app.dockerfile]} workingDir={app.context}>
+        {#snippet actions()}
+          <button class="btn" disabled={busy} title={busy ? 'A run of this app is going' : primary.title} onclick={() => projects.run(app, primary.action)}>
             <Icon name={primary.icon} size={14} />{primary.label}
           </button>
           <AppMenu name={app.name} {app} created={st.total > 0} running={st.up} onProjects />
+        {/snippet}
+      </GroupHeader>
+
+      <div class="box">
+        <div class="line">
+          <span class="mono" title="The image Berth builds">{app.name}-app</span>
+          {#if ports.length > 0}
+            <span class="sep">·</span><span class="mono"><PortLinks {ports} /></span>
+          {/if}
+          <span class="sep">·</span>
+          {#if app.builtAt}
+            <span class="muted">Built {relativeTime(new Date(app.builtAt))}</span>
+          {:else}
+            <span class="muted">Not built yet</span>
+          {/if}
+          {#if stale.get(`${app.id}:${app.builtAt}`)}
+            <span class="stale">· The Dockerfile changed since the last build</span>
+          {/if}
         </div>
       </div>
     </section>
@@ -214,7 +222,7 @@
   main {
     display: flex;
     flex-direction: column;
-    gap: 16px;
+    gap: 20px;
     padding: 0 20px 20px;
   }
 
@@ -233,7 +241,7 @@
   }
 
   h2.kind {
-    margin: 6px 0 -6px;
+    margin: 4px 0 -8px;
     font-size: 11px;
     font-weight: 600;
     letter-spacing: 0.06em;
@@ -241,82 +249,31 @@
     color: var(--text-muted);
   }
 
-  /* Every project header has the same height and layout: name and state,
-     the path taking the room left, and the actions at the right edge. */
-  .head {
-    display: flex;
+  /* The bordered box Containers draws around its table. */
+  .box {
+    border: 1px solid var(--border-table);
+    border-radius: var(--radius-card);
+    overflow: clip;
+    font-size: 13px;
+  }
+
+  .row {
+    display: grid;
+    grid-template-columns: minmax(0, 24%) minmax(0, 1fr) minmax(0, 150px) auto;
     align-items: center;
     gap: 12px;
-    height: 36px;
-    min-width: 0;
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: 4px 8px 4px 12px;
+    border-bottom: 1px solid var(--border-row);
   }
 
-  section:has(.t) .head {
-    margin-bottom: 8px;
+  .row:last-child {
+    border-bottom: 0;
   }
 
-  .name-col {
-    display: inline-flex;
-    flex: none;
-    align-items: center;
-    gap: 10px;
-    max-width: 45%;
-    min-width: 0;
-  }
-
-  .group-name {
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-weight: 600;
-    font-size: 14px;
-  }
-
-  .name-col .muted {
-    flex: none;
-  }
-
-  .kind-badge {
-    flex: none;
-    padding: 0 6px;
-    font-size: 11px;
-  }
-
-  /* Ends in an ellipsis; the tooltip has the whole path. */
-  .path {
-    flex: 1 1 0;
-    min-width: 0;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    font-size: 12px;
-    color: var(--text-secondary);
-  }
-
-  .actions {
-    display: flex;
-    flex: none;
-    align-items: center;
-    gap: 8px;
-  }
-
-  /* One width for every primary action, so they line up from row to row. */
-  .primary-action {
-    min-width: 116px;
-    justify-content: center;
-  }
-
-  .small {
-    font-size: 12px;
-  }
-
-  .scroll-x {
-    overflow-x: auto;
-  }
-
-  .t {
-    min-width: 720px;
+  .row:hover {
+    background: var(--bg-row-hover);
   }
 
   .name-cell {
@@ -331,6 +288,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    font-weight: 500;
   }
 
   .tag {
@@ -341,12 +299,66 @@
   }
 
   .services {
-    color: var(--text-secondary);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-muted);
     font-size: 12px;
+  }
+
+  .count {
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .missing {
     color: var(--warn-text);
     font-size: 12px;
+  }
+
+  /* Always there, so the keyboard and a narrow window reach them; quieter
+     until the row is hovered or focused. */
+  .row-actions {
+    display: flex;
+    white-space: nowrap;
+    opacity: 0.6;
+  }
+
+  .row:hover .row-actions,
+  .row:focus-within .row-actions {
+    opacity: 1;
+  }
+
+  .line {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    box-sizing: border-box;
+    min-height: 44px;
+    padding: 8px 12px;
+  }
+
+  .sep {
+    color: var(--text-muted);
+  }
+
+  .stale {
+    color: var(--warn-text);
+  }
+
+  .text-btn {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--link);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .text-btn:hover {
+    color: var(--link-hover);
+    text-decoration: underline;
   }
 </style>
