@@ -100,7 +100,9 @@
           <span>Container memory: {formatBytes(containerMemory)}</span>
         {/if}
       {:else if section === 'images' && docker.images.loaded}
-        <span>{plural(imageTotals.count, 'image')} · {formatBytes(imageTotals.size)}</span>
+        <span title="Sum of image sizes; layers shared between images are counted for each">
+          {plural(imageTotals.count, 'image')} · {formatBytes(imageTotals.size)}
+        </span>
         <div class="grow"></div>
         <span>Reclaimable: {formatBytes(imageTotals.reclaimable)}</span>
       {:else if section === 'volumes' && docker.volumes.loaded}
