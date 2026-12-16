@@ -28,7 +28,7 @@ The agent runs git for the project; the owner does not need to be asked for any 
 ```
 
 - `type`: `feat` | `fix` | `refactor` | `test` | `docs` | `chore`.
-- `scope`: the Go package under `internal/` (`docker`, `events`, `stats`, `logs`, `compose`, `desktop`), `app` (main.go, app.go, bindings), `frontend`, `build` (go.mod, Wails config, packaging), `ci` (.github), `claude` (CLAUDE.md, AGENTS.md, .claude).
+- `scope`: the Go package under `internal/` (`docker`, `events`, `stats`, `logs`, `compose`, `desktop`, `update`), `app` (main.go, app.go, bindings), `frontend`, `build` (go.mod, Wails config, packaging), `ci` (.github), `claude` (CLAUDE.md, AGENTS.md, .claude).
 - One scope per commit: split changes that touch several areas, unless a binding and its frontend caller only make sense together (then use `app`).
 - `description`: imperative, lowercase, no trailing period.
 - The whole header is ≤ 72 characters.

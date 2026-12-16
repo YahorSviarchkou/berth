@@ -26,6 +26,7 @@ Planned layout; folders appear as the stages of the plan land.
 | `internal/stats` | Stats for the list, refreshed while it is visible; a stream for the open container |
 | `internal/logs` | Log stream, copy and export |
 | `internal/compose` | Compose project paths from labels, Dockerfile paths from `build.context` and `build.dockerfile` |
+| `internal/update` | The once-a-day check for a newer Berth release on GitHub |
 | `internal/desktop` | Linux only: open a folder, open a terminal, the Downloads folder, tray (`_linux.go`; `_other.go` stub for development builds) |
 | `frontend/` | Svelte + TypeScript + Vite UI (no SvelteKit), one route per screen of the design |
 | `.claude/` | Agent rules (`rules/`) and reference context (`context/`) |
