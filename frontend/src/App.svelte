@@ -2,17 +2,21 @@
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte'
   import ErrorScreen from './lib/components/ErrorScreen.svelte'
   import Toasts from './lib/components/Toasts.svelte'
+  import UpdateChip from './lib/components/UpdateChip.svelte'
+  import UpdateToast from './lib/components/UpdateToast.svelte'
   import { App as Backend } from '../bindings/github.com/YahorSviarchkou/berth'
   import { docker } from './lib/docker.svelte'
   import { formatBytes } from './lib/format'
   import { href, router } from './lib/router.svelte'
   import { layout } from './lib/ui.svelte'
+  import { update } from './lib/update.svelte'
   import ContainerDetails from './routes/ContainerDetails.svelte'
   import Containers from './routes/Containers.svelte'
   import Images from './routes/Images.svelte'
   import Volumes from './routes/Volumes.svelte'
 
   docker.start()
+  update.start()
 
   let version = $state('')
   Backend.Version().then((v) => (version = v))
@@ -100,7 +104,9 @@
     <footer>
       <span class="engine">
         {#if version}
-          <span>Berth {version} ·</span>
+          <span>Berth {version}</span>
+          <UpdateChip />
+          <span>·</span>
         {/if}
         {#if docker.connection === 'connected' && docker.engine}
           <span class="dot ok"></span>Docker Engine {docker.engine.version} · <span class="mono">{docker.engine.host}</span>
@@ -138,6 +144,9 @@
 
 <ConfirmDialog />
 <Toasts />
+{#if !layout.logsFullScreen}
+  <UpdateToast />
+{/if}
 
 <style>
   .shell {
