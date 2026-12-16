@@ -12,7 +12,7 @@ import { confirm, errorText, layout, toasts } from './ui.svelte'
 const maxLines = 5000
 const maxToastName = 40
 
-export type RunAction = 'up' | 'stop'
+export type RunAction = 'up' | 'stop' | 'up-all'
 
 export type RunState = {
   id: string
@@ -53,12 +53,12 @@ export function serviceStates(project: string): Map<string, string> {
   return out
 }
 
-export function runTitle(run: { action: RunAction; scenario: string }): string {
-  return `${run.action === 'up' ? 'Up' : 'Stop'} · ${run.scenario || 'scenario'}`
-}
+const verbs: Record<RunAction, string> = { up: 'Up', stop: 'Stop', 'up-all': 'Up all' }
 
-function shortName(name: string): string {
-  return name.length > maxToastName ? `${name.slice(0, maxToastName - 1)}…` : name
+// "Up · auth only", "Up all · shop". Up all names the project.
+export function runTitle(run: { action: RunAction; scenario: string }, max = 0): string {
+  const name = run.scenario || 'scenario'
+  return `${verbs[run.action]} · ${max > 0 && name.length > max ? `${name.slice(0, max - 1)}…` : name}`
 }
 
 class Scenarios {
@@ -138,7 +138,7 @@ class Scenarios {
   // is dropped.
   private settle(run: RunState) {
     if (this.visible(run.id)) return
-    const what = `${run.action === 'up' ? 'Up' : 'Stop'} · ${shortName(run.scenario)}`
+    const what = runTitle(run, maxToastName)
     if (run.error === 'cancelled') toasts.show(`${what}: cancelled`)
     else if (run.error) toasts.show(`${what} failed: ${run.error}`, 'error')
     else toasts.show(`${what}: done`)
@@ -179,6 +179,11 @@ class Scenarios {
 
   async stop(sc: Scenario) {
     await this.begin(sc.project.name, sc.name, 'stop', () => App.StopScenario(sc.id))
+  }
+
+  // docker compose up -d for the project: every service without a profile.
+  async upAll(project: Project) {
+    await this.begin(project.name, project.name, 'up-all', () => App.UpAll(project))
   }
 
   private async begin(project: string, name: string, action: RunAction, call: () => Promise<string>) {

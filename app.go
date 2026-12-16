@@ -721,6 +721,18 @@ func (a *App) StopScenario(id string) (string, error) {
 	return run.ID, err
 }
 
+// UpAll brings up a compose project as `docker compose up -d` does: every
+// service not behind a profile, with its dependencies, stopping nothing.
+// It returns the ID of the run, as RunScenario does, and shares its one run
+// per project.
+func (a *App) UpAll(project compose.Project) (string, error) {
+	if err := a.ready(); err != nil {
+		return "", err
+	}
+	run, err := a.runner.UpAll(project)
+	return run.ID, err
+}
+
 // runnable returns scenario id when Docker is there to run it.
 func (a *App) runnable(id string) (scenarios.Scenario, error) {
 	if err := a.ready(); err != nil {

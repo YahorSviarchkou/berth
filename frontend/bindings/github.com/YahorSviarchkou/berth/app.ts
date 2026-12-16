@@ -273,6 +273,16 @@ export function StopScenario(id: string): $CancellablePromise<string> {
 }
 
 /**
+ * UpAll brings up a compose project as `docker compose up -d` does: every
+ * service not behind a profile, with its dependencies, stopping nothing.
+ * It returns the ID of the run, as RunScenario does, and shares its one run
+ * per project.
+ */
+export function UpAll(project: compose$0.Project): $CancellablePromise<string> {
+    return $Call.ByID(350033835, project);
+}
+
+/**
  * UpdateNotice returns the newer release the update check found, or nil
  * before the check or when Berth is up to date.
  */

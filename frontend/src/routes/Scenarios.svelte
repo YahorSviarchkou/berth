@@ -71,6 +71,14 @@
         {/if}
         <div class="grow"></div>
         <!-- The slot keeps its width, so the header does not shift when a run starts. -->
+        <button
+          class="btn small"
+          disabled={busy}
+          title={busy ? 'A run of this project is going' : 'docker compose up -d: every service without a profile; stops nothing'}
+          onclick={() => scenarios.upAll(g.project)}
+        >
+          <Icon name="play" size={14} />Up all
+        </button>
         <div class="slot">
           {#if active}
             <button class="btn small" title="Show the output of the running scenario" onclick={() => scenarios.show(active.id)}>
@@ -117,7 +125,7 @@
                   {/if}
                 </td>
                 <td class="right">
-                  <button class="ib start" aria-label="Up {sc.name}" title={sc.stopOthers ? 'Up, then stop the others' : 'Up'} disabled={busy} onclick={() => scenarios.up(sc)}>
+                  <button class="ib start" aria-label="Up {sc.name}" title={sc.stopOthers ? 'Stop the others, then up' : 'Up'} disabled={busy} onclick={() => scenarios.up(sc)}>
                     <Icon name="play" />
                   </button>
                   <button

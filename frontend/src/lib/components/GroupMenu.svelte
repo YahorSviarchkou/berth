@@ -42,18 +42,20 @@
     fn()
   }
 
+  const upAllTitle = 'docker compose up -d: every service without a profile; stops nothing'
+
   function scenarioTitle(sc: Scenario): string {
-    if (runBusy) return 'A scenario of this project is running'
+    if (runBusy) return 'A run of this project is going'
     const what = (sc.services ?? []).join(', ')
-    return sc.stopOthers ? `Up, then stop the others: ${what}` : `Up: ${what}`
+    return sc.stopOthers ? `Stop the others, then up: ${what}` : `Up: ${what}`
   }
 </script>
 
-<Menu label="More actions for {project.name}" busy={runBusy} busyTitle="A scenario of {project.name} is running">
+<Menu label="More actions for {project.name}" busy={runBusy} busyTitle="A run of {project.name} is going">
   {#snippet children(close)}
     {#if active}
       <button class="menu-item" onclick={() => pick(false, close, () => scenarios.show(active.id))}>
-        <span class="lead"><Icon name="file" size={13} /></span>Show the running scenario
+        <span class="lead"><Icon name="file" size={13} /></span>Show the running output
       </button>
       <div class="menu-sep"></div>
     {/if}
@@ -65,6 +67,14 @@
       onclick={() => pick(running === 0 || busy, close, onrestart)}
     >
       <span class="lead"><Icon name="restart" size={13} /></span>Restart all
+    </button>
+    <button
+      class="menu-item"
+      aria-disabled={runBusy}
+      title={runBusy ? 'A run of this project is going' : upAllTitle}
+      onclick={() => pick(runBusy, close, () => scenarios.upAll(project))}
+    >
+      <span class="lead play"><Icon name="play" size={13} /></span>Up all
     </button>
 
     <div class="menu-sep"></div>
