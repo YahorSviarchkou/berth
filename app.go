@@ -365,11 +365,7 @@ func (a *App) Images(ctx context.Context) ([]ImageView, error) {
 	if err := a.ready(); err != nil {
 		return nil, err
 	}
-	imgs, err := a.docker.Images(ctx)
-	if err != nil {
-		return nil, err
-	}
-	cs, err := a.docker.Containers(ctx)
+	imgs, cs, err := a.docker.Images(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -379,9 +375,10 @@ func (a *App) Images(ctx context.Context) ([]ImageView, error) {
 			projects[p.Name] = p
 		}
 	}
+	sources := compose.ImageSources(imgs, projects)
 	views := make([]ImageView, len(imgs))
 	for i, img := range imgs {
-		views[i] = ImageView{Image: img, Source: compose.ImageSource(img, projects)}
+		views[i] = ImageView{Image: img, Source: sources[i]}
 	}
 	return views, nil
 }

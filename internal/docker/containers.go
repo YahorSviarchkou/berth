@@ -23,6 +23,11 @@ func (s *Service) Containers(ctx context.Context) ([]Container, error) {
 	if err != nil {
 		return nil, err
 	}
+	return containers(items), nil
+}
+
+// containers turns list items into Containers ordered by name.
+func containers(items []container.Summary) []Container {
 	out := make([]Container, 0, len(items))
 	for _, c := range items {
 		out = append(out, Container{
@@ -40,7 +45,7 @@ func (s *Service) Containers(ctx context.Context) ([]Container, error) {
 	slices.SortFunc(out, func(a, b Container) int {
 		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
 	})
-	return out, nil
+	return out
 }
 
 func (s *Service) listContainers(ctx context.Context) ([]container.Summary, error) {

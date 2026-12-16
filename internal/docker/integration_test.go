@@ -122,7 +122,7 @@ func TestServiceIntegration(t *testing.T) {
 		t.Errorf("after Restart state = %s, started %s (was %s)", after.State, after.StartedAt, before.StartedAt)
 	}
 
-	imgs, err := s.Images(ctx)
+	imgs, _, err := s.Images(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}

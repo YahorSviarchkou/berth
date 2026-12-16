@@ -28,7 +28,7 @@ func TestServiceImages(t *testing.T) {
 			{Names: []string{"/old"}, ImageID: "sha256:old"},
 		}},
 	}
-	got, err := NewService(api).Images(context.Background())
+	got, cs, err := NewService(api).Images(context.Background())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,6 +42,12 @@ func TestServiceImages(t *testing.T) {
 	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
+	}
+	if len(cs) != 3 || cs[0].Name != "db1" || cs[2].Name != "old" {
+		t.Errorf("containers = %+v, want the three listed, by name", cs)
+	}
+	if len(api.calls) != 2 {
+		t.Errorf("calls = %v, want one image list and one container list", api.calls)
 	}
 	if opts := api.calls[0].(client.ImageListOptions); opts.All {
 		t.Error("ImageList with All lists intermediate layers")

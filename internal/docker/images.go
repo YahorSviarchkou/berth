@@ -20,15 +20,17 @@ var (
 	errImageKept  = errors.New("its tags were removed, but the image is kept because other images are built on it")
 )
 
-// Images lists all images, with the containers that use each one.
-func (s *Service) Images(ctx context.Context) ([]Image, error) {
+// Images lists all images, with the containers that use each one. It also
+// returns the containers it listed for that, so callers need not list them
+// again.
+func (s *Service) Images(ctx context.Context) ([]Image, []Container, error) {
 	res, err := s.api.ImageList(ctx, client.ImageListOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("list images: %w", err)
+		return nil, nil, fmt.Errorf("list images: %w", err)
 	}
 	cs, err := s.listContainers(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	usedBy := make(map[string][]string)
 	for _, c := range cs {
@@ -53,7 +55,7 @@ func (s *Service) Images(ctx context.Context) ([]Image, error) {
 		})
 	}
 	slices.SortFunc(out, compareImages)
-	return out, nil
+	return out, containers(cs), nil
 }
 
 // compareImages orders tagged images by name and puts dangling ones last,
