@@ -16,6 +16,10 @@ clean up images and volumes. It talks to the local Engine socket directly,
 opens no network port, keeps nothing running in the background except one
 Docker events stream, and lives in the tray when its window is closed.
 
+Privacy: Berth collects nothing. Its only connection outside your machine
+is the update check, at most once a day, to `api.github.com` (see
+[Update](#update)).
+
 Built with Go, [Wails v3](https://v3.wails.io), Svelte with TypeScript and
 the official Docker Go SDK.
 
@@ -133,8 +137,15 @@ It installs to `/usr/local/bin` and pulls in `libgtk-3-0` and
 ### Update
 
 Berth shows its version in the status bar and the tray menu, and
-`berth --version` prints it. To update, install the newer release the same
-way as the old one; it replaces the installed version:
+`berth --version` prints it. A few seconds after it starts, Berth asks
+GitHub's releases API whether a newer release exists, at most once a day
+and without sending anything about you or your containers. When one does,
+the status bar shows `Update: <version>` and a notice offers How to update
+(Dismiss hides the notice for that version; the status bar chip stays). Set
+`BERTH_NO_UPDATE_CHECK=1` in Berth's environment to turn the check off.
+
+To update, install the newer release the same way as the old one; it
+replaces the installed version:
 
 - Tarball: unpack the new tarball and run `./berth-linux-amd64/install.sh`
   again. This is safe while Berth runs; then choose Quit Berth in the tray

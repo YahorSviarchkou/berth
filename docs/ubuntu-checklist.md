@@ -146,6 +146,26 @@ docker compose -f testdata/compose/compose.yaml down -v         # remove at the 
 - [ ] Export .log lands in the Downloads folder, also when the desktop
       language makes that folder localised (`xdg-user-dir DOWNLOAD`).
 
+## Update notice
+
+Needs a build with a version older than the newest release, for example
+`wails3 task build VERSION=0.0.1`.
+
+- [ ] About five seconds after start, the status bar shows
+      `Update: <newest version>` next to `Berth 0.0.1` and a notice
+      "Berth <version> is available" appears at the bottom left.
+- [ ] How to update opens the site's install section in the default
+      browser; Dismiss hides the notice, and after Quit Berth and a new
+      start only the status bar chip shows.
+- [ ] `~/.config/berth/update.json` exists with mode `600`, its folder
+      `700` (`stat -c '%a %n' ~/.config/berth ~/.config/berth/update.json`).
+- [ ] Started again within the day, Berth makes no request (`lastCheck` in
+      `update.json` stays the same).
+- [ ] `BERTH_NO_UPDATE_CHECK=1 ~/.local/bin/berth`, with `update.json`
+      removed first: no chip, no notice, and no `update.json` is written.
+- [ ] Offline (Wi-Fi off), with `update.json` removed, Berth starts as
+      usual and says nothing about updates.
+
 ## Performance
 
 - [ ] With the window hidden in the tray, `top -p "$(pgrep -x berth)"`
