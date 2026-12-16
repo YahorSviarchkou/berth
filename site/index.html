@@ -56,9 +56,9 @@
         <p class="tagline">A lightweight desktop GUI for the native Docker Engine on Ubuntu.</p>
         <p class="lead">Containers grouped by compose project, logs, environment and mounts, images and volumes. Everyday Docker work without Docker Desktop and its VM.</p>
         <div class="actions">
-          <a class="btn primary" href="#download">
+          <a class="btn primary" id="hero-deb" href="#install">
             <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M8 1.5v8.2m0 0L4.8 6.5M8 9.7l3.2-3.2M2.5 11v2.5h11V11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            Download for Ubuntu
+            Download .deb
           </a>
           <a class="btn" href="https://github.com/YahorSviarchkou/berth">
             <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
@@ -68,6 +68,7 @@
         <p class="meta">
           <span id="release" hidden></span>
           <span>Ubuntu 22.04 · amd64 · MIT licence</span>
+          <a href="#install">Other ways to install</a>
         </p>
         <figure class="shot hero-shot">
           <img src="screenshots/containers.png" width="1280" height="800" fetchpriority="high"
@@ -197,54 +198,112 @@
     <section class="install" id="install" aria-labelledby="install-title">
       <div class="wrap">
         <h2 id="install-title">Install</h2>
-        <p class="section-lead">Download the files from the <a href="https://github.com/YahorSviarchkou/berth/releases">Releases page</a><span id="release-hint" hidden></span>.</p>
-        <div class="downloads" id="download">
-          <a class="btn primary dl" id="dl-tar" href="https://github.com/YahorSviarchkou/berth/releases">
-            <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M8 1.5v8.2m0 0L4.8 6.5M8 9.7l3.2-3.2M2.5 11v2.5h11V11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <span>Tarball, no sudo <span class="dl-file" id="dl-tar-file">.tar.gz</span></span>
-          </a>
-          <a class="btn dl" id="dl-deb" href="https://github.com/YahorSviarchkou/berth/releases">
-            <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M8 1.5v8.2m0 0L4.8 6.5M8 9.7l3.2-3.2M2.5 11v2.5h11V11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
-            <span>Debian package <span class="dl-file" id="dl-deb-file">.deb</span></span>
-          </a>
-          <a class="dl-sums" id="dl-sums" href="https://github.com/YahorSviarchkou/berth/releases" hidden>SHA256SUMS</a>
-        </div>
+        <p class="section-lead">Pick one way to install. Each covers install, update and removal. Files come from the <a href="https://github.com/YahorSviarchkou/berth/releases">Releases page</a>.</p>
         <p class="small dl-meta" id="dl-meta" hidden></p>
-        <div class="cards two">
-          <div class="card">
-            <h3>Tarball, no sudo</h3>
-            <p>Installs into your home folder: <code>~/.local/bin</code>, the app menu and the icon theme.</p>
-            <pre><code>tar -xzf berth-<span class="ver">&lt;version&gt;</span>-linux-amd64.tar.gz
-./berth-linux-amd64/install.sh</code></pre>
-            <p class="small">Start Berth from the app menu. The installer warns about missing packages, the <code>docker</code> group and the <code>docker</code> CLI. To remove it: <code>./berth-linux-amd64/uninstall.sh</code>.</p>
+
+        <div class="methods" id="methods">
+          <!-- main.js shows the tabs and hides all panels but the selected one;
+               without it the three panels stay stacked. -->
+          <div class="tabs" role="tablist" aria-label="Install method" hidden>
+            <button class="tab" type="button" role="tab" id="tab-deb" aria-controls="install-deb" aria-selected="true">Debian package <span class="tab-note">Recommended</span></button>
+            <button class="tab" type="button" role="tab" id="tab-tarball" aria-controls="install-tarball" aria-selected="false" tabindex="-1">Tarball, no sudo</button>
+            <button class="tab" type="button" role="tab" id="tab-source" aria-controls="install-source" aria-selected="false" tabindex="-1">From source</button>
           </div>
-          <div class="card">
-            <h3>.deb, system-wide</h3>
-            <p>Installs to <code>/usr/local/bin</code> and pulls in the GTK and WebKit runtime.</p>
-            <pre><code>sudo apt install ./berth_<span class="ver">&lt;version&gt;</span>_amd64.deb</code></pre>
-            <p class="small">To remove it: <code>sudo apt remove berth</code>.</p>
+
+          <div class="panel" id="install-deb">
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title">Debian package <span class="tab-note">Recommended</span></h3>
+                <p>System-wide with apt. Installs to <code>/usr/local/bin</code> and pulls in the GTK and WebKit runtime.</p>
+              </div>
+              <a class="btn primary dl" id="dl-deb" href="https://github.com/YahorSviarchkou/berth/releases">
+                <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M8 1.5v8.2m0 0L4.8 6.5M8 9.7l3.2-3.2M2.5 11v2.5h11V11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span>Download .deb <span class="dl-file" id="dl-deb-file">from the Releases page</span></span>
+              </a>
+            </div>
+            <div class="step">
+              <h4>Install</h4>
+              <div>
+                <div class="code"><pre><code>sudo apt install ./berth_<span class="ver">&lt;version&gt;</span>_amd64.deb</code></pre><button class="copy" type="button" hidden>Copy</button></div>
+                <p class="small">Run it in the folder with the download, then start Berth from the app menu. Installed the tarball before? Run <code>./berth-linux-amd64/uninstall.sh</code> first, or the copy in <code>~/.local</code> keeps starting instead of this one.</p>
+              </div>
+            </div>
+            <div class="step">
+              <h4>Update</h4>
+              <p>Download the new .deb and run the same command; apt replaces the installed version. Then choose Quit Berth in the tray menu and start it again.</p>
+            </div>
+            <div class="step">
+              <h4>Uninstall</h4>
+              <p><code>sudo apt remove berth</code></p>
+            </div>
+          </div>
+
+          <div class="panel" id="install-tarball">
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title">Tarball, no sudo</h3>
+                <p>For your user only. Installs to <code>~/.local/bin</code>, the app menu and the icon theme.</p>
+              </div>
+              <a class="btn primary dl" id="dl-tar" href="https://github.com/YahorSviarchkou/berth/releases">
+                <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path d="M8 1.5v8.2m0 0L4.8 6.5M8 9.7l3.2-3.2M2.5 11v2.5h11V11" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+                <span>Download tarball <span class="dl-file" id="dl-tar-file">from the Releases page</span></span>
+              </a>
+            </div>
+            <div class="step">
+              <h4>Install</h4>
+              <div>
+                <div class="code"><pre><code>tar -xzf berth-<span class="ver">&lt;version&gt;</span>-linux-amd64.tar.gz
+./berth-linux-amd64/install.sh</code></pre><button class="copy" type="button" hidden>Copy</button></div>
+                <p class="small">Start Berth from the app menu; it works even if <code>~/.local/bin</code> is not on your <code>PATH</code>. The installer warns about missing packages, the <code>docker</code> group and the <code>docker</code> CLI, and installs either way.</p>
+              </div>
+            </div>
+            <div class="step">
+              <h4>Update</h4>
+              <p>Unpack the new tarball and run its <code>install.sh</code>; this is safe while Berth runs. Then choose Quit Berth in the tray menu and start it again.</p>
+            </div>
+            <div class="step">
+              <h4>Uninstall</h4>
+              <p><code>./berth-linux-amd64/uninstall.sh</code></p>
+            </div>
+          </div>
+
+          <div class="panel" id="install-source">
+            <div class="panel-head">
+              <div>
+                <h3 class="panel-title">From source</h3>
+                <p>Needs Go 1.26 (the version in <code>go.mod</code>), Node.js 24 and the Wails CLI. Installs into <code>~/.local</code>, like the tarball. Details in <a href="https://github.com/YahorSviarchkou/berth#from-source">the README</a>.</p>
+              </div>
+              <a class="btn dl" href="https://github.com/YahorSviarchkou/berth">
+                <svg aria-hidden="true" viewBox="0 0 16 16" width="16" height="16"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0 0 16 8c0-4.42-3.58-8-8-8Z"/></svg>
+                <span>Clone on GitHub</span>
+              </a>
+            </div>
+            <div class="step">
+              <h4>Install</h4>
+              <div>
+                <div class="code"><pre><code>sudo apt install build-essential pkg-config libgtk-3-dev libwebkit2gtk-4.1-dev
+go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0</code></pre><button class="copy" type="button" hidden>Copy</button></div>
+                <div class="code"><pre><code>git clone https://github.com/YahorSviarchkou/berth.git
+cd berth
+wails3 task build     # production build in bin/berth
+wails3 task install   # build and install into ~/.local</code></pre><button class="copy" type="button" hidden>Copy</button></div>
+              </div>
+            </div>
+            <div class="step">
+              <h4>Update</h4>
+              <p><code>git pull</code>, then <code>wails3 task install</code> again. Then choose Quit Berth in the tray menu and start it again.</p>
+            </div>
+            <div class="step">
+              <h4>Uninstall</h4>
+              <p><code>wails3 task uninstall</code></p>
+            </div>
           </div>
         </div>
-        <h3 class="sub" id="update">Update to a new version</h3>
-        <p class="section-lead">Berth shows its version in the status bar and in the tray menu; <code>berth --version</code> prints it too. Compare it with the newest release on the <a href="https://github.com/YahorSviarchkou/berth/releases">Releases page</a>. To update, install the new release the same way you installed the old one; it replaces the old version.</p>
-        <div class="cards two">
-          <div class="card">
-            <h3>Tarball</h3>
-            <pre><code>tar -xzf berth-<span class="ver">&lt;version&gt;</span>-linux-amd64.tar.gz
-./berth-linux-amd64/install.sh</code></pre>
-            <p class="small">Safe while Berth is running. Then choose Quit Berth in the tray menu and start it again from the app menu.</p>
-          </div>
-          <div class="card">
-            <h3>.deb</h3>
-            <pre><code>sudo apt install ./berth_<span class="ver">&lt;version&gt;</span>_amd64.deb</code></pre>
-            <p class="small">apt upgrades the installed package. Quit Berth in the tray menu and start it again.</p>
-          </div>
+
+        <div class="shared">
+          <p class="small"><strong>Which version do I have?</strong> Berth shows it in the status bar and the tray menu, and <code>berth --version</code> prints it.</p>
+          <p class="small"><strong>Check a download:</strong> put the release's <a id="dl-sums" href="https://github.com/YahorSviarchkou/berth/releases">SHA256SUMS</a> next to it and run <code>sha256sum -c --ignore-missing SHA256SUMS</code> in that folder.</p>
         </div>
-        <p class="small">Switching from the tarball to the .deb? Run <code>./berth-linux-amd64/uninstall.sh</code> first: the copy in <code>~/.local</code> would otherwise start instead of the system one.</p>
-        <p class="small">Each release has <code>SHA256SUMS</code>. To check the files you downloaded, run in their folder:</p>
-        <pre><code>sha256sum -c --ignore-missing SHA256SUMS</code></pre>
-        <p class="small">The newest full release is also at <a href="https://github.com/YahorSviarchkou/berth/releases/latest/download/berth-linux-amd64.tar.gz"><code>releases/latest/download/berth-linux-amd64.tar.gz</code></a>. That link skips pre-releases.</p>
-        <p class="small">To build from source, see <a href="https://github.com/YahorSviarchkou/berth#from-source">From source</a> in the README.</p>
       </div>
     </section>
   </main>

@@ -1,55 +1,153 @@
-// Shows the newest release, pre-releases included, next to the download
-// button and in the install commands, and points the download buttons at its
-// files. The page is complete without it: on any failure the buttons keep
-// pointing at the Releases page.
+// Turns the install methods into tabs, adds Copy to the commands, and shows
+// the newest release, pre-releases included, in the hero and the install
+// commands, pointing the download buttons at its files. The page is complete
+// without it: the methods stay stacked and the buttons keep pointing at the
+// Releases page.
 (function () {
   'use strict';
 
-  var api = 'https://api.github.com/repos/YahorSviarchkou/berth/releases?per_page=1';
+  setUpTabs();
+  setUpCopy();
+  showRelease();
 
-  if (!window.fetch) return;
+  // Install method tabs. The selected tab follows the URL hash
+  // (#install-deb, #install-tarball, #install-source) so a method can be
+  // linked; nothing is stored.
+  function setUpTabs() {
+    var methods = document.getElementById('methods');
+    var list = methods && methods.querySelector('[role="tablist"]');
+    if (!list) return;
+    var tabs = Array.prototype.slice.call(list.querySelectorAll('[role="tab"]'));
 
-  fetch(api, { headers: { Accept: 'application/vnd.github+json' } })
-    .then(function (res) {
-      return res.ok ? res.json() : null;
-    })
-    .then(function (list) {
-      var rel = list && list[0];
-      if (!rel || typeof rel.tag_name !== 'string') return;
+    tabs.forEach(function (tab) {
+      var panel = document.getElementById(tab.getAttribute('aria-controls'));
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', tab.id);
+      tab.addEventListener('click', function () {
+        select(tab, true);
+      });
+    });
 
-      var tag = rel.tag_name;
-      var version = tag.replace(/^v/, '');
-      if (!/^\d+\.\d+\.\d+$/.test(version)) return;
+    list.addEventListener('keydown', function (e) {
+      var i = tabs.indexOf(document.activeElement);
+      if (i < 0) return;
+      var next;
+      if (e.key === 'ArrowRight') next = tabs[(i + 1) % tabs.length];
+      else if (e.key === 'ArrowLeft') next = tabs[(i - 1 + tabs.length) % tabs.length];
+      else if (e.key === 'Home') next = tabs[0];
+      else if (e.key === 'End') next = tabs[tabs.length - 1];
+      else return;
+      e.preventDefault();
+      select(next, true);
+      next.focus();
+    });
 
-      var label = document.getElementById('release');
-      var link = document.createElement('a');
-      link.href = rel.html_url;
-      link.textContent = 'Latest: ' + tag;
-      label.textContent = '';
-      label.appendChild(link);
-      if (rel.prerelease) {
-        var badge = document.createElement('span');
-        badge.className = 'pre-badge';
-        badge.textContent = 'pre-release';
-        label.appendChild(badge);
+    function select(tab, fromUser) {
+      tabs.forEach(function (t) {
+        var on = t === tab;
+        t.setAttribute('aria-selected', on ? 'true' : 'false');
+        t.tabIndex = on ? 0 : -1;
+        document.getElementById(t.getAttribute('aria-controls')).hidden = !on;
+      });
+      if (fromUser && window.history && history.replaceState) {
+        history.replaceState(null, '', '#' + tab.getAttribute('aria-controls'));
       }
-      label.hidden = false;
+    }
 
-      var hint = document.getElementById('release-hint');
-      hint.textContent = ', newest: ' + tag + (rel.prerelease ? ' (pre-release)' : '');
-      hint.hidden = false;
-
-      showDownloads(rel, version);
-
-      var slots = document.querySelectorAll('.ver');
-      for (var i = 0; i < slots.length; i++) {
-        slots[i].textContent = version;
+    function tabForHash() {
+      var id = window.location.hash.slice(1);
+      for (var i = 0; i < tabs.length; i++) {
+        if (tabs[i].getAttribute('aria-controls') === id) return tabs[i];
       }
-    })
-    .catch(function () {});
+      return null;
+    }
+
+    // A link to a method selects it and scrolls to the tabs, not past them.
+    function followHash(e) {
+      var tab = tabForHash();
+      if (!tab) return;
+      select(tab, false);
+      // A followed link scrolls smoothly; a page opened at a method jumps.
+      list.scrollIntoView({ block: 'start', behavior: e && e.type === 'hashchange' ? 'auto' : 'instant' });
+    }
+
+    methods.classList.add('tabbed');
+    list.hidden = false;
+    select(tabForHash() || tabs[0], false);
+    window.addEventListener('hashchange', followHash);
+    if (tabForHash()) {
+      followHash();
+      // The browser scrolls to the fragment again once the page has loaded.
+      window.addEventListener('load', followHash);
+    }
+  }
+
+  // Copy buttons next to the commands, only where the Clipboard API exists.
+  function setUpCopy() {
+    if (!navigator.clipboard || !navigator.clipboard.writeText) return;
+    var buttons = document.querySelectorAll('.copy');
+    Array.prototype.forEach.call(buttons, function (button) {
+      var code = button.parentNode.querySelector('code');
+      var timer = 0;
+      button.hidden = false;
+      button.parentNode.classList.add('has-copy');
+      button.addEventListener('click', function () {
+        navigator.clipboard.writeText(code.textContent).then(function () {
+          button.textContent = 'Copied';
+          button.classList.add('done');
+          clearTimeout(timer);
+          timer = setTimeout(function () {
+            button.textContent = 'Copy';
+            button.classList.remove('done');
+          }, 1500);
+        }, function () {});
+      });
+    });
+  }
 
   // Only links into this repository's release downloads are used.
   var downloadPrefix = 'https://github.com/YahorSviarchkou/berth/releases/download/';
+
+  function showRelease() {
+    if (!window.fetch) return;
+    var api = 'https://api.github.com/repos/YahorSviarchkou/berth/releases?per_page=1';
+
+    fetch(api, { headers: { Accept: 'application/vnd.github+json' } })
+      .then(function (res) {
+        return res.ok ? res.json() : null;
+      })
+      .then(function (list) {
+        var rel = list && list[0];
+        if (!rel || typeof rel.tag_name !== 'string') return;
+
+        var tag = rel.tag_name;
+        var version = tag.replace(/^v/, '');
+        if (!/^\d+\.\d+\.\d+$/.test(version)) return;
+
+        var label = document.getElementById('release');
+        var link = document.createElement('a');
+        link.href = rel.html_url;
+        link.textContent = tag;
+        label.textContent = '';
+        label.appendChild(link);
+        if (rel.prerelease) {
+          label.appendChild(document.createTextNode(' · '));
+          var pre = document.createElement('span');
+          pre.className = 'pre';
+          pre.textContent = 'pre-release';
+          label.appendChild(pre);
+        }
+        label.hidden = false;
+
+        showDownloads(rel, version);
+
+        var slots = document.querySelectorAll('.ver');
+        for (var i = 0; i < slots.length; i++) {
+          slots[i].textContent = version;
+        }
+      })
+      .catch(function () {});
+  }
 
   function findAsset(rel, pattern) {
     var assets = rel.assets || [];
@@ -75,18 +173,20 @@
 
   function showDownloads(rel, version) {
     var v = version.replace(/\./g, '\\.');
+    var deb = findAsset(rel, new RegExp('^berth_' + v + '_amd64\\.deb$'));
+    point('dl-deb', 'dl-deb-file', deb);
     point('dl-tar', 'dl-tar-file', findAsset(rel, new RegExp('^berth-' + v + '-linux-amd64\\.tar\\.gz$')));
-    point('dl-deb', 'dl-deb-file', findAsset(rel, new RegExp('^berth_' + v + '_amd64\\.deb$')));
+    if (deb) {
+      document.getElementById('hero-deb').href = deb.browser_download_url;
+    }
 
     var sums = findAsset(rel, /^SHA256SUMS$/);
     if (sums) {
-      var sumsLink = document.getElementById('dl-sums');
-      sumsLink.href = sums.browser_download_url;
-      sumsLink.hidden = false;
+      document.getElementById('dl-sums').href = sums.browser_download_url;
     }
 
     var meta = document.getElementById('dl-meta');
-    meta.textContent = 'Version ' + version + (rel.prerelease ? ' (pre-release)' : '');
+    meta.textContent = 'Newest: version ' + version + (rel.prerelease ? ' (pre-release)' : '');
     if (rel.published_at) {
       var date = new Date(rel.published_at);
       if (!isNaN(date)) {
