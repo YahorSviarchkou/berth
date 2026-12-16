@@ -296,7 +296,7 @@
       <div class="sizer" style:height="{(view.list.length + extra) * rowHeight + 24}px" style:min-width={width}>
         <div class="rows" style:transform="translateY({range.start * rowHeight}px)">
           {#each shown as l}
-            <div class="line {levelClass(l.level)}">{#if timestamps}<span class="ts">{formatLogTime(l.time)}  </span>{/if}{l.text}</div>
+            <div class="line {levelClass(l.level)}">{#if timestamps}<span class="ts">{formatLogTime(l.time)}</span>{/if}{l.text}</div>
           {/each}
         </div>
         {#if notice}
@@ -405,6 +405,8 @@
   }
 
   .ts {
+    display: inline-block;
+    margin-right: 2ch;
     color: var(--text-muted);
   }
 
