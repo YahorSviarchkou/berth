@@ -161,7 +161,6 @@ The manual test plan for Ubuntu is [docs/ubuntu-checklist.md](docs/ubuntu-checkl
 
 [CLAUDE.md](CLAUDE.md) has the full map, commands and working agreements.
 
-<!-- screenshots: added after visual QA
 ## Screenshots
 
 | Containers | Container logs |
@@ -171,7 +170,6 @@ The manual test plan for Ubuntu is [docs/ubuntu-checklist.md](docs/ubuntu-checkl
 | Images | Volumes |
 |---|---|
 | ![Images with Dockerfile paths](docs/screenshots/images.png) | ![Volumes with sizes](docs/screenshots/volumes.png) |
--->
 
 ## License
 
