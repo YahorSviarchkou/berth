@@ -46,7 +46,7 @@ type Notice struct {
 // state is update.json. Latest is the newest release the last successful
 // request found, kept so that starts within Interval need no request.
 type state struct {
-	LastCheck time.Time `json:"lastCheck"`
+	LastCheck time.Time `json:"lastCheck,omitzero"`
 	Latest    string    `json:"latest,omitempty"`
 	Dismissed string    `json:"dismissed,omitempty"`
 }

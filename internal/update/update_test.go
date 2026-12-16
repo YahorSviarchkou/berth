@@ -291,6 +291,9 @@ func TestCheckOffline(t *testing.T) {
 	if st, err := c.load(); err != nil || !st.LastCheck.IsZero() {
 		t.Errorf("offline check wrote lastCheck: %+v, %v", st, err)
 	}
+	if data, _ := os.ReadFile(c.path); strings.Contains(string(data), "lastCheck") {
+		t.Errorf("update.json after an offline check: %s", data)
+	}
 	called := false
 	c.Run(context.Background(), 0, func(Notice) { called = true })
 	if called {
