@@ -7,11 +7,23 @@
     label,
     compact = false,
   }: { value?: string; placeholder: string; label: string; compact?: boolean } = $props()
+
+  let input: HTMLInputElement | undefined = $state()
+
+  function clear() {
+    value = ''
+    input?.focus()
+  }
 </script>
 
 <label class="search" class:compact>
   <span class="icon"><Icon name="search" size={14} /></span>
-  <input type="search" bind:value {placeholder} aria-label={label} />
+  <input type="search" bind:this={input} bind:value {placeholder} aria-label={label} />
+  {#if value}
+    <button type="button" class="sib clear" aria-label="Clear search" title="Clear search" onclick={clear}>
+      <Icon name="close" size={13} />
+    </button>
+  {/if}
 </label>
 
 <style>
@@ -37,6 +49,21 @@
   .icon {
     display: inline-flex;
     color: var(--text-muted);
+  }
+
+  .search:has(.clear) {
+    padding-right: 5px;
+  }
+
+  .clear {
+    width: 22px;
+    height: 22px;
+  }
+
+  /* The native clear button does not match the theme; .clear replaces it. */
+  input::-webkit-search-cancel-button {
+    display: none;
+    -webkit-appearance: none;
   }
 
   input {
