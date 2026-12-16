@@ -27,8 +27,6 @@ What Berth reads from the Docker Engine API and how. Check the SDK docs before u
 | `com.docker.compose.service` | Service name; its `build.context` and `build.dockerfile` in the compose files give the Dockerfile path |
 | `org.opencontainers.image.source` | Image source when set by the build |
 
-<!-- TODO(discuss): reading build.context/build.dockerfile needs a YAML parser, a new dependency. Options: gopkg.in/yaml.v3 with a minimal read of services.<name>.build (no interpolation, override files merged by hand, "path unknown" otherwise), or compose-go (exact, but heavy). -->
-
 ## Image store
 
 Newer Docker Engine releases can use the containerd image store instead of the classic `overlay2` graph driver; `docker info` shows which one (`Storage Driver`, and `driver-type: io.containerd.snapshotter.v1` for containerd). With containerd, `GraphDriver` may not point at `/var/lib/docker/overlay2/.../merged`, and `RepoDigests` and `system df` sizes can differ. Check both engines in stage 1 and update this file.
@@ -38,7 +36,9 @@ Newer Docker Engine releases can use the containerd image store instead of the c
 ## Platform notes
 
 - Linux (target): `unix:///var/run/docker.sock`, or `DOCKER_HOST` for rootless. `/var/lib/docker` is readable by root only.
-- Started from the GNOME menu, Berth gets the session environment, not `.bashrc`, so a `DOCKER_HOST` set there is missing. `client.FromEnv` also ignores the current Docker context (`docker context use`).
+- Started from the GNOME menu, Berth gets the session environment, not `.bashrc`, so a `DOCKER_HOST` set there is missing.
 - Windows (development only): Docker Desktop, named pipe `npipe:////./pipe/docker_engine`, reached through `client.FromEnv`. Volume mountpoints and overlay paths point inside Docker Desktop's VM and cannot be opened from Windows.
 
-<!-- TODO(discuss): support Docker contexts? If DOCKER_HOST is unset, Berth could read currentContext from ~/.docker/config.json and the endpoint from ~/.docker/contexts/meta/. Needed for rootless setups configured with `docker context use rootless`. -->
+## Docker contexts
+
+`client.FromEnv` ignores the current Docker context (`docker context use`), which rootless setups often rely on. `docker.Connect` therefore reads it itself when `DOCKER_HOST` is unset: `currentContext` from `$DOCKER_CONFIG/config.json` (default `~/.docker/config.json`); if it is set and not `default`, the endpoint `Endpoints.docker.Host` from `$DOCKER_CONFIG/contexts/meta/<sha256 hex of the name>/meta.json`, applied with `client.WithHost` on top of `FromEnv`. Any missing or unreadable file falls back to `FromEnv` alone, and so does an endpoint the SDK refuses (such as `ssh://`). TLS settings of a context are not read. Open in terminal passes `-H <DaemonHost>` and the container ID to `docker exec`, so the CLI reaches the same Engine.
