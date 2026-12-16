@@ -6,6 +6,7 @@ export type Route =
   | { name: 'container'; id: string; tab: Tab }
   | { name: 'images' }
   | { name: 'volumes' }
+  | { name: 'scenarios' }
 
 export function parse(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
@@ -14,6 +15,8 @@ export function parse(hash: string): Route {
       return { name: 'images' }
     case 'volumes':
       return { name: 'volumes' }
+    case 'scenarios':
+      return { name: 'scenarios' }
     case 'containers':
       if (parts[1]) {
         const tab = (tabs as readonly string[]).includes(parts[2]) ? (parts[2] as Tab) : 'logs'
@@ -29,6 +32,7 @@ export const href = {
   containers: '#/containers',
   images: '#/images',
   volumes: '#/volumes',
+  scenarios: '#/scenarios',
   container: (id: string, tab: Tab = 'logs') => `#/containers/${encodeURIComponent(id)}/${tab}`,
 }
 

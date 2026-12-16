@@ -1,6 +1,8 @@
 <script lang="ts">
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte'
   import ErrorScreen from './lib/components/ErrorScreen.svelte'
+  import RunPanel from './lib/components/RunPanel.svelte'
+  import ScenarioEditor from './lib/components/ScenarioEditor.svelte'
   import Toasts from './lib/components/Toasts.svelte'
   import UpdateChip from './lib/components/UpdateChip.svelte'
   import UpdateToast from './lib/components/UpdateToast.svelte'
@@ -8,15 +10,18 @@
   import { docker } from './lib/docker.svelte'
   import { formatBytes } from './lib/format'
   import { href, router } from './lib/router.svelte'
+  import { scenarios } from './lib/scenarios.svelte'
   import { layout } from './lib/ui.svelte'
   import { update } from './lib/update.svelte'
   import ContainerDetails from './routes/ContainerDetails.svelte'
   import Containers from './routes/Containers.svelte'
   import Images from './routes/Images.svelte'
+  import Scenarios from './routes/Scenarios.svelte'
   import Volumes from './routes/Volumes.svelte'
 
   docker.start()
   update.start()
+  scenarios.start()
 
   let version = $state('')
   Backend.Version().then((v) => (version = v))
@@ -78,6 +83,7 @@
         <a href={href.containers} class:active={section === 'containers'}>Containers</a>
         <a href={href.images} class:active={section === 'images'}>Images</a>
         <a href={href.volumes} class:active={section === 'volumes'}>Volumes</a>
+        <a href={href.scenarios} class:active={section === 'scenarios'}>Scenarios</a>
       </nav>
     </header>
   {/if}
@@ -96,11 +102,14 @@
         <Images />
       {:else if route.name === 'volumes'}
         <Volumes />
+      {:else if route.name === 'scenarios'}
+        <Scenarios />
       {/if}
     {/if}
   </div>
 
   {#if !layout.logsFullScreen}
+    <RunPanel />
     <footer>
       <span class="engine">
         {#if version}
@@ -142,6 +151,11 @@
   {/if}
 </div>
 
+{#if scenarios.editing}
+  {#key scenarios.editing}
+    <ScenarioEditor draft={scenarios.editing} onclose={() => (scenarios.editing = null)} />
+  {/key}
+{/if}
 <ConfirmDialog />
 <Toasts />
 {#if !layout.logsFullScreen}

@@ -9,6 +9,7 @@
   import Icon from '../lib/components/Icon.svelte'
   import PortLinks from '../lib/components/PortLinks.svelte'
   import RemoveProjectDialog, { type RemoveProjectChoice } from '../lib/components/RemoveProjectDialog.svelte'
+  import ScenarioMenu from '../lib/components/ScenarioMenu.svelte'
   import SearchBox from '../lib/components/SearchBox.svelte'
   import StatusDot from '../lib/components/StatusDot.svelte'
   import VirtualRows from '../lib/components/VirtualRows.svelte'
@@ -246,6 +247,7 @@
               <Icon name="play" size={14} />Start all{partial ? ` ${startable.length}` : ''}
             </button>
           {/if}
+          <ScenarioMenu project={group.project} />
           <button class="btn del" disabled={busyIn(group)} onclick={() => askRemove(group)}>
             <Icon name="trash" size={14} />Remove…
           </button>

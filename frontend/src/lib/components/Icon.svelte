@@ -17,6 +17,9 @@
     | 'expand'
     | 'collapse'
     | 'chevron'
+    | 'edit'
+    | 'plus'
+    | 'caret'
 </script>
 
 <script lang="ts">
@@ -70,6 +73,12 @@
     <path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5" />
   {:else if name === 'chevron'}
     <path d="M9 6l6 6-6 6" />
+  {:else if name === 'edit'}
+    <path d="M4 20h4L19 9l-4-4L4 16z" />
+  {:else if name === 'plus'}
+    <path d="M12 5v14M5 12h14" />
+  {:else if name === 'caret'}
+    <path d="M7 10l5 5 5-5" />
   {:else if name === 'eye-off'}
     <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
     <circle cx="12" cy="12" r="3" />
