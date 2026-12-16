@@ -11,7 +11,7 @@
   import Spinner from '../lib/components/Spinner.svelte'
   import StatusDot from '../lib/components/StatusDot.svelte'
   import { detailStatus, isStopped, publishedPorts, stateTone } from '../lib/containers'
-  import { docker } from '../lib/docker.svelte'
+  import { docker, serial } from '../lib/docker.svelte'
   import { abbreviateHome, formatBytes, formatPercent, shortId } from '../lib/format'
   import { href, router, type Tab } from '../lib/router.svelte'
   import { attempt, errorText } from '../lib/ui.svelte'
@@ -33,14 +33,15 @@
   // The stats stream stopped on an error: the cards keep its last values.
   let statsStale = $state(false)
 
-  async function load() {
+  // One inspect at a time, so an older answer cannot overwrite a newer one.
+  const load = serial(async () => {
     try {
       detail = await App.Container(id)
       loadError = ''
     } catch (err) {
       loadError = errorText(err)
     }
-  }
+  })
 
   const sameContainer = (other: string) => other === id || other.startsWith(id) || id.startsWith(other)
 
@@ -61,10 +62,7 @@
     const offChange = docker.onChange((c) => {
       if (c.containers || c.resync) void load()
     })
-    const offResume = docker.onResume(() => {
-      void load()
-      void attempt(() => App.OpenContainer(id))
-    })
+    const offResume = docker.onResume(() => void attempt(() => App.OpenContainer(id)))
     return () => {
       offStats()
       offError()

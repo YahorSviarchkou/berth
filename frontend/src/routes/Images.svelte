@@ -23,14 +23,9 @@
   $effect(() => {
     void images.load()
     // Removing a container frees its image, so container changes reload too.
-    const offChange = docker.onChange((c) => {
+    return docker.onChange((c) => {
       if (c.images || c.containers || c.resync) void images.load()
     })
-    const offResume = docker.onResume(() => void images.load())
-    return () => {
-      offChange()
-      offResume()
-    }
   })
 
   const used = (i: ImageView) => (i.usedBy ?? []).length > 0

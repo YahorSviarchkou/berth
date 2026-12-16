@@ -1,4 +1,5 @@
-import { Events } from '@wailsio/runtime'
+import { CancelError, Events } from '@wailsio/runtime'
+import type { CancellablePromise } from '@wailsio/runtime'
 import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
 import type { ImageView } from '../../bindings/github.com/YahorSviarchkou/berth'
 import { DockerChanged, DockerState, StatsList, StreamError } from '../../bindings/events'
@@ -15,7 +16,7 @@ const AppVisibility = 'app:visibility'
 export type Connection = 'connecting' | 'connected' | 'down'
 
 // Runs fn at most once at a time; calls made meanwhile collapse into one rerun.
-function serial(fn: () => Promise<void>): () => Promise<void> {
+export function serial(fn: () => Promise<void>): () => Promise<void> {
   let running: Promise<void> | null = null
   let again = false
   return () => {
@@ -58,27 +59,48 @@ class List<T> {
   }
 }
 
-// Volume sizes by name, measured by a separate slow call (system df).
+// Volume sizes by name, measured by a separate slow call (system df) only
+// while the Volumes screen is open and the window is shown.
 class VolumeSizes {
   byName: Partial<Record<string, number>> = $state.raw({})
   loading = $state(false)
   // A load finished; known says it succeeded, so the sizes can be summed.
   settled = $state(false)
   known = $state(false)
+  private open = false
+  private call: CancellablePromise<unknown> | null = null
+
+  constructor(private visible: () => boolean) {}
+
   readonly load = serial(async () => {
+    // The resync after the window is shown again measures again.
+    if (!this.open || !this.visible()) return
     this.loading = true
+    const call = App.VolumeSizes()
+    this.call = call
     try {
-      this.byName = (await App.VolumeSizes()) ?? {}
+      this.byName = (await call) ?? {}
       this.known = true
-    } catch {
+      this.settled = true
+    } catch (err) {
+      // Cancelled because the screen closed: keep what was known.
+      if (err instanceof CancelError) return
       // The sizes show as unknown; the list itself still works.
       this.byName = {}
       this.known = false
-    } finally {
-      this.loading = false
       this.settled = true
+    } finally {
+      this.call = null
+      this.loading = false
     }
   })
+
+  // The Volumes screen opens and closes the measuring; closing cancels a
+  // running system df.
+  setOpen(open: boolean) {
+    this.open = open
+    if (!open) void this.call?.cancel()
+  }
 
   // Bytes, or -1 when unknown.
   of(name: string): number {
@@ -98,7 +120,9 @@ class Docker {
   groups = new List<Group>(() => App.Containers())
   images = new List<ImageView>(() => App.Images())
   volumes = new List<Volume>(() => App.Volumes())
-  volumeSizes = new VolumeSizes()
+  // The window is shown; Go stops every stream while it is hidden.
+  visible = $state(true)
+  volumeSizes = new VolumeSizes(() => this.visible)
 
   listStats: Record<string, Sample> = $state.raw({})
 
@@ -144,9 +168,11 @@ class Docker {
       toasts.show(`${what} stopped: ${e.error}`, 'error')
     })
 
+    // Data reloads come with the resync docker:changed that Go sends after
+    // showing the window; resume handlers only restart streams.
     Events.On(AppVisibility, (ev) => {
-      if (ev.data !== true || this.connection !== 'connected') return
-      void this.loadContainers()
+      this.visible = ev.data === true
+      if (!this.visible || this.connection !== 'connected') return
       for (const h of this.resumeHandlers) h()
     })
 

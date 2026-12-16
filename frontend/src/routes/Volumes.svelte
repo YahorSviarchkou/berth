@@ -29,14 +29,14 @@
   }
 
   $effect(() => {
+    sizes.setOpen(true)
     load()
     const offChange = docker.onChange((c) => {
       if (c.volumes || c.resync) load()
     })
-    const offResume = docker.onResume(load)
     return () => {
       offChange()
-      offResume()
+      sizes.setOpen(false)
     }
   })
 
