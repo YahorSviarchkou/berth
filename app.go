@@ -319,6 +319,12 @@ func (a *App) RemoveContainer(ctx context.Context, id string, force bool) error 
 	})
 }
 
+// StartContainers starts the given containers, for example a compose
+// project.
+func (a *App) StartContainers(ctx context.Context, ids []string) error {
+	return a.each(ctx, ids, a.docker.Start)
+}
+
 // StopContainers stops the given containers, for example a compose project.
 func (a *App) StopContainers(ctx context.Context, ids []string) error {
 	return a.each(ctx, ids, a.docker.Stop)

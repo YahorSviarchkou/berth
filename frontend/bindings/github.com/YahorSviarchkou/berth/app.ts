@@ -155,6 +155,14 @@ export function StartContainer(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * StartContainers starts the given containers, for example a compose
+ * project.
+ */
+export function StartContainers(ids: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(2198413507, ids);
+}
+
+/**
  * StopContainer stops one container.
  */
 export function StopContainer(id: string): $CancellablePromise<void> {

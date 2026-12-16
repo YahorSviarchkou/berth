@@ -106,6 +106,9 @@
   {#each groups as { group, rows } (groupKey(group))}
     {@const files = group.project.configFiles ?? []}
     {@const running = runningIn(group)}
+    {@const startable = (group.containers ?? []).filter((c) => isStopped(c.state))}
+    <!-- The group actions take the whole project; say how many when a search or filter hides some of it. -->
+    {@const partial = rows.length < (group.containers ?? []).length}
     <section>
       <div class="group-head">
         {#if group.standalone}
@@ -149,20 +152,30 @@
             {/if}
           </div>
           <div class="grow"></div>
-          <button
-            class="btn"
-            disabled={running.length === 0 || busyIn(group)}
-            onclick={() => act(running.map((c) => c.id), () => App.RestartContainers(running.map((c) => c.id)))}
-          >
-            <Icon name="restart" size={14} />Restart all
-          </button>
-          <button
-            class="btn"
-            disabled={running.length === 0 || busyIn(group)}
-            onclick={() => act(running.map((c) => c.id), () => App.StopContainers(running.map((c) => c.id)))}
-          >
-            <Icon name="stop" size={14} />Stop all
-          </button>
+          {#if running.length > 0}
+            <button
+              class="btn"
+              disabled={busyIn(group)}
+              onclick={() => act(running.map((c) => c.id), () => App.RestartContainers(running.map((c) => c.id)))}
+            >
+              <Icon name="restart" size={14} />Restart all{partial ? ` ${running.length}` : ''}
+            </button>
+            <button
+              class="btn"
+              disabled={busyIn(group)}
+              onclick={() => act(running.map((c) => c.id), () => App.StopContainers(running.map((c) => c.id)))}
+            >
+              <Icon name="stop" size={14} />Stop all{partial ? ` ${running.length}` : ''}
+            </button>
+          {:else}
+            <button
+              class="btn"
+              disabled={startable.length === 0 || busyIn(group)}
+              onclick={() => act(startable.map((c) => c.id), () => App.StartContainers(startable.map((c) => c.id)))}
+            >
+              <Icon name="play" size={14} />Start all{partial ? ` ${startable.length}` : ''}
+            </button>
+          {/if}
         {/if}
       </div>
 
