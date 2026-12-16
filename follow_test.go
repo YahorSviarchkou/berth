@@ -13,6 +13,7 @@ import (
 
 	"github.com/YahorSviarchkou/berth/internal/docker"
 	"github.com/YahorSviarchkou/berth/internal/logs"
+	"github.com/YahorSviarchkou/berth/internal/scenarios"
 )
 
 // logsAPI serves a log that ends after body, or with block set one that
@@ -39,7 +40,7 @@ func (f *logsAPI) ContainerLogs(ctx context.Context, _ string, _ client.Containe
 }
 
 func followApp(api logs.API) (*App, *recorder) {
-	a := NewApp(nil, errors.New("no docker"), nil)
+	a := NewApp(nil, errors.New("no docker"), nil, scenarios.NewStore(""))
 	a.docker = docker.NewService(nil) // only ready() looks at it
 	a.logs = logs.NewService(api)
 	rec := &recorder{}

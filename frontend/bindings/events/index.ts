@@ -29,6 +29,16 @@ export const DockerState = "docker:state";
 export const LogsLines = "logs:lines";
 
 /**
+ * Name of the custom event "scenario:done".
+ */
+export const ScenarioDone = "scenario:done";
+
+/**
+ * Name of the custom event "scenario:output".
+ */
+export const ScenarioOutput = "scenario:output";
+
+/**
  * Name of the custom event "stats:container".
  */
 export const StatsContainer = "stats:container";

@@ -4,5 +4,6 @@
 export type {
     Group,
     Project,
+    Service,
     Source
 } from "./models.js";

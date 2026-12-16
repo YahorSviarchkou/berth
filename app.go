@@ -18,6 +18,7 @@ import (
 	"github.com/YahorSviarchkou/berth/internal/docker"
 	"github.com/YahorSviarchkou/berth/internal/events"
 	"github.com/YahorSviarchkou/berth/internal/logs"
+	"github.com/YahorSviarchkou/berth/internal/scenarios"
 	"github.com/YahorSviarchkou/berth/internal/stats"
 	"github.com/YahorSviarchkou/berth/internal/update"
 )
@@ -33,6 +34,8 @@ const (
 	eventStreamEnded    = "stream:ended"
 	eventVisibility     = "app:visibility"
 	eventUpdate         = "update:available"
+	eventScenarioOutput = "scenario:output"
+	eventScenarioDone   = "scenario:done"
 )
 
 // Kinds of stream a StreamError names.
@@ -103,6 +106,10 @@ type App struct {
 	events  events.Source
 	desktop desktop.Desktop
 	updates *update.Checker
+	// compose and runner run scenarios; nil without Docker, like docker.
+	compose   *compose.CLI
+	runner    *scenarios.Runner
+	scenarios *scenarios.Store
 	// dockerErr is why the Docker client could not be created; the services
 	// are nil then.
 	dockerErr error
@@ -121,12 +128,14 @@ type App struct {
 }
 
 // NewApp builds the services over cli. A nil cli means Docker could not be
-// set up: every Docker binding then returns dockerErr.
-func NewApp(cli *client.Client, dockerErr error, d desktop.Desktop) *App {
+// set up: every Docker binding then returns dockerErr. Scenarios are kept
+// in store either way.
+func NewApp(cli *client.Client, dockerErr error, d desktop.Desktop, store *scenarios.Store) *App {
 	a := &App{
 		desktop:   d,
 		updates:   update.New(version),
 		dockerErr: dockerErr,
+		scenarios: store,
 		streams:   newStreams(context.Background()),
 		emit:      func(string, any) {},
 		tooltip:   func(string) {},
@@ -138,6 +147,13 @@ func NewApp(cli *client.Client, dockerErr error, d desktop.Desktop) *App {
 		a.stats = stats.NewService(cli)
 		a.logs = logs.NewService(cli)
 		a.events = cli
+		// The compose CLI reaches the Engine Berth shows, whatever its own
+		// context says.
+		a.compose = compose.NewCLI(cli.DaemonHost())
+		a.runner = scenarios.NewRunner(a.compose,
+			func(o scenarios.Output) { a.emit(eventScenarioOutput, o) },
+			func(d scenarios.Done) { a.emit(eventScenarioDone, d) },
+		)
 	}
 	return a
 }
@@ -164,9 +180,12 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 	return nil
 }
 
-// ServiceShutdown stops every stream.
+// ServiceShutdown stops every stream and cancels running scenarios.
 func (a *App) ServiceShutdown() error {
 	a.streams.pause()
+	if a.runner != nil {
+		a.runner.Shutdown()
+	}
 	return nil
 }
 
@@ -643,4 +662,80 @@ func (a *App) OpenTerminal(ctx context.Context, id string, shell string) error {
 		return err
 	}
 	return a.desktop.OpenTerminal(execCommand(a.docker.Host(), c.ID, shell))
+}
+
+// Scenarios returns every saved scenario, by project and name.
+func (a *App) Scenarios() ([]scenarios.Scenario, error) {
+	list, err := a.scenarios.List()
+	if list == nil {
+		list = []scenarios.Scenario{}
+	}
+	return list, err
+}
+
+// SaveScenario adds a scenario when its ID is empty, or replaces the one
+// with its ID, and returns it as stored.
+func (a *App) SaveScenario(sc scenarios.Scenario) (scenarios.Scenario, error) {
+	return a.scenarios.Save(sc)
+}
+
+// DeleteScenario deletes a saved scenario; its containers stay as they
+// are. The frontend confirms first.
+func (a *App) DeleteScenario(id string) error {
+	if id == "" {
+		return errors.New("no scenario selected")
+	}
+	return a.scenarios.Delete(id)
+}
+
+// ProjectServices returns every service of a compose project, those behind
+// profiles too, with what each depends on, for the scenario editor. It runs
+// docker compose config.
+func (a *App) ProjectServices(ctx context.Context, project compose.Project) ([]compose.Service, error) {
+	if err := a.ready(); err != nil {
+		return nil, err
+	}
+	return a.compose.Services(ctx, project)
+}
+
+// RunScenario brings up the services of scenario id and returns the ID of
+// the run, whose output arrives as scenario:output events and whose end as
+// a scenario:done event. A project runs one scenario at a time.
+func (a *App) RunScenario(id string) (string, error) {
+	sc, err := a.runnable(id)
+	if err != nil {
+		return "", err
+	}
+	run, err := a.runner.Up(sc)
+	return run.ID, err
+}
+
+// StopScenario stops the services of scenario id, not the ones they depend
+// on, and returns the ID of the run, as RunScenario does.
+func (a *App) StopScenario(id string) (string, error) {
+	sc, err := a.runnable(id)
+	if err != nil {
+		return "", err
+	}
+	run, err := a.runner.Stop(sc)
+	return run.ID, err
+}
+
+// runnable returns scenario id when Docker is there to run it.
+func (a *App) runnable(id string) (scenarios.Scenario, error) {
+	if err := a.ready(); err != nil {
+		return scenarios.Scenario{}, err
+	}
+	if id == "" {
+		return scenarios.Scenario{}, errors.New("no scenario selected")
+	}
+	return a.scenarios.Get(id)
+}
+
+// CancelScenarioRun cancels a running scenario; compose stops where it is,
+// and what it already started keeps running.
+func (a *App) CancelScenarioRun(runID string) {
+	if a.runner != nil {
+		a.runner.Cancel(runID)
+	}
 }

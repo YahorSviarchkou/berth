@@ -12,6 +12,7 @@ import (
 	"github.com/YahorSviarchkou/berth/internal/desktop"
 	"github.com/YahorSviarchkou/berth/internal/docker"
 	"github.com/YahorSviarchkou/berth/internal/events"
+	"github.com/YahorSviarchkou/berth/internal/scenarios"
 	"github.com/YahorSviarchkou/berth/internal/stats"
 	"github.com/YahorSviarchkou/berth/internal/update"
 )
@@ -36,6 +37,8 @@ func init() {
 	application.RegisterEvent[LogBatch]("logs:lines")
 	application.RegisterEvent[StreamError]("stream:error")
 	application.RegisterEvent[StreamEnded]("stream:ended")
+	application.RegisterEvent[scenarios.Output]("scenario:output")
+	application.RegisterEvent[scenarios.Done]("scenario:done")
 	// true when the window is shown again, false when it hides to the tray
 	// or minimises.
 	application.RegisterEvent[bool]("app:visibility")
@@ -61,7 +64,12 @@ func run() error {
 		defer cli.Close()
 	}
 
-	berth := NewApp(cli, err, desktop.New())
+	// Without a config folder the Scenarios screen says so; the rest works.
+	path, perr := scenarios.DefaultPath()
+	if perr != nil {
+		log.Printf("scenarios: %v", perr)
+	}
+	berth := NewApp(cli, err, desktop.New(), scenarios.NewStore(path))
 	app := application.New(application.Options{
 		Name:        "Berth",
 		Description: "Lightweight desktop GUI for the Docker Engine",

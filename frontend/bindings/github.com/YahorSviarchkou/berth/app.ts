@@ -21,11 +21,22 @@ import * as compose$0 from "./internal/compose/models.js";
 import * as docker$0 from "./internal/docker/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as scenarios$0 from "./internal/scenarios/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as update$0 from "./internal/update/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as $models from "./models.js";
+
+/**
+ * CancelScenarioRun cancels a running scenario; compose stops where it is,
+ * and what it already started keeps running.
+ */
+export function CancelScenarioRun(runID: string): $CancellablePromise<void> {
+    return $Call.ByID(4069383174, runID);
+}
 
 /**
  * CloseContainer stops the stats stream of container id. A stream that
@@ -48,6 +59,14 @@ export function Container(id: string): $CancellablePromise<docker$0.ContainerDet
  */
 export function Containers(): $CancellablePromise<compose$0.Group[] | null> {
     return $Call.ByID(2098257945);
+}
+
+/**
+ * DeleteScenario deletes a saved scenario; its containers stay as they
+ * are. The frontend confirms first.
+ */
+export function DeleteScenario(id: string): $CancellablePromise<void> {
+    return $Call.ByID(1819400064, id);
 }
 
 /**
@@ -123,6 +142,15 @@ export function ProjectResources(project: string): $CancellablePromise<docker$0.
 }
 
 /**
+ * ProjectServices returns every service of a compose project, those behind
+ * profiles too, with what each depends on, for the scenario editor. It runs
+ * docker compose config.
+ */
+export function ProjectServices(project: compose$0.Project): $CancellablePromise<compose$0.Service[] | null> {
+    return $Call.ByID(58493338, project);
+}
+
+/**
  * RemoveContainer removes one container; force also removes it while it
  * runs. The frontend confirms first.
  */
@@ -176,6 +204,30 @@ export function RestartContainers(ids: string[] | null): $CancellablePromise<voi
 }
 
 /**
+ * RunScenario brings up the services of scenario id and returns the ID of
+ * the run, whose output arrives as scenario:output events and whose end as
+ * a scenario:done event. A project runs one scenario at a time.
+ */
+export function RunScenario(id: string): $CancellablePromise<string> {
+    return $Call.ByID(729669392, id);
+}
+
+/**
+ * SaveScenario adds a scenario when its ID is empty, or replaces the one
+ * with its ID, and returns it as stored.
+ */
+export function SaveScenario(sc: scenarios$0.Scenario): $CancellablePromise<scenarios$0.Scenario> {
+    return $Call.ByID(1396026970, sc);
+}
+
+/**
+ * Scenarios returns every saved scenario, by project and name.
+ */
+export function Scenarios(): $CancellablePromise<scenarios$0.Scenario[] | null> {
+    return $Call.ByID(858286332);
+}
+
+/**
  * StartContainer starts one container.
  */
 export function StartContainer(id: string): $CancellablePromise<void> {
@@ -210,6 +262,14 @@ export function StopContainers(ids: string[] | null): $CancellablePromise<void> 
  */
 export function StopLogs(gen: number): $CancellablePromise<void> {
     return $Call.ByID(2226135518, gen);
+}
+
+/**
+ * StopScenario stops the services of scenario id, not the ones they depend
+ * on, and returns the ID of the run, as RunScenario does.
+ */
+export function StopScenario(id: string): $CancellablePromise<string> {
+    return $Call.ByID(3891660151, id);
 }
 
 /**

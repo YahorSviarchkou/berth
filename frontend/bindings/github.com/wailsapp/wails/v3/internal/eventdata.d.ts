@@ -13,6 +13,9 @@ import type * as main$0 from "../../../../YahorSviarchkou/berth/models.js";
 import type * as events$0 from "../../../../YahorSviarchkou/berth/internal/events/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as scenarios$0 from "../../../../YahorSviarchkou/berth/internal/scenarios/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as stats$0 from "../../../../YahorSviarchkou/berth/internal/stats/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -25,6 +28,8 @@ declare module "@wailsio/runtime" {
             "docker:changed": events$0.Change;
             "docker:state": main$0.DockerState;
             "logs:lines": main$0.LogBatch;
+            "scenario:done": scenarios$0.Done;
+            "scenario:output": scenarios$0.Output;
             "stats:container": stats$0.Sample;
             "stats:list": stats$0.Sample[] | null;
             "stream:ended": main$0.StreamEnded;

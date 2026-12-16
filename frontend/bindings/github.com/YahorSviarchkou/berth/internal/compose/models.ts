@@ -34,6 +34,26 @@ export interface Project {
 }
 
 /**
+ * Service is a service of a compose project as `docker compose config`
+ * resolves it.
+ */
+export interface Service {
+    "name": string;
+
+    /**
+     * DependsOn are the services it needs, including the implicit ones of
+     * links, network_mode and volumes_from.
+     */
+    "dependsOn": string[] | null;
+
+    /**
+     * Profiles are the profiles that enable the service; none means it is
+     * always on.
+     */
+    "profiles": string[] | null;
+}
+
+/**
  * Source tells where an image comes from.
  */
 export interface Source {
