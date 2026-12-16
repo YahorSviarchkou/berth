@@ -33,6 +33,12 @@ func TestProjectFromLabels(t *testing.T) {
 			want:   Project{Name: "shop", WorkingDir: "/srv/shop", ConfigFiles: []string{"/srv/shop/compose.yaml", "/srv/shop/compose.override.yaml"}},
 			wantOK: true,
 		},
+		{
+			name:   "spec on stdin",
+			labels: map[string]string{labelProject: "web", labelWorkingDir: "/srv/web", labelConfigFiles: "-"},
+			want:   Project{Name: "web", WorkingDir: "/srv/web", ConfigFiles: []string{}},
+			wantOK: true,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -70,6 +76,7 @@ func TestGroupContainers(t *testing.T) {
 	type group struct {
 		project    Project
 		standalone bool
+		app        string
 		names      []string
 	}
 	tests := []struct {
@@ -77,6 +84,13 @@ func TestGroupContainers(t *testing.T) {
 		in   []docker.Container
 		want []group
 	}{
+		{
+			name: "a Dockerfile app",
+			in: []docker.Container{
+				ctr("web-app-1", "web", "app", labelWorkingDir, "/srv/web", labelConfigFiles, "-", labelApp, "id1"),
+			},
+			want: []group{{project: Project{Name: "web", WorkingDir: "/srv/web", ConfigFiles: []string{}}, app: "id1", names: []string{"web-app-1"}}},
+		},
 		{name: "nothing", in: nil, want: []group{}},
 		{
 			name: "standalone only",
@@ -115,7 +129,7 @@ func TestGroupContainers(t *testing.T) {
 			gs := GroupContainers(tt.in)
 			got := []group{}
 			for _, g := range gs {
-				got = append(got, group{project: g.Project, standalone: g.Standalone, names: names(g)})
+				got = append(got, group{project: g.Project, standalone: g.Standalone, app: g.App, names: names(g)})
 			}
 			if !reflect.DeepEqual(got, tt.want) {
 				t.Errorf("got  %+v\nwant %+v", got, tt.want)

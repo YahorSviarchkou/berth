@@ -17,6 +17,9 @@ const (
 	labelConfigFiles = "com.docker.compose.project.config_files"
 	labelService     = "com.docker.compose.service"
 	labelOCISource   = "org.opencontainers.image.source"
+	// labelApp marks the containers of a Dockerfile app with its ID
+	// (apps.Label; apps imports this package).
+	labelApp = "berth.app"
 )
 
 // Project is a compose project as described by the labels of its containers.
@@ -36,7 +39,8 @@ func ProjectFromLabels(labels map[string]string) (Project, bool) {
 	}
 	files := []string{}
 	for _, f := range strings.Split(labels[labelConfigFiles], ",") {
-		if f = strings.TrimSpace(f); f != "" {
+		// A project whose spec came on stdin has no file to read.
+		if f = strings.TrimSpace(f); f != "" && !isStdin(f) {
 			files = append(files, f)
 		}
 	}
@@ -49,7 +53,10 @@ type Group struct {
 	Project Project `json:"project"`
 	// Standalone marks the group of containers without a compose project;
 	// its Project is empty.
-	Standalone bool               `json:"standalone"`
+	Standalone bool `json:"standalone"`
+	// App is the ID of the Dockerfile app the project runs, from the
+	// berth.app label; empty for a compose project.
+	App        string             `json:"app"`
 	Containers []docker.Container `json:"containers"`
 }
 
@@ -73,6 +80,9 @@ func GroupContainers(cs []docker.Container) []Group {
 			// A container added to the project by hand may lack the path
 			// labels; take them from one that has them.
 			g.Project = p
+		}
+		if g.App == "" {
+			g.App = c.Labels[labelApp]
 		}
 		g.Containers = append(g.Containers, c)
 	}

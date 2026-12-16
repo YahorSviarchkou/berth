@@ -3,6 +3,7 @@ package compose
 import (
 	"context"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -55,6 +56,10 @@ func TestHelperProcess(t *testing.T) {
 			os.Exit(1)
 		}
 		fmt.Printf("child %d\n", cmd.Process.Pid)
+	case "stdin":
+		// Echoes stdin, as compose reads a spec given as --file=-.
+		data, _ := io.ReadAll(os.Stdin)
+		fmt.Print(string(data))
 	case "silent":
 		time.Sleep(5 * time.Second)
 	}
@@ -182,5 +187,16 @@ func TestRunOutput(t *testing.T) {
 	out, err = c.runOutput(context.Background(), "", nil)
 	if err != nil || len(out) == 0 {
 		t.Errorf("runOutput = %d bytes, %v", len(out), err)
+	}
+}
+
+func TestRunStreamIn(t *testing.T) {
+	c := helperCLI(t, "stdin")
+	var got []string
+	if err := c.runStreamIn(context.Background(), "", nil, []byte("name: web\nservices: {}\n"), func(l string) { got = append(got, l) }); err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"name: web", "services: {}"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("stdin came back as %q, want %q", got, want)
 	}
 }

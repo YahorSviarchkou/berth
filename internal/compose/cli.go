@@ -114,6 +114,8 @@ type CLI struct {
 	// stream runs docker with args in dir and passes every line of its
 	// combined stdout and stderr to onLine.
 	stream func(ctx context.Context, dir string, args []string, onLine func(string)) error
+	// streamIn is stream with in on the command's stdin.
+	streamIn func(ctx context.Context, dir string, args []string, in []byte, onLine func(string)) error
 	// output runs docker with args in dir and returns its stdout.
 	output func(ctx context.Context, dir string, args []string) ([]byte, error)
 
@@ -126,6 +128,7 @@ type CLI struct {
 func NewCLI(host string) *CLI {
 	c := &CLI{host: host, exe: []string{"docker"}, grace: CancelGrace, lookPath: exec.LookPath}
 	c.stream = c.runStream
+	c.streamIn = c.runStreamIn
 	c.output = c.runOutput
 	return c
 }
@@ -185,7 +188,7 @@ func (c *CLI) Up(ctx context.Context, p Project, services []string, onLine func(
 	if err := c.prepare(ctx, p, services); err != nil {
 		return err
 	}
-	return c.streamLast(ctx, p, "up", upArgs(p, services), onLine)
+	return c.streamLast(ctx, p, "up", upArgs(p, services), nil, onLine)
 }
 
 // UpAll runs a plain `docker compose up --detach` for project p: the
@@ -196,7 +199,7 @@ func (c *CLI) UpAll(ctx context.Context, p Project, onLine func(string)) error {
 	if err := c.prepare(ctx, p, nil); err != nil {
 		return err
 	}
-	err := c.streamLast(ctx, p, "up", upAllArgs(p), onLine)
+	err := c.streamLast(ctx, p, "up", upAllArgs(p), nil, onLine)
 	// Compose's own words for it, "no service selected", do not say why.
 	if err != nil && ctx.Err() == nil && strings.HasSuffix(err.Error(), "no service selected") {
 		return fmt.Errorf("every service of %s is behind a profile that is not enabled: bring them up with a scenario, or set COMPOSE_PROFILES", p.Name)
@@ -210,7 +213,7 @@ func (c *CLI) Stop(ctx context.Context, p Project, services []string, onLine fun
 	if err := c.prepare(ctx, p, services); err != nil {
 		return err
 	}
-	return c.streamLast(ctx, p, "stop", stopArgs(p, services), onLine)
+	return c.streamLast(ctx, p, "stop", stopArgs(p, services), nil, onLine)
 }
 
 func (c *CLI) prepare(ctx context.Context, p Project, services []string) error {
@@ -238,16 +241,22 @@ func (c *CLI) prepare(ctx context.Context, p Project, services []string) error {
 // streamLast runs a streaming command and, when it fails, names the last
 // line it printed, which is where compose says what went wrong. Lines lose
 // the one space compose puts in front of its progress lines and trailing
-// blanks.
-func (c *CLI) streamLast(ctx context.Context, p Project, verb string, args []string, onLine func(string)) error {
+// blanks. A non-nil in goes to the command's stdin.
+func (c *CLI) streamLast(ctx context.Context, p Project, verb string, args []string, in []byte, onLine func(string)) error {
 	var last string
-	err := c.stream(ctx, p.WorkingDir, args, func(line string) {
+	each := func(line string) {
 		line = strings.TrimPrefix(strings.TrimRight(line, " \t"), " ")
 		if strings.TrimSpace(line) != "" {
 			last = line
 		}
 		onLine(line)
-	})
+	}
+	var err error
+	if in != nil {
+		err = c.streamIn(ctx, p.WorkingDir, args, in, each)
+	} else {
+		err = c.stream(ctx, p.WorkingDir, args, each)
+	}
 	if err == nil {
 		return nil
 	}
@@ -444,7 +453,14 @@ func (c *CLI) runOutput(ctx context.Context, dir string, args []string) ([]byte,
 }
 
 func (c *CLI) runStream(ctx context.Context, dir string, args []string, onLine func(string)) error {
+	return c.runStreamIn(ctx, dir, args, nil, onLine)
+}
+
+func (c *CLI) runStreamIn(ctx context.Context, dir string, args []string, in []byte, onLine func(string)) error {
 	cmd := c.command(ctx, dir, args)
+	if in != nil {
+		cmd.Stdin = bytes.NewReader(in)
+	}
 	pr, pw := io.Pipe()
 	cmd.Stdout = pw
 	cmd.Stderr = pw
