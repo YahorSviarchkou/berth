@@ -1,7 +1,7 @@
 # Test stand for Berth: a small compose project that covers every screen.
 # Tests and manual checks touch only this project (see .claude/rules/tests.md).
 #   docker compose -f testdata/compose/compose.yaml up -d --build
-#   docker compose -f testdata/compose/compose.yaml down -v
+#   docker compose -f testdata/compose/compose.yaml --profile "*" down -v
 name: berth-dev
 
 services:
@@ -23,6 +23,8 @@ services:
     build:
       context: ./app
       dockerfile: Dockerfile
+    depends_on:
+      - cache
     environment:
       APP_MODE: dev
       API_TOKEN: dev-token-not-a-secret
@@ -49,6 +51,20 @@ services:
           if [ $$((i % 13)) -eq 0 ]; then echo "$$(date -u +%FT%TZ) ERROR failed tick $$i" >&2; fi
           sleep 1
         done
+    labels:
+      berth.test: "true"
+
+  # Behind a profile: stand:up leaves it out; scenarios bring it up by name,
+  # with cache as its dependency.
+  worker:
+    image: alpine:3.20
+    command: ["sleep", "infinity"]
+    # sleep as PID 1 ignores SIGTERM; init stops it at once.
+    init: true
+    profiles:
+      - tools
+    depends_on:
+      - cache
     labels:
       berth.test: "true"
 

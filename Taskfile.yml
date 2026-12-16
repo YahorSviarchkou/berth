@@ -76,4 +76,4 @@ tasks:
   stand:down:
     summary: Removes the berth-dev test compose project and its volumes
     cmds:
-      - docker compose -f testdata/compose/compose.yaml down -v
+      - docker compose -f testdata/compose/compose.yaml --profile "*" down -v
