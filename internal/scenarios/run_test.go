@@ -323,3 +323,44 @@ func TestRunnerBatches(t *testing.T) {
 		t.Errorf("batches = %q, want %q", batches, want)
 	}
 }
+
+func TestRunnerUpAll(t *testing.T) {
+	withProfiles := append(slices.Clone(shop), compose.Service{Name: "debug", Profiles: []string{"tools"}})
+	f := &fakeCompose{services: withProfiles}
+	r, rec := newRunner(t, f)
+	p := project(t, "shop")
+	run, err := r.UpAll(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := rec.wait(t); d.Error != "" || run.Action != "up-all" || run.ScenarioID != "" || run.Project != "shop" {
+		t.Errorf("Done = %+v, Run = %+v", d, run)
+	}
+	// What a plain `docker compose up -d` starts: no profiled services, and
+	// nothing is stopped.
+	if !reflect.DeepEqual(f.calls, []string{"services", "up auth cache db web worker"}) {
+		t.Errorf("calls = %q", f.calls)
+	}
+
+	f = &fakeCompose{services: []compose.Service{{Name: "debug", Profiles: []string{"tools"}}}}
+	r, rec = newRunner(t, f)
+	if _, err := r.UpAll(p); err != nil {
+		t.Fatal(err)
+	}
+	if d := rec.wait(t); !strings.Contains(d.Error, "behind a profile") {
+		t.Errorf("Done error = %q", d.Error)
+	}
+
+	// One run per project, whatever kind.
+	f = &fakeCompose{services: shop, block: true, started: make(chan struct{})}
+	r, rec = newRunner(t, f)
+	if _, err := r.Up(scenario(t, []string{"auth"}, false)); err != nil {
+		t.Fatal(err)
+	}
+	<-f.started
+	if _, err := r.UpAll(p); err == nil {
+		t.Error("Up all ran next to a scenario of the same project")
+	}
+	r.Shutdown()
+	rec.wait(t)
+}

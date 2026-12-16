@@ -48,7 +48,7 @@ type Run struct {
 	ID         string `json:"id"`
 	ScenarioID string `json:"scenarioId"`
 	Project    string `json:"project"`
-	// Action is "up" or "stop".
+	// Action is "up", "stop" or "up-all".
 	Action string `json:"action"`
 }
 
@@ -102,13 +102,26 @@ func NewRunner(c Compose, onOutput func(Output), onDone func(Done)) *Runner {
 // stops the rest of the project, so a variant that takes the same port as
 // a running one can start.
 func (r *Runner) Up(sc Scenario) (Run, error) {
-	return r.start(sc, "up", r.up)
+	return r.start(sc.Project.Name, sc.ID, "up", func(ctx context.Context, line func(string)) error {
+		return r.up(ctx, sc, line)
+	})
 }
 
 // Stop stops the services of sc; the services they depend on keep running,
 // since other scenarios may share them.
 func (r *Runner) Stop(sc Scenario) (Run, error) {
-	return r.start(sc, "stop", r.stop)
+	return r.start(sc.Project.Name, sc.ID, "stop", func(ctx context.Context, line func(string)) error {
+		return r.stop(ctx, sc, line)
+	})
+}
+
+// UpAll brings up project p as a plain `docker compose up -d` would: every
+// service that is not behind a profile, with what it depends on. Nothing
+// else is stopped, so it adds to what scenarios started.
+func (r *Runner) UpAll(p compose.Project) (Run, error) {
+	return r.start(p.Name, "", "up-all", func(ctx context.Context, line func(string)) error {
+		return r.upAll(ctx, p, line)
+	})
 }
 
 // Cancel cancels run id; it reports false when no such run is going.
@@ -138,23 +151,23 @@ func (r *Runner) Shutdown() {
 	}
 }
 
-func (r *Runner) start(sc Scenario, action string, steps func(ctx context.Context, sc Scenario, line func(string)) error) (Run, error) {
+func (r *Runner) start(project, scenarioID, action string, steps func(ctx context.Context, line func(string)) error) (Run, error) {
 	r.mu.Lock()
 	if r.ctx.Err() != nil {
 		r.mu.Unlock()
 		return Run{}, errors.New("berth is shutting down")
 	}
-	if a := r.byProject[sc.Project.Name]; a != nil {
+	if a := r.byProject[project]; a != nil {
 		r.mu.Unlock()
-		return Run{}, fmt.Errorf("%s is busy with another scenario: wait for it or cancel it", sc.Project.Name)
+		return Run{}, fmt.Errorf("%s is busy with another run: wait for it or cancel it", project)
 	}
 	r.next++
 	ctx, cancel := context.WithCancel(r.ctx)
 	a := &active{
-		run:    Run{ID: strconv.FormatUint(r.next, 10), ScenarioID: sc.ID, Project: sc.Project.Name, Action: action},
+		run:    Run{ID: strconv.FormatUint(r.next, 10), ScenarioID: scenarioID, Project: project, Action: action},
 		cancel: cancel,
 	}
-	r.byProject[sc.Project.Name] = a
+	r.byProject[project] = a
 	r.wg.Add(1)
 	r.mu.Unlock()
 
@@ -167,7 +180,7 @@ func (r *Runner) start(sc Scenario, action string, steps func(ctx context.Contex
 			defer close(pumped)
 			r.pump(a.run.ID, lines)
 		}()
-		err := steps(ctx, sc, func(l string) { lines <- l })
+		err := steps(ctx, func(l string) { lines <- l })
 		// Decided from what the steps returned: a cancel that came after
 		// they finished or failed does not relabel the run.
 		cancelled := errors.Is(err, context.Canceled)
@@ -175,7 +188,7 @@ func (r *Runner) start(sc Scenario, action string, steps func(ctx context.Contex
 		<-pumped
 
 		r.mu.Lock()
-		delete(r.byProject, sc.Project.Name)
+		delete(r.byProject, project)
 		r.mu.Unlock()
 
 		d := Done{RunID: a.run.ID}
@@ -276,4 +289,22 @@ func (r *Runner) stop(ctx context.Context, sc Scenario, line func(string)) error
 	}
 	line("Stopping: " + strings.Join(present, ", "))
 	return r.compose.Stop(ctx, sc.Project, present, line)
+}
+
+func (r *Runner) upAll(ctx context.Context, p compose.Project, line func(string)) error {
+	all, err := r.compose.Services(ctx, p)
+	if err != nil {
+		return err
+	}
+	var plain []string
+	for _, s := range all {
+		if len(s.Profiles) == 0 {
+			plain = append(plain, s.Name)
+		}
+	}
+	if len(plain) == 0 {
+		return fmt.Errorf("every service of %s is behind a profile: bring them up with a scenario", p.Name)
+	}
+	line("Bringing up every service without a profile: " + strings.Join(plain, ", "))
+	return r.compose.Up(ctx, p, plain, line)
 }
