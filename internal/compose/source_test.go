@@ -92,3 +92,39 @@ func TestImageSource(t *testing.T) {
 		})
 	}
 }
+
+func TestImageSourcesReadEachFileOnce(t *testing.T) {
+	dir, err := filepath.Abs("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	main, override := filepath.Join(dir, "compose.yaml"), filepath.Join(dir, "compose.override.yaml")
+	projects := map[string]Project{
+		"fixture": {Name: "fixture", WorkingDir: dir, ConfigFiles: []string{main, override}},
+	}
+	labels := func(service string) map[string]string {
+		return map[string]string{labelProject: "fixture", labelService: service}
+	}
+	imgs := []docker.Image{
+		{Labels: labels("string-build")},
+		{Labels: labels("map-build")},
+		{Labels: labels("inline")},
+		{RepoDigests: []string{"redis@sha256:abc"}},
+	}
+	fs := newFiles()
+	reads := map[string]int{}
+	read := fs.read
+	fs.read = func(name string) ([]byte, error) {
+		reads[name]++
+		return read(name)
+	}
+	got := imageSources(imgs, projects, fs)
+	for i, img := range imgs {
+		if want := ImageSource(img, projects); got[i] != want {
+			t.Errorf("image %d: got %+v, want %+v", i, got[i], want)
+		}
+	}
+	if reads[main] != 1 || reads[override] != 1 || len(reads) != 2 {
+		t.Errorf("reads = %v, want each compose file once", reads)
+	}
+}

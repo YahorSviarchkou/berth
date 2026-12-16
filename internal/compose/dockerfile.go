@@ -22,6 +22,36 @@ type composeFile struct {
 	} `yaml:"services"`
 }
 
+// files reads and parses compose files, each at most once.
+type files struct {
+	read   func(name string) ([]byte, error)
+	parsed map[string]parsedFile
+}
+
+type parsedFile struct {
+	cf  composeFile
+	err error
+}
+
+func newFiles() *files {
+	return &files{read: os.ReadFile, parsed: make(map[string]parsedFile)}
+}
+
+func (fs *files) get(name string) (composeFile, error) {
+	if p, ok := fs.parsed[name]; ok {
+		return p.cf, p.err
+	}
+	var p parsedFile
+	data, err := fs.read(name)
+	if err != nil {
+		p.err = fmt.Errorf("%w: %w", ErrUnknown, err)
+	} else if err := yaml.Unmarshal(data, &p.cf); err != nil {
+		p.err = fmt.Errorf("%w: read %s: %w", ErrUnknown, name, err)
+	}
+	fs.parsed[name] = p
+	return p.cf, p.err
+}
+
 // buildSpec is services.<name>.build merged over all compose files; nil
 // fields were not set in any file.
 type buildSpec struct {
@@ -37,13 +67,17 @@ type buildSpec struct {
 // variable, a remote context or an inline Dockerfile gives ErrUnknown. The
 // Dockerfile itself is not checked for existence.
 func DockerfilePath(p Project, service string) (string, error) {
+	return dockerfilePath(p, service, newFiles())
+}
+
+func dockerfilePath(p Project, service string, fs *files) (string, error) {
 	if len(p.ConfigFiles) == 0 {
 		return "", fmt.Errorf("%w: no compose files", ErrUnknown)
 	}
 	var spec buildSpec
 	found := false
 	for _, f := range p.ConfigFiles {
-		ok, err := readBuild(f, service, &spec)
+		ok, err := readBuild(fs, f, service, &spec)
 		if err != nil {
 			return "", err
 		}
@@ -85,14 +119,10 @@ func DockerfilePath(p Project, service string) (string, error) {
 
 // readBuild merges services.<service>.build of one compose file into spec
 // and reports whether the file sets it.
-func readBuild(file, service string, spec *buildSpec) (bool, error) {
-	data, err := os.ReadFile(file)
+func readBuild(fs *files, file, service string, spec *buildSpec) (bool, error) {
+	cf, err := fs.get(file)
 	if err != nil {
-		return false, fmt.Errorf("%w: %w", ErrUnknown, err)
-	}
-	var cf composeFile
-	if err := yaml.Unmarshal(data, &cf); err != nil {
-		return false, fmt.Errorf("%w: read %s: %w", ErrUnknown, file, err)
+		return false, err
 	}
 	svc, ok := cf.Services[service]
 	if !ok || svc.Build == nil {

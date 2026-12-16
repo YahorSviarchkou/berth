@@ -35,6 +35,24 @@ type Source struct {
 // one, compose labels point at the Dockerfile of the service, then the OCI
 // source label is used, and anything else counts as built locally.
 func ImageSource(img docker.Image, projects map[string]Project) Source {
+	return imageSource(img, projects, newFiles())
+}
+
+// ImageSources is ImageSource for every image of imgs, in order. It reads
+// each compose file at most once.
+func ImageSources(imgs []docker.Image, projects map[string]Project) []Source {
+	return imageSources(imgs, projects, newFiles())
+}
+
+func imageSources(imgs []docker.Image, projects map[string]Project, fs *files) []Source {
+	out := make([]Source, len(imgs))
+	for i, img := range imgs {
+		out[i] = imageSource(img, projects, fs)
+	}
+	return out
+}
+
+func imageSource(img docker.Image, projects map[string]Project, fs *files) Source {
 	if len(img.RepoDigests) > 0 {
 		repo, _, _ := strings.Cut(img.RepoDigests[0], "@")
 		return Source{Kind: kindRegistry, Registry: normalizeRepository(repo)}
@@ -42,7 +60,7 @@ func ImageSource(img docker.Image, projects map[string]Project) Source {
 	project, service := img.Labels[labelProject], img.Labels[labelService]
 	if project != "" && service != "" {
 		// An unknown path stays empty; the UI shows the source without it.
-		path, _ := DockerfilePath(projects[project], service)
+		path, _ := dockerfilePath(projects[project], service, fs)
 		return Source{Kind: kindCompose, Path: path}
 	}
 	if src := img.Labels[labelOCISource]; src != "" {
