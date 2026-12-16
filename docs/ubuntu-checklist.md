@@ -111,12 +111,20 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
       The corner controls (−, %, +, Fit, 100%) work; with the graph
       focused, `+`, `-`, `0`, `F` and the arrow keys do too.
 - [ ] At the minimum window size the dialog fits on screen and the graph
-      scales into it; resize the window before and after zooming: it fits
-      again only until you zoom or pan.
+      scales into it (Fit may go below 25 % for a large project); resize
+      the window before and after zooming: it fits again only until you
+      zoom or pan, and a panned graph stays in sight when the window
+      shrinks. A drag that ends outside the graph does not eat the next
+      click.
+- [ ] With the graph open, add a service to `compose.yaml` and start it
+      (`docker compose -f testdata/compose/compose.yaml up -d --no-deps
+      <name>`): it appears without Reload. Remove it from the file and the
+      container afterwards. Reload (the round arrow) reads the files again.
 - [ ] Rename `testdata/compose/compose.yaml` for a moment and open the
       graph again: it says docker compose config failed and the graph comes
       from the container labels (only services with a container); rename it
-      back.
+      back. While renamed, Reload keeps the labels graph; a failed read
+      shows a red line with Retry above the old graph.
 
 ## Container details
 
@@ -300,6 +308,6 @@ one. Tick each one and remove the TODO in the code once it is confirmed.
       compose plugin too (Scenarios section above).
 - [ ] `frontend/src/lib/theme.css:80`: the thin dark scrollbars show in
       WebKitGTK (log pane, tables, the details page).
-- [ ] `frontend/src/lib/components/DependencyGraph.svelte:240`: a touchpad
+- [ ] `frontend/src/lib/components/DependencyGraph.svelte:313`: a touchpad
       pinch on the dependency graph zooms the graph, not the page
       (Dependencies section above).
