@@ -21,6 +21,7 @@
     | 'plus'
     | 'caret'
     | 'more'
+    | 'graph'
 </script>
 
 <script lang="ts">
@@ -88,5 +89,10 @@
     <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
     <circle cx="12" cy="12" r="3" />
     <path d="M4 4l16 16" />
+  {:else if name === 'graph'}
+    <rect x="3" y="4" width="6" height="5" rx="1" />
+    <rect x="3" y="15" width="6" height="5" rx="1" />
+    <rect x="15" y="9.5" width="6" height="5" rx="1" />
+    <path d="M9 6.5h2.5a1.5 1.5 0 0 1 1.5 1.5v6.5a1.5 1.5 0 0 0 1.5 1.5H9M13 12h2" />
   {/if}
 </svg>

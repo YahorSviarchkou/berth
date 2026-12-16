@@ -6,6 +6,7 @@
 <script lang="ts">
   import type { Project } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
   import type { Scenario } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
+  import { dependencyGraph } from '../depgraph.svelte'
   import { href, router } from '../router.svelte'
   import { scenarios } from '../scenarios.svelte'
   import Icon from './Icon.svelte'
@@ -84,6 +85,9 @@
       onclick={() => pick(runBusy, close, () => scenarios.upAll(project))}
     >
       <span class="lead play"><Icon name="play" size={13} /></span>Up all
+    </button>
+    <button class="menu-item" onclick={() => pick(false, close, () => dependencyGraph.open(project))}>
+      <span class="lead"><Icon name="graph" size={13} /></span>Dependencies
     </button>
 
     <div class="menu-sep"></div>

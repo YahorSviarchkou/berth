@@ -1,5 +1,6 @@
 <script lang="ts">
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte'
+  import DependencyGraph from './lib/components/DependencyGraph.svelte'
   import ErrorScreen from './lib/components/ErrorScreen.svelte'
   import RunPanel from './lib/components/RunPanel.svelte'
   import ScenarioEditor from './lib/components/ScenarioEditor.svelte'
@@ -7,6 +8,7 @@
   import UpdateChip from './lib/components/UpdateChip.svelte'
   import UpdateToast from './lib/components/UpdateToast.svelte'
   import { App as Backend } from '../bindings/github.com/YahorSviarchkou/berth'
+  import { dependencyGraph } from './lib/depgraph.svelte'
   import { docker } from './lib/docker.svelte'
   import { formatBytes } from './lib/format'
   import { href, router } from './lib/router.svelte'
@@ -164,6 +166,11 @@
 {#if scenarios.editing}
   {#key scenarios.editing}
     <ScenarioEditor draft={scenarios.editing} onclose={() => (scenarios.editing = null)} />
+  {/key}
+{/if}
+{#if dependencyGraph.project}
+  {#key dependencyGraph.project}
+    <DependencyGraph project={dependencyGraph.project} onclose={() => dependencyGraph.close()} />
   {/key}
 {/if}
 <ConfirmDialog />
