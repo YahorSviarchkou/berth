@@ -167,6 +167,22 @@ func (c *CLI) Up(ctx context.Context, p Project, services []string, onLine func(
 	return c.streamLast(ctx, p, "up", upArgs(p, services), onLine)
 }
 
+// UpAll runs a plain `docker compose up --detach` for project p: the
+// services compose picks itself, those without a profile plus the profiles
+// that COMPOSE_PROFILES enables in the environment or the project's .env.
+// It passes each line of output to onLine.
+func (c *CLI) UpAll(ctx context.Context, p Project, onLine func(string)) error {
+	if err := c.prepare(ctx, p, nil); err != nil {
+		return err
+	}
+	err := c.streamLast(ctx, p, "up", upAllArgs(p), onLine)
+	// Compose's own words for it, "no service selected", do not say why.
+	if err != nil && ctx.Err() == nil && strings.HasSuffix(err.Error(), "no service selected") {
+		return fmt.Errorf("every service of %s is behind a profile that is not enabled: bring them up with a scenario, or set COMPOSE_PROFILES", p.Name)
+	}
+	return err
+}
+
 // Stop stops services of project p and passes each line of output to
 // onLine. The services that depend on them keep running.
 func (c *CLI) Stop(ctx context.Context, p Project, services []string, onLine func(string)) error {
@@ -223,11 +239,9 @@ func (c *CLI) streamLast(ctx context.Context, p Project, verb string, args []str
 	return fmt.Errorf("docker compose %s: %w", verb, err)
 }
 
-// baseArgs are the global options of every command for project p. The
-// options use the --name=value form, so no value can read as an option;
-// --profile=* enables every profile, so services behind profiles are
-// listed and a service may depend on one.
-func baseArgs(p Project) []string {
+// projectArgs name project p. The options use the --name=value form, so
+// no value can read as an option.
+func projectArgs(p Project) []string {
 	args := []string{"compose", "--project-name=" + p.Name}
 	if p.WorkingDir != "" {
 		args = append(args, "--project-directory="+p.WorkingDir)
@@ -235,7 +249,14 @@ func baseArgs(p Project) []string {
 	for _, f := range p.ConfigFiles {
 		args = append(args, "--file="+f)
 	}
-	return append(args, "--profile=*", "--ansi=never")
+	return args
+}
+
+// baseArgs are the global options of the commands that name services:
+// --profile=* enables every profile, so services behind profiles are
+// listed and a service may depend on one.
+func baseArgs(p Project) []string {
+	return append(projectArgs(p), "--profile=*", "--ansi=never")
 }
 
 func configArgs(p Project) []string {
@@ -245,6 +266,11 @@ func configArgs(p Project) []string {
 func upArgs(p Project, services []string) []string {
 	args := append(baseArgs(p), "--progress=plain", "up", "--detach", "--")
 	return append(args, services...)
+}
+
+// upAllArgs leave the profiles to compose, as a plain `up -d` does.
+func upAllArgs(p Project) []string {
+	return append(projectArgs(p), "--ansi=never", "--progress=plain", "up", "--detach")
 }
 
 func stopArgs(p Project, services []string) []string {

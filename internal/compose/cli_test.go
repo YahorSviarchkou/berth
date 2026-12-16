@@ -42,6 +42,14 @@ func TestArgs(t *testing.T) {
 		{"up", upArgs(p, []string{"auth", "redis"}), append(slices.Clone(base), "--progress=plain", "up", "--detach", "--", "auth", "redis")},
 		{"stop", stopArgs(p, []string{"web"}), append(slices.Clone(base), "--progress=plain", "stop", "--", "web")},
 		{
+			// A plain up -d: compose picks the services and the profiles.
+			"up all", upAllArgs(p),
+			[]string{
+				"compose", "--project-name=shop", "--project-directory=/srv/shop",
+				"--file=/srv/shop/compose.yaml", "--file=/srv/shop/dev.yaml", "--ansi=never", "--progress=plain", "up", "--detach",
+			},
+		},
+		{
 			"no folder, no files",
 			upArgs(Project{Name: "x", WorkingDir: "/x"}, []string{"a"}),
 			[]string{"compose", "--project-name=x", "--project-directory=/x", "--profile=*", "--ansi=never", "--progress=plain", "up", "--detach", "--", "a"},
@@ -268,6 +276,30 @@ func TestCLIUpFailureNamesLastLine(t *testing.T) {
 	err := f.Up(context.Background(), testProject(t), []string{"auth"}, func(string) {})
 	if err == nil || !strings.Contains(err.Error(), "pull access denied") {
 		t.Errorf("Up error = %v, want the last line", err)
+	}
+}
+
+func TestCLIUpAll(t *testing.T) {
+	f := newFakeCLI()
+	p := testProject(t)
+	f.lines = []string{" Container shop-db-1 Running"}
+	var got []string
+	if err := f.UpAll(context.Background(), p, func(l string) { got = append(got, l) }); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, []string{"Container shop-db-1 Running"}) {
+		t.Errorf("UpAll lines = %q", got)
+	}
+	if last := f.calls[len(f.calls)-1]; slices.Contains(last, "--profile=*") || last[len(last)-1] != "--detach" {
+		t.Errorf("UpAll ran %q", last)
+	}
+
+	// Every service behind a profile that is not enabled.
+	f.failOn = "up"
+	f.lines = []string{"no service selected"}
+	err := f.UpAll(context.Background(), p, func(string) {})
+	if err == nil || !strings.Contains(err.Error(), "behind a profile") || !strings.Contains(err.Error(), "COMPOSE_PROFILES") {
+		t.Errorf("UpAll error = %v", err)
 	}
 }
 
