@@ -1,9 +1,9 @@
 <script lang="ts">
   import { Events } from '@wailsio/runtime'
-  import { onDestroy, onMount } from 'svelte'
-  import { LogsLines, StreamError } from '../../../bindings/events'
+  import { onDestroy, onMount, untrack } from 'svelte'
+  import { LogsLines, StreamEnded, StreamError } from '../../../bindings/events'
   import { App } from '../../../bindings/github.com/YahorSviarchkou/berth'
-  import type { LogBatch } from '../../../bindings/github.com/YahorSviarchkou/berth'
+  import type { LogBatch, StreamError as StreamErrorData } from '../../../bindings/github.com/YahorSviarchkou/berth'
   import type { Line } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/logs'
   import Icon from '../../lib/components/Icon.svelte'
   import SearchBox from '../../lib/components/SearchBox.svelte'
@@ -11,7 +11,9 @@
   import { formatLogTime } from '../../lib/format'
   import { copyText, toasts } from '../../lib/ui.svelte'
 
-  let { id }: { id: string } = $props()
+  // running and startedAt come from the details screen, which reloads them
+  // on every container change.
+  let { id, running, startedAt }: { id: string; running: boolean; startedAt: string } = $props()
 
   const tails = [100, 500, 1000, 5000, 0] as const
   // "All" still needs a bound so a chatty container cannot fill the memory.
@@ -26,6 +28,13 @@
   let exporting = $state(false)
   // Why the stream stopped on its own, shown after the last line.
   let stoppedError = $state('')
+  // The log ended because the container stopped; Follow stays on and the
+  // stream starts again once the container runs.
+  let ended = $state(false)
+  // startedAt of the run the stream followed: a new start time means the
+  // container ran again, even when its stop and start reached the details
+  // screen as one change.
+  let followedStart = ''
   let savedPath = $state('')
 
   // The buffer is mutated in place; `version` tells Svelte it changed.
@@ -36,8 +45,9 @@
   // Generation of the stream FollowLogs started, 0 until the call returns.
   // Batches of a replaced stream can still arrive and carry another one.
   let gen = 0
-  // Batches that arrive before FollowLogs has returned the generation.
-  let early: LogBatch[] = []
+  // Events that arrive before FollowLogs has returned the generation.
+  type Early = { kind: 'lines'; batch: LogBatch } | { kind: 'ended'; gen: number } | { kind: 'error'; e: StreamErrorData }
+  let early: Early[] = []
   let calls = 0
 
   let pane: HTMLDivElement | undefined = $state()
@@ -46,6 +56,9 @@
   let stick = true
 
   const cap = $derived(tail === 0 ? allCap : tail)
+  const notice = $derived(
+    stoppedError ? `Log stream stopped: ${stoppedError}` : ended ? 'Container stopped. Waiting for it to start…' : '',
+  )
 
   function clear() {
     lines.length = 0
@@ -64,6 +77,8 @@
   function startStream() {
     clear()
     stoppedError = ''
+    ended = false
+    followedStart = startedAt
     streaming = true
     gen = 0
     early = []
@@ -79,7 +94,7 @@
         gen = g
         const held = early
         early = []
-        for (const b of held) if (b.gen === g) append(b)
+        for (const e of held) handle(e)
       },
       (err) => {
         if (call === calls) toasts.error(err)
@@ -95,7 +110,32 @@
     if (gen) void App.StopLogs(gen).catch(() => {})
   }
 
-  const sameContainer = (other: string) => other === id || other.startsWith(id) || id.startsWith(other)
+  // Applies an event of the current stream; events of other generations
+  // belong to streams this tab replaced.
+  function handle(e: Early) {
+    if (!streaming) return
+    if (gen === 0) {
+      early.push(e)
+      return
+    }
+    switch (e.kind) {
+      case 'lines':
+        if (e.batch.gen === gen) append(e.batch)
+        break
+      case 'ended':
+        if (e.gen !== gen) break
+        // The Go stream is over; there is nothing to stop.
+        streaming = false
+        ended = true
+        break
+      case 'error':
+        if (e.e.gen !== gen) break
+        streaming = false
+        follow = false
+        stoppedError = e.e.error
+        break
+    }
+  }
 
   function append(batch: LogBatch) {
     for (const l of batch.lines ?? []) {
@@ -108,35 +148,35 @@
 
   onMount(() => {
     if (follow) startStream()
-    const offLines = Events.On(LogsLines, (ev) => {
-      const batch = ev.data
-      if (!streaming) return
-      if (gen === 0) early.push(batch)
-      else if (batch.gen === gen) append(batch)
+    const offLines = Events.On(LogsLines, (ev) => handle({ kind: 'lines', batch: ev.data }))
+    const offEnded = Events.On(StreamEnded, (ev) => {
+      if (ev.data.kind === 'logs') handle({ kind: 'ended', gen: ev.data.gen })
     })
     const offError = Events.On(StreamError, (ev) => {
-      const e = ev.data
-      if (e.kind !== 'logs' || !streaming || !sameContainer(e.containerId)) return
-      // StopLogs is a no-op for the stream that failed, and stops a newer
-      // one in case the error was on its way while Follow restarted it.
-      stopStream()
-      follow = false
-      stoppedError = e.error
+      if (ev.data.kind === 'logs') handle({ kind: 'error', e: ev.data })
     })
     const offResume = docker.onResume(() => {
       if (follow) startStream()
     })
     return () => {
       offLines()
+      offEnded()
       offError()
       offResume()
     }
+  })
+
+  // Follow the container again once it runs after the log ended. A clean
+  // re-read of the tail avoids duplicate lines.
+  $effect(() => {
+    if (ended && follow && running && startedAt !== followedStart) untrack(startStream)
   })
 
   onDestroy(stopStream)
 
   function setFollow(on: boolean) {
     follow = on
+    ended = false
     if (on) startStream()
     else stopStream()
   }
@@ -250,19 +290,19 @@
   <div class="pane mono" bind:this={pane} onscroll={onScroll}>
     {#if view.list.length === 0}
       <div class="placeholder">
-        {#if lines.length > 0}No lines match the filter.{:else if stoppedError}Log stream stopped: {stoppedError}{:else if follow}Waiting
-          for log lines…{:else}Follow is off.{/if}
+        {#if lines.length > 0}No lines match the filter.{:else if notice}{notice}{:else if follow}Waiting for log lines…{:else}Follow
+          is off.{/if}
       </div>
     {:else}
-      {@const extra = stoppedError ? 1 : 0}
+      {@const extra = notice ? 1 : 0}
       <div class="sizer" style:height="{(view.list.length + extra) * rowHeight + 24}px" style:min-width={width}>
         <div class="rows" style:transform="translateY({range.start * rowHeight}px)">
           {#each shown as l}
             <div class="line {levelClass(l.level)}">{#if timestamps}<span class="ts">{formatLogTime(l.time)}  </span>{/if}{l.text}</div>
           {/each}
         </div>
-        {#if stoppedError}
-          <div class="line stopped" style:top="{12 + view.list.length * rowHeight}px">Log stream stopped: {stoppedError}</div>
+        {#if notice}
+          <div class="line stopped" style:top="{12 + view.list.length * rowHeight}px">{notice}</div>
         {/if}
       </div>
     {/if}

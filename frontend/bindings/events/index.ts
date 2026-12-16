@@ -39,6 +39,11 @@ export const StatsContainer = "stats:container";
 export const StatsList = "stats:list";
 
 /**
+ * Name of the custom event "stream:ended".
+ */
+export const StreamEnded = "stream:ended";
+
+/**
  * Name of the custom event "stream:error".
  */
 export const StreamError = "stream:error";

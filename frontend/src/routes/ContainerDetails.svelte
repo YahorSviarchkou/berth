@@ -203,7 +203,7 @@
 
     <div class="panel">
       {#if tab === 'logs'}
-        <LogsTab {id} />
+        <LogsTab {id} running={detail.state === 'running'} startedAt={detail.startedAt} />
       {:else if tab === 'env'}
         <EnvTab env={detail.env ?? []} />
       {:else if tab === 'mounts'}

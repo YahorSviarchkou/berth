@@ -46,13 +46,26 @@ export interface LogBatch {
 }
 
 /**
+ * StreamEnded is the payload of the stream:ended event: a logs stream
+ * reached the end of the log, which happens when the container stops. Kind
+ * is "logs"; Gen is the generation FollowLogs returned.
+ */
+export interface StreamEnded {
+    "kind": string;
+    "containerId": string;
+    "gen": number;
+}
+
+/**
  * StreamError is the payload of the stream:error event: a stream stopped on
  * an error after its binding had returned. Kind is "logs" or "stats".
  * "list-stats" is kept for the list refresh, which today skips containers
- * that fail and never stops on an error, so it is not sent.
+ * that fail and never stops on an error, so it is not sent. Gen is the
+ * generation FollowLogs returned for a logs stream, 0 for stats.
  */
 export interface StreamError {
     "kind": string;
     "containerId": string;
+    "gen": number;
     "error": string;
 }

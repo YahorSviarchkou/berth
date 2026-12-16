@@ -86,16 +86,23 @@ func TestStreamEnded(t *testing.T) {
 	cancel()
 	errGone := errors.New("no such container: abc")
 
-	a.streamEnded(live, streamKindLogs, "abc", nil)
-	a.streamEnded(stopped, streamKindLogs, "abc", errGone)
+	a.streamEnded(stopped, streamKindLogs, "abc", 3, nil)
+	a.streamEnded(stopped, streamKindLogs, "abc", 3, errGone)
+	a.streamEnded(live, streamKindStats, "abc", 0, nil)
 	if got := rec.take(); len(got) != 0 {
-		t.Fatalf("clean end or cancellation emitted %v", got)
+		t.Fatalf("cancellation or the end of stats emitted %v", got)
 	}
 
-	a.streamEnded(live, streamKindStats, "abc", errGone)
-	want := []emitted{{eventStreamError, StreamError{Kind: "stats", ContainerID: "abc", Error: "no such container: abc"}}}
+	a.streamEnded(live, streamKindStats, "abc", 0, errGone)
+	a.streamEnded(live, streamKindLogs, "abc", 3, errGone)
+	a.streamEnded(live, streamKindLogs, "abc", 4, nil)
+	want := []emitted{
+		{eventStreamError, StreamError{Kind: "stats", ContainerID: "abc", Error: "no such container: abc"}},
+		{eventStreamError, StreamError{Kind: "logs", ContainerID: "abc", Gen: 3, Error: "no such container: abc"}},
+		{eventStreamEnded, StreamEnded{Kind: "logs", ContainerID: "abc", Gen: 4}},
+	}
 	if got := rec.take(); !reflect.DeepEqual(got, want) {
-		t.Fatalf("error emitted %v, want %v", got, want)
+		t.Fatalf("emitted %v, want %v", got, want)
 	}
 }
 

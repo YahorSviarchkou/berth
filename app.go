@@ -29,6 +29,7 @@ const (
 	eventStatsContainer = "stats:container"
 	eventLogsLines      = "logs:lines"
 	eventStreamError    = "stream:error"
+	eventStreamEnded    = "stream:ended"
 	eventVisibility     = "app:visibility"
 )
 
@@ -63,11 +64,22 @@ type LogBatch struct {
 // StreamError is the payload of the stream:error event: a stream stopped on
 // an error after its binding had returned. Kind is "logs" or "stats".
 // "list-stats" is kept for the list refresh, which today skips containers
-// that fail and never stops on an error, so it is not sent.
+// that fail and never stops on an error, so it is not sent. Gen is the
+// generation FollowLogs returned for a logs stream, 0 for stats.
 type StreamError struct {
 	Kind        string `json:"kind"`
 	ContainerID string `json:"containerId"`
+	Gen         uint64 `json:"gen"`
 	Error       string `json:"error"`
+}
+
+// StreamEnded is the payload of the stream:ended event: a logs stream
+// reached the end of the log, which happens when the container stops. Kind
+// is "logs"; Gen is the generation FollowLogs returned.
+type StreamEnded struct {
+	Kind        string `json:"kind"`
+	ContainerID string `json:"containerId"`
+	Gen         uint64 `json:"gen"`
 }
 
 // ImageView is an image as the Images screen shows it, with its source.
@@ -460,7 +472,7 @@ func (a *App) OpenContainer(id string) error {
 				a.emit(eventStatsContainer, s)
 			}
 		})
-		a.streamEnded(ctx, streamKindStats, id, err)
+		a.streamEnded(ctx, streamKindStats, id, 0, err)
 	})
 	return nil
 }
@@ -490,7 +502,7 @@ func (a *App) FollowLogs(id string, tail int) (uint64, error) {
 				a.emit(eventLogsLines, LogBatch{ContainerID: id, Gen: gen, Lines: lines})
 			}
 		})
-		a.streamEnded(ctx, streamKindLogs, id, err)
+		a.streamEnded(ctx, streamKindLogs, id, gen, err)
 	})
 	return gen, nil
 }
@@ -501,14 +513,22 @@ func (a *App) StopLogs(gen uint64) {
 	a.streams.stopGen(streamLogs, gen)
 }
 
-// streamEnded reports the error that ended a stream as a stream:error event,
-// unless the stream was stopped on purpose.
-func (a *App) streamEnded(ctx context.Context, kind, id string, err error) {
-	if err == nil || ctx.Err() != nil {
+// streamEnded reports why a stream of generation gen ended, unless it was
+// stopped on purpose: an error as a stream:error event, and the clean end
+// of a log as a stream:ended event, so the frontend can follow the
+// container again once it runs.
+func (a *App) streamEnded(ctx context.Context, kind, id string, gen uint64, err error) {
+	if ctx.Err() != nil {
+		return
+	}
+	if err == nil {
+		if kind == streamKindLogs {
+			a.emit(eventStreamEnded, StreamEnded{Kind: kind, ContainerID: id, Gen: gen})
+		}
 		return
 	}
 	log.Printf("%s stream of %s: %v", kind, id, err)
-	a.emit(eventStreamError, StreamError{Kind: kind, ContainerID: id, Error: err.Error()})
+	a.emit(eventStreamError, StreamError{Kind: kind, ContainerID: id, Gen: gen, Error: err.Error()})
 }
 
 // ExportLogs writes the whole log of a container to a .log file in the
