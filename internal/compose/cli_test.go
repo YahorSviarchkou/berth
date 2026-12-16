@@ -3,6 +3,7 @@ package compose
 import (
 	"context"
 	"errors"
+	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -13,11 +14,17 @@ import (
 func testProject(t *testing.T) Project {
 	t.Helper()
 	dir := t.TempDir()
-	return Project{
+	p := Project{
 		Name:        "shop",
 		WorkingDir:  dir,
 		ConfigFiles: []string{filepath.Join(dir, "compose.yaml"), filepath.Join(dir, "compose.override.yaml")},
 	}
+	for _, f := range p.ConfigFiles {
+		if err := os.WriteFile(f, []byte("services: {}\n"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return p
 }
 
 func TestArgs(t *testing.T) {
@@ -153,12 +160,24 @@ func TestChildEnv(t *testing.T) {
 
 func TestScanLines(t *testing.T) {
 	long := strings.Repeat("x", maxOutputLine+10)
-	in := "one\r\ntwo\nthree\rfour\n\nlast" + "\n" + long
-	var got []string
-	scanLines(strings.NewReader(in), func(l string) { got = append(got, l) })
-	want := []string{"one", "two", "three", "four", "", "last", long[:maxOutputLine], long[maxOutputLine:]}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("scanLines: got %d lines %q, want %d", len(got), shorten(got), len(want))
+	// The buffer fills up exactly at the \r: the line must still end there
+	// rather than fail the scan.
+	full := strings.Repeat("y", maxOutputLine-1)
+	tests := []struct {
+		name string
+		in   string
+		want []string
+	}{
+		{"endings", "one\r\ntwo\nthree\rfour\n\nlast", []string{"one", "two", "three", "four", "", "last"}},
+		{"long line", long + "\nend", []string{long[:maxOutputLine], long[maxOutputLine:], "end"}},
+		{"\\r at a full buffer", full + "\rnext\n", []string{full, "next"}},
+	}
+	for _, tt := range tests {
+		var got []string
+		scanLines(strings.NewReader(tt.in), func(l string) { got = append(got, l) })
+		if !reflect.DeepEqual(got, tt.want) {
+			t.Errorf("%s: got %d lines %q, want %d %q", tt.name, len(got), shorten(got), len(tt.want), shorten(tt.want))
+		}
 	}
 }
 
@@ -222,13 +241,14 @@ func TestCLIServicesAndUp(t *testing.T) {
 		t.Errorf("Services = %+v", svcs)
 	}
 
-	f.lines = []string{" Container shop-db-1 Started", " Container shop-auth-1 Started"}
+	f.lines = []string{" Container shop-db-1 Started ", " Container shop-auth-1 Started"}
 	var got []string
 	if err := f.Up(context.Background(), p, []string{"auth"}, func(l string) { got = append(got, l) }); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(got, f.lines) {
-		t.Errorf("Up lines = %q", got)
+	// Compose's leading space and trailing blanks go.
+	if want := []string{"Container shop-db-1 Started", "Container shop-auth-1 Started"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("Up lines = %q, want %q", got, want)
 	}
 	// version check once, config, up; the check is remembered.
 	if len(f.calls) != 3 || !slices.Contains(f.calls[0], "version") || !slices.Contains(f.calls[2], "up") {
@@ -287,5 +307,32 @@ func TestCLICheck(t *testing.T) {
 	n := len(f.calls)
 	if err := f.Check(context.Background()); err != nil || len(f.calls) != n {
 		t.Errorf("second Check = %v after %d new calls", err, len(f.calls)-n)
+	}
+
+	// Any other failure is not "missing": it says what docker printed.
+	f = newFakeCLI()
+	f.output = func(context.Context, string, []string) ([]byte, error) {
+		return nil, &outputError{msg: "permission denied", stderr: "permission denied"}
+	}
+	if err := f.Check(context.Background()); errors.Is(err, ErrNoCLI) || err == nil || !strings.Contains(err.Error(), "permission denied") {
+		t.Errorf("Check on another failure = %v", err)
+	}
+	f.output = func(context.Context, string, []string) ([]byte, error) {
+		return nil, &outputError{msg: "See 'docker --help'", stderr: "docker: 'compose' is not a docker command.\nSee 'docker --help'"}
+	}
+	if err := f.Check(context.Background()); !errors.Is(err, ErrNoCLI) {
+		t.Errorf("Check when docker has no compose = %v, want ErrNoCLI", err)
+	}
+}
+
+func TestCLIMissingComposeFile(t *testing.T) {
+	f := newFakeCLI()
+	p := testProject(t)
+	if err := os.Remove(p.ConfigFiles[1]); err != nil {
+		t.Fatal(err)
+	}
+	_, err := f.Services(context.Background(), p)
+	if err == nil || err.Error() != "compose file not found: "+p.ConfigFiles[1] {
+		t.Errorf("Services with a missing file = %v", err)
 	}
 }

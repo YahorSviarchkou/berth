@@ -50,7 +50,7 @@ type Service struct {
 // a valid project name and an absolute working dir or compose files.
 func (p Project) Validate() error {
 	if !projectName.MatchString(p.Name) {
-		return fmt.Errorf("invalid compose project name %q", p.Name)
+		return fmt.Errorf("invalid compose project name: %s", p.Name)
 	}
 	if p.WorkingDir == "" && len(p.ConfigFiles) == 0 {
 		return fmt.Errorf("project %s has no folder or compose files", p.Name)
@@ -74,7 +74,7 @@ func ValidServiceName(name string) error {
 		return errors.New("empty service name")
 	}
 	if strings.HasPrefix(name, "-") {
-		return fmt.Errorf("invalid service name %q", name)
+		return fmt.Errorf("invalid service name: %s", name)
 	}
 	return nil
 }
@@ -86,6 +86,9 @@ type CLI struct {
 	host string
 
 	// Fields so tests can run without a docker binary.
+	// exe is the command line that stands for docker.
+	exe      []string
+	grace    time.Duration
 	lookPath func(file string) (string, error)
 	// stream runs docker with args in dir and passes every line of its
 	// combined stdout and stderr to onLine.
@@ -100,13 +103,14 @@ type CLI struct {
 // NewCLI returns a CLI that points docker compose at the Engine at host,
 // the endpoint the Berth Docker client uses, so both see the same Engine.
 func NewCLI(host string) *CLI {
-	c := &CLI{host: host, lookPath: exec.LookPath}
+	c := &CLI{host: host, exe: []string{"docker"}, grace: cancelGrace, lookPath: exec.LookPath}
 	c.stream = c.runStream
 	c.output = c.runOutput
 	return c
 }
 
-// Check reports ErrNoCLI when docker or the compose plugin is missing. A
+// Check reports ErrNoCLI when docker is not on the PATH or says compose is
+// not one of its commands; any other failure names what docker printed. A
 // success is remembered; a failure is checked again next time, so
 // installing the plugin needs no restart.
 func (c *CLI) Check(ctx context.Context) error {
@@ -123,7 +127,13 @@ func (c *CLI) Check(ctx context.Context) error {
 		if ctx.Err() != nil {
 			return ctx.Err()
 		}
-		return ErrNoCLI
+		// docker: 'compose' is not a docker command.
+		var oe *outputError
+		if strings.Contains(err.Error(), "is not a docker command") ||
+			errors.As(err, &oe) && strings.Contains(oe.stderr, "is not a docker command") {
+			return ErrNoCLI
+		}
+		return fmt.Errorf("docker compose version: %w", err)
 	}
 	c.mu.Lock()
 	c.found = true
@@ -139,7 +149,10 @@ func (c *CLI) Services(ctx context.Context, p Project) ([]Service, error) {
 	}
 	out, err := c.output(ctx, p.WorkingDir, configArgs(p))
 	if err != nil {
-		return nil, fmt.Errorf("read services of %s: %w", p.Name, err)
+		if ctx.Err() != nil {
+			return nil, ctx.Err()
+		}
+		return nil, fmt.Errorf("read the services of %s: %w", p.Name, err)
 	}
 	return parseServices(out)
 }
@@ -174,17 +187,25 @@ func (c *CLI) prepare(ctx context.Context, p Project, services []string) error {
 	}
 	if p.WorkingDir != "" {
 		if fi, err := os.Stat(p.WorkingDir); err != nil || !fi.IsDir() {
-			return fmt.Errorf("project folder %s not found", p.WorkingDir)
+			return fmt.Errorf("project folder not found: %s", p.WorkingDir)
+		}
+	}
+	for _, f := range p.ConfigFiles {
+		if fi, err := os.Stat(f); err != nil || fi.IsDir() {
+			return fmt.Errorf("compose file not found: %s", f)
 		}
 	}
 	return c.Check(ctx)
 }
 
 // streamLast runs a streaming command and, when it fails, names the last
-// line it printed, which is where compose says what went wrong.
+// line it printed, which is where compose says what went wrong. Lines lose
+// the one space compose puts in front of its progress lines and trailing
+// blanks.
 func (c *CLI) streamLast(ctx context.Context, p Project, verb string, args []string, onLine func(string)) error {
 	var last string
 	err := c.stream(ctx, p.WorkingDir, args, func(line string) {
+		line = strings.TrimPrefix(strings.TrimRight(line, " \t"), " ")
 		if strings.TrimSpace(line) != "" {
 			last = line
 		}
@@ -308,7 +329,7 @@ func childEnv(environ []string, host string) []string {
 }
 
 func (c *CLI) command(ctx context.Context, dir string, args []string) *exec.Cmd {
-	cmd := exec.CommandContext(ctx, "docker", args...)
+	cmd := exec.CommandContext(ctx, c.exe[0], append(slices.Clone(c.exe[1:]), args...)...)
 	cmd.Dir = dir
 	cmd.Env = childEnv(os.Environ(), c.host)
 	cmd.Cancel = func() error {
@@ -325,18 +346,37 @@ func (c *CLI) command(ctx context.Context, dir string, args []string) *exec.Cmd 
 	}
 	// Kills the command if it ignores the interrupt, and stops waiting for
 	// its output when a child it started keeps the pipe open.
-	cmd.WaitDelay = cancelGrace
+	cmd.WaitDelay = c.grace
 	return cmd
 }
+
+// waitErr is the error of a command that has ended. ErrWaitDelay after a
+// zero exit means a child the command started still held the output open:
+// the command itself succeeded.
+func waitErr(cmd *exec.Cmd, err error) error {
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState != nil && cmd.ProcessState.Success() {
+		return nil
+	}
+	return err
+}
+
+// outputError is a failed command named by the last line it wrote to
+// stderr; stderr keeps all of it.
+type outputError struct {
+	msg    string
+	stderr string
+}
+
+func (e *outputError) Error() string { return e.msg }
 
 func (c *CLI) runOutput(ctx context.Context, dir string, args []string) ([]byte, error) {
 	cmd := c.command(ctx, dir, args)
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
-	if err != nil {
+	if err = waitErr(cmd, err); err != nil {
 		if msg := lastLine(stderr.String()); msg != "" {
-			return nil, errors.New(msg)
+			return nil, &outputError{msg: msg, stderr: stderr.String()}
 		}
 		return nil, err
 	}
@@ -356,7 +396,7 @@ func (c *CLI) runStream(ctx context.Context, dir string, args []string, onLine f
 	err := cmd.Run()
 	pw.Close()
 	<-done
-	return err
+	return waitErr(cmd, err)
 }
 
 // scanLines passes each line of r to onLine, without its line ending. A
@@ -380,7 +420,9 @@ func splitLines(data []byte, atEOF bool) (int, []byte, error) {
 		if data[i] == '\r' && i+1 < len(data) && data[i+1] == '\n' {
 			return i + 2, data[:i], nil
 		}
-		if data[i] == '\r' && i+1 == len(data) && !atEOF {
+		// A \r at the end may be the first half of \r\n; wait for the next
+		// byte, unless the buffer is full and cannot take it.
+		if data[i] == '\r' && i+1 == len(data) && !atEOF && len(data) < maxOutputLine {
 			return 0, nil, nil
 		}
 		return i + 1, data[:i], nil
