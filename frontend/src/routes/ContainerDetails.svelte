@@ -193,11 +193,11 @@
   </div>
 
   {#if detail}
-    <div class="tabs" role="tablist" aria-label="Container sections">
+    <nav class="tabs" aria-label="Container sections">
       {#each tabLabels as t (t.key)}
-        <a role="tab" aria-selected={tab === t.key} class:active={tab === t.key} href={href.container(id, t.key)}>{t.label}</a>
+        <a aria-current={tab === t.key ? 'page' : undefined} class:active={tab === t.key} href={href.container(id, t.key)}>{t.label}</a>
       {/each}
-    </div>
+    </nav>
 
     <div class="panel">
       {#if tab === 'logs'}
