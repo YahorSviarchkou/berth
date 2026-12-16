@@ -14,14 +14,19 @@ import (
 )
 
 // fakeCompose records the commands a Runner runs. Up blocks while block is
-// set, until its context ends.
+// set, until its context ends, and then returns afterCancel, or the
+// context's error when that is nil.
 type fakeCompose struct {
 	mu       sync.Mutex
 	services []compose.Service
 	calls    []string
 	upErr    error
+	stopErr  error
 	block    bool
-	started  chan struct{}
+	// afterCancel stands for what compose returns when it ends after the
+	// cancel; errFinished means it finished fine anyway.
+	afterCancel error
+	started     chan struct{}
 }
 
 func (f *fakeCompose) record(s string) {
@@ -41,6 +46,12 @@ func (f *fakeCompose) Up(ctx context.Context, _ compose.Project, services []stri
 	if f.block {
 		close(f.started)
 		<-ctx.Done()
+		if f.afterCancel == errFinished {
+			return nil
+		}
+		if f.afterCancel != nil {
+			return f.afterCancel
+		}
 		return ctx.Err()
 	}
 	return f.upErr
@@ -49,8 +60,10 @@ func (f *fakeCompose) Up(ctx context.Context, _ compose.Project, services []stri
 func (f *fakeCompose) Stop(_ context.Context, _ compose.Project, services []string, onLine func(string)) error {
 	f.record("stop " + strings.Join(services, " "))
 	onLine("Container stopped")
-	return nil
+	return f.stopErr
 }
+
+var errFinished = errors.New("finished")
 
 type recorder struct {
 	mu    sync.Mutex
@@ -103,7 +116,7 @@ func TestRunnerUp(t *testing.T) {
 		line       string
 	}{
 		{"plain", []string{"auth"}, false, []string{"services", "up auth"}, ""},
-		{"exclusive", []string{"auth"}, true, []string{"services", "up auth", "stop cache web worker"}, "Stopping the other services: cache, web, worker"},
+		{"exclusive stops first", []string{"auth"}, true, []string{"services", "stop cache web worker", "up auth"}, "Stopping the other services: cache, web, worker"},
 		{"exclusive, nothing else", []string{"web", "worker"}, true, []string{"services", "up web worker"}, ""},
 		{"missing services skipped", []string{"auth", "gone"}, false, []string{"services", "up auth"}, "Skipped, not in the compose files: gone"},
 	}
@@ -138,14 +151,23 @@ func TestRunnerUp(t *testing.T) {
 func TestRunnerErrors(t *testing.T) {
 	f := &fakeCompose{services: shop, upErr: errors.New("docker compose up: pull access denied")}
 	r, rec := newRunner(t, f)
-	if _, err := r.Up(scenario(t, []string{"auth"}, true)); err != nil {
+	if _, err := r.Up(scenario(t, []string{"auth"}, false)); err != nil {
 		t.Fatal(err)
 	}
 	if d := rec.wait(t); d.Error != "docker compose up: pull access denied" {
 		t.Errorf("Done error = %q", d.Error)
 	}
-	// A failed up stops nothing.
-	if !reflect.DeepEqual(f.calls, []string{"services", "up auth"}) {
+
+	// A failed stop of the others brings nothing up.
+	f = &fakeCompose{services: shop, stopErr: errors.New("docker compose stop: boom")}
+	r, rec = newRunner(t, f)
+	if _, err := r.Up(scenario(t, []string{"auth"}, true)); err != nil {
+		t.Fatal(err)
+	}
+	if d := rec.wait(t); d.Error != "docker compose stop: boom" {
+		t.Errorf("Done error = %q", d.Error)
+	}
+	if !reflect.DeepEqual(f.calls, []string{"services", "stop cache web worker"}) {
 		t.Errorf("calls = %q", f.calls)
 	}
 
@@ -156,6 +178,34 @@ func TestRunnerErrors(t *testing.T) {
 	}
 	if d := rec.wait(t); !strings.Contains(d.Error, "none of the scenario's services") {
 		t.Errorf("Done error = %q", d.Error)
+	}
+}
+
+// A cancel that arrives while compose is finishing anyway must not relabel
+// the result.
+func TestRunnerCancelKeepsTheResult(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		afterCancel error
+		want        string
+	}{
+		{"finished", errFinished, ""},
+		{"failed", errors.New("docker compose up: port is already allocated"), "docker compose up: port is already allocated"},
+		{"cancelled", nil, ErrCancelled.Error()},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			f := &fakeCompose{services: shop, block: true, started: make(chan struct{}), afterCancel: tt.afterCancel}
+			r, rec := newRunner(t, f)
+			run, err := r.Up(scenario(t, []string{"auth"}, false))
+			if err != nil {
+				t.Fatal(err)
+			}
+			<-f.started
+			r.Cancel(run.ID)
+			if d := rec.wait(t); d.Error != tt.want {
+				t.Errorf("Done error = %q, want %q", d.Error, tt.want)
+			}
+		})
 	}
 }
 
@@ -224,6 +274,36 @@ func TestRunnerShutdown(t *testing.T) {
 	}
 	if _, err := r.Up(scenario(t, []string{"auth"}, false)); err == nil {
 		t.Error("Up after Shutdown started a run")
+	}
+}
+
+func TestRunnerBatchTimer(t *testing.T) {
+	r := NewRunner(nil, nil, nil)
+	r.flushEvery = 20 * time.Millisecond
+	got := make(chan []string, 4)
+	r.onOutput = func(o Output) { got <- o.Lines }
+	lines := make(chan string)
+	done := make(chan struct{})
+	go func() {
+		r.pump("1", lines)
+		close(done)
+	}()
+	lines <- "a"
+	lines <- "b"
+	select {
+	case b := <-got:
+		if !reflect.DeepEqual(b, []string{"a", "b"}) {
+			t.Errorf("batch = %q", b)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("the batch was not sent after flushEvery")
+	}
+	close(lines)
+	<-done
+	select {
+	case b := <-got:
+		t.Errorf("an empty pump sent %q", b)
+	default:
 	}
 }
 

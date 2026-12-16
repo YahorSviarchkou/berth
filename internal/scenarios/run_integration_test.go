@@ -62,21 +62,46 @@ func TestRunnerIntegration(t *testing.T) {
 		}
 	}
 
-	before := state()
+	// Put every service back as it was: containers the test created go,
+	// the others are started or stopped to their state before.
+	volumes := func() string {
+		out, err := exec.Command("docker", "-H", api.DaemonHost(), "volume", "ls", "--quiet", "--filter", "label=com.docker.compose.project="+p.Name).Output()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(out)
+	}
+	before, hadVolumes := state(), volumes() != ""
 	t.Cleanup(func() {
 		if len(before) == 0 {
-			dc("down", "--volumes")
+			// Volumes the test created go too; ones that were there stay.
+			if hadVolumes {
+				dc("down")
+			} else {
+				dc("down", "--volumes")
+			}
 			return
 		}
-		dc("rm", "--force", "--stop", "--", "worker")
-		var restart []string
-		for svc, st := range before {
-			if st == "running" {
-				restart = append(restart, svc)
+		var remove, start, stop []string
+		for svc, st := range state() {
+			was, existed := before[svc]
+			switch {
+			case !existed:
+				remove = append(remove, svc)
+			case was == "running" && st != "running":
+				start = append(start, svc)
+			case was != "running" && st == "running":
+				stop = append(stop, svc)
 			}
 		}
-		if len(restart) > 0 {
-			dc(append([]string{"start", "--"}, restart...)...)
+		if len(remove) > 0 {
+			dc(append([]string{"rm", "--force", "--stop", "--"}, remove...)...)
+		}
+		if len(stop) > 0 {
+			dc(append([]string{"stop", "--"}, stop...)...)
+		}
+		if len(start) > 0 {
+			dc(append([]string{"start", "--"}, start...)...)
 		}
 	})
 

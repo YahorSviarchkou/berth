@@ -98,8 +98,9 @@ func NewRunner(c Compose, onOutput func(Output), onDone func(Done)) *Runner {
 }
 
 // Up brings up the services of sc and what they depend on, skipping
-// services the compose files no longer define. With StopOthers it then
-// stops the rest of the project.
+// services the compose files no longer define. With StopOthers it first
+// stops the rest of the project, so a variant that takes the same port as
+// a running one can start.
 func (r *Runner) Up(sc Scenario) (Run, error) {
 	return r.start(sc, "up", r.up)
 }
@@ -167,6 +168,9 @@ func (r *Runner) start(sc Scenario, action string, steps func(ctx context.Contex
 			r.pump(a.run.ID, lines)
 		}()
 		err := steps(ctx, sc, func(l string) { lines <- l })
+		// Decided from what the steps returned: a cancel that came after
+		// they finished or failed does not relabel the run.
+		cancelled := errors.Is(err, context.Canceled)
 		close(lines)
 		<-pumped
 
@@ -175,7 +179,7 @@ func (r *Runner) start(sc Scenario, action string, steps func(ctx context.Contex
 		r.mu.Unlock()
 
 		d := Done{RunID: a.run.ID}
-		if ctx.Err() != nil {
+		if cancelled {
 			d.Error = ErrCancelled.Error()
 		} else if err != nil {
 			d.Error = err.Error()
@@ -185,13 +189,20 @@ func (r *Runner) start(sc Scenario, action string, steps func(ctx context.Contex
 	return a.run, nil
 }
 
-// pump sends lines in batches, at most every flushEvery or every batchSize
-// lines, from one goroutine so batches keep their order.
+// pump sends lines in batches, flushEvery after the first line of a batch
+// or at batchSize lines, from one goroutine so batches keep their order. A
+// quiet command runs no timer.
 func (r *Runner) pump(id string, lines <-chan string) {
-	ticker := time.NewTicker(r.flushEvery)
-	defer ticker.Stop()
-	var buf []string
+	var (
+		buf    []string
+		timer  *time.Timer
+		timerC <-chan time.Time
+	)
 	flush := func() {
+		if timer != nil {
+			timer.Stop()
+			timer, timerC = nil, nil
+		}
 		if len(buf) > 0 {
 			r.onOutput(Output{RunID: id, Lines: buf})
 			buf = nil
@@ -207,8 +218,11 @@ func (r *Runner) pump(id string, lines <-chan string) {
 			buf = append(buf, l)
 			if len(buf) >= r.batchSize {
 				flush()
+			} else if timer == nil {
+				timer = time.NewTimer(r.flushEvery)
+				timerC = timer.C
 			}
-		case <-ticker.C:
+		case <-timerC:
 			flush()
 		}
 	}
@@ -236,25 +250,23 @@ func (r *Runner) up(ctx context.Context, sc Scenario, line func(string)) error {
 	if err != nil {
 		return err
 	}
-	line("Bringing up: " + strings.Join(present, ", "))
-	if err := r.compose.Up(ctx, sc.Project, present, line); err != nil {
-		return err
-	}
-	if !sc.StopOthers {
-		return nil
-	}
-	keep := compose.DependencyClosure(all, present)
-	var others []string
-	for _, s := range all {
-		if !slices.Contains(keep, s.Name) {
-			others = append(others, s.Name)
+	if sc.StopOthers {
+		keep := compose.DependencyClosure(all, present)
+		var others []string
+		for _, s := range all {
+			if !slices.Contains(keep, s.Name) {
+				others = append(others, s.Name)
+			}
+		}
+		if len(others) > 0 {
+			line("Stopping the other services: " + strings.Join(others, ", "))
+			if err := r.compose.Stop(ctx, sc.Project, others, line); err != nil {
+				return err
+			}
 		}
 	}
-	if len(others) == 0 {
-		return nil
-	}
-	line("Stopping the other services: " + strings.Join(others, ", "))
-	return r.compose.Stop(ctx, sc.Project, others, line)
+	line("Bringing up: " + strings.Join(present, ", "))
+	return r.compose.Up(ctx, sc.Project, present, line)
 }
 
 func (r *Runner) stop(ctx context.Context, sc Scenario, line func(string)) error {

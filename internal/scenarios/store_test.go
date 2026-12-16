@@ -1,6 +1,7 @@
 package scenarios
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -189,5 +190,98 @@ func TestStoreWithoutPath(t *testing.T) {
 	s := NewStore("")
 	if _, err := s.List(); err == nil {
 		t.Error("List without a path: no error")
+	}
+}
+
+func TestStoreKeepsHandEdits(t *testing.T) {
+	s, path := newTestStore(t)
+	shop := project(t, "shop")
+	if _, err := s.Save(Scenario{Name: "a", Project: shop, Services: []string{"a"}}); err != nil {
+		t.Fatal(err)
+	}
+	// Someone adds a scenario by hand while Berth runs.
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f file
+	if err := json.Unmarshal(data, &f); err != nil {
+		t.Fatal(err)
+	}
+	f.Scenarios = append(f.Scenarios, Scenario{ID: "hand", Name: "by hand", Project: shop, Services: []string{"b"}})
+	edited, _ := json.Marshal(f)
+	if err := os.WriteFile(path, edited, 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := s.Save(Scenario{Name: "c", Project: shop, Services: []string{"c"}}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := NewStore(path).List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	for _, sc := range list {
+		names = append(names, sc.Name)
+	}
+	if want := []string{"a", "by hand", "c"}; !reflect.DeepEqual(names, want) {
+		t.Errorf("after a hand edit and a Save: %v, want %v", names, want)
+	}
+}
+
+func TestStoreFixesIDs(t *testing.T) {
+	s, path := newTestStore(t)
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	dir := filepath.ToSlash(t.TempDir())
+	content := fmt.Sprintf(`{"version": 1, "scenarios": [
+	  {"id": "", "name": "a", "project": {"name": "shop", "workingDir": %[1]q}, "services": ["a"]},
+	  {"id": "x", "name": "b", "project": {"name": "shop", "workingDir": %[1]q}, "services": ["b"]},
+	  {"id": "x", "name": "c", "project": {"name": "shop", "workingDir": %[1]q}, "services": ["c"]}
+	]}`, dir)
+	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ids := func() []string {
+		t.Helper()
+		list, err := s.List()
+		if err != nil {
+			t.Fatal(err)
+		}
+		var out []string
+		for _, sc := range list {
+			out = append(out, sc.ID)
+		}
+		return out
+	}
+	first := ids()
+	seen := map[string]bool{}
+	for _, id := range first {
+		if id == "" || seen[id] {
+			t.Fatalf("IDs after load = %q, want unique and set", first)
+		}
+		seen[id] = true
+	}
+	// Stable until the file changes, so the UI can act on them.
+	if again := ids(); !reflect.DeepEqual(again, first) {
+		t.Errorf("IDs changed between calls: %q then %q", first, again)
+	}
+	if _, err := s.Get(first[0]); err != nil {
+		t.Errorf("Get of a repaired ID: %v", err)
+	}
+	// The next write keeps them.
+	if _, err := s.Save(Scenario{Name: "d", Project: project(t, "shop"), Services: []string{"d"}}); err != nil {
+		t.Fatal(err)
+	}
+	list, err := NewStore(path).List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, sc := range list[:3] {
+		if !seen[sc.ID] {
+			t.Errorf("written ID %q of %s was not the repaired one %q", sc.ID, sc.Name, first)
+		}
 	}
 }

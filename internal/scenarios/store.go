@@ -13,6 +13,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"time"
 )
 
 // fileVersion is the format of the scenarios file this Berth writes.
@@ -37,8 +38,9 @@ func DefaultPath() (string, error) {
 	return filepath.Join(dir, "berth", "scenarios.json"), nil
 }
 
-// Store keeps scenarios in one JSON file. It reads the file on first use
-// and writes it whole on every change, through a temporary file and a
+// Store keeps scenarios in one JSON file. Every call reads the file again
+// when its time or size changed, so edits made by hand while Berth runs are
+// kept; every change writes it whole, through a temporary file and a
 // rename, so a crash never leaves half a file. A file it cannot read stays
 // untouched, and every call returns the error until it is fixed.
 type Store struct {
@@ -46,8 +48,32 @@ type Store struct {
 
 	mu     sync.Mutex
 	loaded bool
+	stamp  stamp
 	items  []Scenario
 	newID  func() string
+}
+
+// stamp is what tells a changed file apart: whether it exists, its time
+// and its size.
+type stamp struct {
+	exists bool
+	mod    time.Time
+	size   int64
+}
+
+func (a stamp) same(b stamp) bool {
+	return a.exists == b.exists && a.mod.Equal(b.mod) && a.size == b.size
+}
+
+func (s *Store) statFile() (stamp, error) {
+	fi, err := os.Stat(s.path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return stamp{}, nil
+	}
+	if err != nil {
+		return stamp{}, fmt.Errorf("read scenarios: %w", err)
+	}
+	return stamp{exists: true, mod: fi.ModTime(), size: fi.Size()}, nil
 }
 
 // NewStore returns a Store over the file at path. An empty path, when the
@@ -154,20 +180,27 @@ func (s *Store) index(id string) int {
 	return slices.IndexFunc(s.items, func(sc Scenario) bool { return sc.ID == id })
 }
 
-// load reads the file once. A missing file is an empty store; a failure is
-// not remembered, so a file fixed by hand is read on the next call.
+// load reads the file unless it is unchanged since the last read or
+// write. A missing file is an empty store. A failure is not remembered, so
+// a file fixed by hand is read on the next call.
 func (s *Store) load() error {
-	if s.loaded {
-		return nil
-	}
 	if s.path == "" {
 		return errors.New("scenarios cannot be stored: the config folder is unknown")
 	}
-	data, err := os.ReadFile(s.path)
-	if errors.Is(err, fs.ErrNotExist) {
-		s.items, s.loaded = nil, true
+	st, err := s.statFile()
+	if err != nil {
+		s.loaded = false
+		return err
+	}
+	if s.loaded && st.same(s.stamp) {
 		return nil
 	}
+	s.loaded = false
+	if !st.exists {
+		s.items, s.stamp, s.loaded = nil, st, true
+		return nil
+	}
+	data, err := os.ReadFile(s.path)
 	if err != nil {
 		return fmt.Errorf("read scenarios: %w", err)
 	}
@@ -178,8 +211,23 @@ func (s *Store) load() error {
 	if f.Version > fileVersion {
 		return fmt.Errorf("scenarios file %s is from a newer Berth (version %d): update Berth", s.path, f.Version)
 	}
-	s.items, s.loaded = f.Scenarios, true
+	s.items, s.stamp, s.loaded = s.fixIDs(f.Scenarios), st, true
 	return nil
+}
+
+// fixIDs gives scenarios of a hand-edited file without an ID, or with one
+// another scenario already has, a new ID. The file keeps the old ones until
+// the next change writes it, and the stamp keeps the new ones stable until
+// then.
+func (s *Store) fixIDs(items []Scenario) []Scenario {
+	seen := make(map[string]bool, len(items))
+	for i := range items {
+		for items[i].ID == "" || seen[items[i].ID] {
+			items[i].ID = s.newID()
+		}
+		seen[items[i].ID] = true
+	}
+	return items
 }
 
 func (s *Store) write(items []Scenario) error {
@@ -214,5 +262,10 @@ func (s *Store) write(items []Scenario) error {
 	if err := os.Rename(tmp.Name(), s.path); err != nil {
 		return fmt.Errorf("save scenarios: %w", err)
 	}
+	st, err := s.statFile()
+	if err != nil {
+		return err
+	}
+	s.stamp = st
 	return nil
 }
