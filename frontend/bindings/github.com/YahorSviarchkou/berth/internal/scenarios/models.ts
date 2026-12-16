@@ -31,13 +31,19 @@ export interface Run {
     "scenarioId": string;
 
     /**
-     * Name is the scenario's name, or the project's for Up all.
+     * AppID names the Dockerfile app of an app run.
+     */
+    "appId": string;
+
+    /**
+     * Name is the scenario's name, the project's for Up all, or the app's.
      */
     "name": string;
     "project": string;
 
     /**
-     * Action is "up", "stop" or "up-all".
+     * Action is "up", "stop" or "up-all" for compose projects, one of the
+     * App actions for Dockerfile apps.
      */
     "action": string;
 }

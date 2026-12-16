@@ -24,6 +24,11 @@ export const DockerChanged = "docker:changed";
 export const DockerState = "docker:state";
 
 /**
+ * Name of the custom event "files:dropped".
+ */
+export const FilesDropped = "files:dropped";
+
+/**
  * Name of the custom event "logs:lines".
  */
 export const LogsLines = "logs:lines";

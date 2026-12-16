@@ -113,6 +113,12 @@ export interface Group {
      * its Project is empty.
      */
     "standalone": boolean;
+
+    /**
+     * App is the ID of the Dockerfile app the project runs, from the
+     * berth.app label; empty for a compose project.
+     */
+    "app": string;
     "containers": docker$0.Container[] | null;
 }
 

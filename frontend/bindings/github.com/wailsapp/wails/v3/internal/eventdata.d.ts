@@ -27,6 +27,7 @@ declare module "@wailsio/runtime" {
             "app:visibility": boolean;
             "docker:changed": events$0.Change;
             "docker:state": main$0.DockerState;
+            "files:dropped": string[] | null;
             "logs:lines": main$0.LogBatch;
             "scenario:done": scenarios$0.Done;
             "scenario:output": scenarios$0.Output;

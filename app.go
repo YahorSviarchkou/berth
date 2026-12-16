@@ -113,6 +113,8 @@ type App struct {
 	// dockerErr is why the Docker client could not be created; the services
 	// are nil then.
 	dockerErr error
+	// picker shows the file dialogs of Open…; main sets it with useWindow.
+	picker picker
 
 	streams *streams
 	emit    func(name string, data any)

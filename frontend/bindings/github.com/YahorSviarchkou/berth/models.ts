@@ -3,6 +3,9 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as apps$0 from "./internal/apps/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as compose$0 from "./internal/compose/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -43,6 +46,28 @@ export interface LogBatch {
     "containerId": string;
     "gen": number;
     "lines": logs$0.Line[] | null;
+}
+
+/**
+ * Opened is what Open… found in a file. Kind is empty when the dialog was
+ * cancelled.
+ */
+export interface Opened {
+    "kind": string;
+    "path": string;
+
+    /**
+     * Project is the compose project of a compose file, as it was added to
+     * the opened projects.
+     */
+    "project": compose$0.Project;
+
+    /**
+     * App is a new Dockerfile app with the run form's defaults, not saved
+     * yet; Info is what the form shows about its Dockerfile.
+     */
+    "app": apps$0.App;
+    "info": apps$0.Info;
 }
 
 /**

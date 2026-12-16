@@ -39,6 +39,8 @@ func init() {
 	application.RegisterEvent[StreamEnded]("stream:ended")
 	application.RegisterEvent[scenarios.Output]("scenario:output")
 	application.RegisterEvent[scenarios.Done]("scenario:done")
+	// Paths of files dropped onto the window, for Open….
+	application.RegisterEvent[[]string]("files:dropped")
 	// true when the window is shown again, false when it hides to the tray
 	// or minimises.
 	application.RegisterEvent[bool]("app:visibility")
@@ -64,7 +66,7 @@ func run() error {
 		defer cli.Close()
 	}
 
-	// Without a config folder the Scenarios screen says so; the rest works.
+	// Without a config folder the Projects screen says so; the rest works.
 	path, perr := scenarios.DefaultPath()
 	if perr != nil {
 		log.Printf("scenarios: %v", perr)
@@ -89,7 +91,10 @@ func run() error {
 		MinHeight:        600,
 		BackgroundColour: application.NewRGB(0x14, 0x16, 0x19),
 		URL:              "/",
+		// Files dropped on the page's drop target open as Open… does.
+		EnableFileDrop: true,
 	})
+	berth.useWindow(app, window)
 
 	sh := newShell(app, window, berth, trayIcon, version)
 	berth.attach(func(name string, data any) { app.Event.Emit(name, data) }, sh.setTooltip)
