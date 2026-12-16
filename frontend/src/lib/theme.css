@@ -384,3 +384,79 @@ button {
   color: var(--error-text);
   font-size: 12px;
 }
+
+/* Confirmation dialogs */
+
+dialog.confirm {
+  width: min(480px, calc(100vw - 48px));
+  padding: 20px;
+  border: 1px solid var(--border-table);
+  border-radius: var(--radius-card);
+  background: var(--bg-bar);
+  color: var(--text);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.5);
+}
+
+dialog.confirm::backdrop {
+  background: rgba(0, 0, 0, 0.55);
+}
+
+.confirm h2 {
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.confirm p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.confirm ul {
+  margin: 0 0 12px;
+  padding: 8px 12px 8px 28px;
+  max-height: 220px;
+  overflow: auto;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-control);
+  background: var(--bg-code);
+  font-size: 12px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+
+.confirm .warning {
+  color: var(--warn-text);
+}
+
+.confirm .ack {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: 13px;
+  color: var(--text-secondary);
+}
+
+.confirm .ack input {
+  accent-color: var(--accent);
+}
+
+.confirm .actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.confirm .danger {
+  background: var(--bg-danger);
+  border-color: var(--border-danger);
+  color: var(--error-text);
+}
+
+.confirm .danger:hover:not(:disabled) {
+  background: #4a2529;
+  color: #ffb1b1;
+}
