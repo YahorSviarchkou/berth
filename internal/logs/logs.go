@@ -15,6 +15,12 @@ import (
 	"github.com/moby/moby/client"
 )
 
+// MaxTail is the most lines Follow reads back from the log: a tail of zero
+// or below ("All" in the logs view) or above it reads MaxTail lines, so a
+// chatty container cannot fill the memory of the view. The view keeps the
+// same number of lines and its All option passes it.
+const MaxTail = 100_000
+
 const (
 	// levelScan is how far into a line ParseLevel looks for a level.
 	levelScan = 256
@@ -130,17 +136,16 @@ func (s *Service) open(ctx context.Context, id string, opts client.ContainerLogs
 	return rc, tty, nil
 }
 
-// Follow passes the last tail lines of container id (all of them when tail
-// is zero or below) to emit, then new lines as they arrive, until ctx is
-// cancelled or the log ends; both return nil. Lines go out in batches, at
-// most every 100 ms or every 500 lines, never empty; lines still pending
-// when ctx is cancelled are dropped.
+// Follow passes the last tail lines of container id (MaxTail when tail is
+// zero or below, or above MaxTail) to emit, then new lines as they arrive,
+// until ctx is cancelled or the log ends; both return nil. Lines go out in
+// batches, at most every 100 ms or every 500 lines, never empty; lines
+// still pending when ctx is cancelled are dropped.
 func (s *Service) Follow(ctx context.Context, id string, tail int, emit func([]Line)) error {
-	tailArg := "all"
-	if tail > 0 {
-		tailArg = strconv.Itoa(tail)
+	if tail <= 0 || tail > MaxTail {
+		tail = MaxTail
 	}
-	rc, tty, err := s.open(ctx, id, client.ContainerLogsOptions{Follow: true, Tail: tailArg})
+	rc, tty, err := s.open(ctx, id, client.ContainerLogsOptions{Follow: true, Tail: strconv.Itoa(tail)})
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil
@@ -302,7 +307,7 @@ func (s *splitter) flush() error {
 
 // Export writes the whole log of container id to w as `docker logs -t`
 // prints it, stdout and stderr interleaved in arrival order. It reads the
-// log again from Docker rather than from the ring buffer.
+// log again from Docker rather than from the lines the view holds.
 func (s *Service) Export(ctx context.Context, id string, w io.Writer) error {
 	rc, tty, err := s.open(ctx, id, client.ContainerLogsOptions{Tail: "all"})
 	if err != nil {

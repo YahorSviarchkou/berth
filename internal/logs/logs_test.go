@@ -50,69 +50,6 @@ func TestParseLevel(t *testing.T) {
 	}
 }
 
-func seqs(lines []Line) []uint64 {
-	out := []uint64{}
-	for _, l := range lines {
-		out = append(out, l.Seq)
-	}
-	return out
-}
-
-func lines(from, to uint64) []Line {
-	var out []Line
-	for i := from; i <= to; i++ {
-		out = append(out, Line{Seq: i})
-	}
-	return out
-}
-
-func equalSeqs(a, b []uint64) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
-}
-
-func TestRing(t *testing.T) {
-	tests := []struct {
-		name     string
-		capacity int
-		adds     [][]Line
-		n        int
-		want     []uint64
-		wantLen  int
-	}{
-		{"empty", 3, nil, 0, []uint64{}, 0},
-		{"below capacity", 3, [][]Line{lines(1, 2)}, 0, []uint64{1, 2}, 2},
-		{"wraps", 3, [][]Line{lines(1, 2), lines(3, 5)}, 0, []uint64{3, 4, 5}, 3},
-		{"one add beyond capacity", 3, [][]Line{lines(1, 7)}, 0, []uint64{5, 6, 7}, 3},
-		{"last n after wrap", 3, [][]Line{lines(1, 4)}, 2, []uint64{3, 4}, 3},
-		{"n above len", 5, [][]Line{lines(1, 2)}, 9, []uint64{1, 2}, 2},
-		{"negative n", 5, [][]Line{lines(1, 2)}, -1, []uint64{1, 2}, 2},
-		{"many single adds", 4, [][]Line{lines(1, 1), lines(2, 2), lines(3, 3), lines(4, 4), lines(5, 5), lines(6, 6)}, 3, []uint64{4, 5, 6}, 4},
-		{"zero capacity", 0, [][]Line{lines(1, 3)}, 0, []uint64{}, 0},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			r := NewRing(tt.capacity)
-			for _, a := range tt.adds {
-				r.Add(a...)
-			}
-			if got := seqs(r.Last(tt.n)); !equalSeqs(got, tt.want) {
-				t.Fatalf("Last(%d) = %v, want %v", tt.n, got, tt.want)
-			}
-			if r.Len() != tt.wantLen {
-				t.Fatalf("Len = %d, want %d", r.Len(), tt.wantLen)
-			}
-		})
-	}
-}
-
 // frame multiplexes payload the way the daemon does for non-TTY containers:
 // an 8-byte header with the stream type and the big-endian size.
 func frame(stream stdcopy.StdType, payload string) string {
@@ -194,14 +131,24 @@ func TestFollowNonTTY(t *testing.T) {
 	}
 }
 
-func TestFollowTailAll(t *testing.T) {
-	for _, tail := range []int{0, -5} {
+func TestFollowTailCap(t *testing.T) {
+	tests := []struct {
+		tail int
+		want string
+	}{
+		{0, "100000"},
+		{-5, "100000"},
+		{MaxTail, "100000"},
+		{MaxTail + 1, "100000"},
+		{500, "500"},
+	}
+	for _, tt := range tests {
 		api := &fakeAPI{}
-		if _, err := collect(t, NewService(api), context.Background(), tail); err != nil {
+		if _, err := collect(t, NewService(api), context.Background(), tt.tail); err != nil {
 			t.Fatal(err)
 		}
-		if api.opts.Tail != "all" {
-			t.Fatalf("tail %d: Tail = %q, want all", tail, api.opts.Tail)
+		if api.opts.Tail != tt.want {
+			t.Errorf("tail %d: Tail = %q, want %s", tt.tail, api.opts.Tail, tt.want)
 		}
 	}
 }
