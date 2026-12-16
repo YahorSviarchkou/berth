@@ -59,5 +59,6 @@ Only `internal/compose/cli.go` runs it, with an argument list, never a shell. Ch
 - `--profile=*` enables every profile. Without it `config` leaves out services behind profiles, and when an always-on service depends on a profiled one, every command fails with `service "x" depends on undefined service "y": invalid compose project`.
 - Services: `config --format=json`, the `services` map with `depends_on` (a map, also filled for `links`, `network_mode: service:` and `volumes_from`) and `profiles`. Warnings go to stderr, the JSON to stdout.
 - `up --detach -- <svc>...` starts the named services and their `depends_on`, profiled ones included, and nothing else. A profiled service named explicitly starts even without `--profile`.
+- Up all names the services without `profiles` from `config` instead of running a bare `up`: with `--profile=*` set, a bare `up` would start the profiled ones too.
 - `stop -- <svc>...` stops only the named services, not the ones that depend on them; services without containers are skipped silently.
 - Cancel: an interrupt, then a kill after 10 s. On Windows the kill ends `docker.exe` but the `docker-compose` plugin it started runs on to the end.

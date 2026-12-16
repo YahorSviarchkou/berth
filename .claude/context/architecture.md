@@ -43,7 +43,7 @@ Pushes from Go to the frontend; `main.go` registers their payload types.
 | `stream:ended` | `StreamEnded` | A logs stream reached the end of the log, as when the container stops (not when it was stopped); the logs tab follows again once the container runs |
 | `app:visibility` | `bool` | The window was shown (`true`) or hidden or minimised (`false`) |
 | `update:available` | `update.Notice` | The update check found a newer release, once per version per session; `UpdateNotice()` returns the same for a UI that loads later, and `dismissed` says the toast was dismissed for that version |
-| `scenario:output` | `scenarios.Output` | New lines of a scenario run's `docker compose` output, batched per ~100 ms or 200 lines; `runId` is what `RunScenario` or `StopScenario` returned, and may arrive before the call returns |
+| `scenario:output` | `scenarios.Output` | New lines of a scenario run's `docker compose` output, batched per ~100 ms or 200 lines; `runId` is what `RunScenario`, `StopScenario` or `UpAll` returned, and may arrive before the call returns |
 | `scenario:done` | `scenarios.Done` | A scenario run ended; `error` is empty on success, `cancelled` after `CancelScenarioRun` or shutdown |
 
 ## Volumes
@@ -63,3 +63,5 @@ Pushes from Go to the frontend; `main.go` registers their payload types.
 ## Scenarios and the compose CLI
 
 Scenarios are the one place Berth runs `docker compose` instead of the SDK: creating a project's containers from nothing (build, pull, networks, `depends_on`) would mean re-implementing compose. The CLI gets `DOCKER_HOST` set to the endpoint of Berth's own client, so it reaches the Engine the footer shows. A scenario keeps the project's name, folder and compose files, so it runs after `down`, when no container carries the labels. Missing `docker` or the compose plugin gives `docker compose not found: install docker-compose-plugin`.
+
+The runner allows one run per project, of any kind: a scenario's Up (with Stop the other services it stops the rest of the project first, then brings the scenario up), its Stop, and Up all, which is `docker compose up -d` (the services without a profile, read from `config`) and stops nothing. The frontend shows every run in the one run panel; a run whose panel is hidden shows as a footer chip and ends with a toast.
