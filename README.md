@@ -31,6 +31,9 @@ the official Docker Go SDK.
 - Per project: running count, Stop all or Start all, open the project
   folder, copy the compose file path; Restart all, Up all, the project's
   scenarios and Remove… in its ⋯ menu.
+- A Dockerfile app shows as a group with a `Dockerfile` badge and its
+  Dockerfile path; its ⋯ menu has Rebuild & restart (marked when the
+  Dockerfile changed since the last build), Edit run settings… and Remove….
 - Start, stop, restart and remove each container; Remove stopped for the list.
 - Filter by state (all, running, stopped) and search by name, image or port.
 - CPU and memory per container while the list is on screen; published ports
@@ -65,6 +68,27 @@ the official Docker Go SDK.
   volume; filter by in use or unused.
 - Remove a volume, Remove unused.
 
+**Projects**
+
+- Everything Berth can start, also while nothing of it runs: the compose
+  projects with their scenarios, and the Dockerfile apps. Each has one
+  primary action (Up all; Build & Run, Start or Stop for an app) and a ⋯
+  menu.
+- Open… (or a file dropped on the window) takes a compose file or a
+  Dockerfile. A compose file adds its project to the list, named as
+  `docker compose config` names it, so Up all and New scenario… work before
+  it ever ran; Remove from Projects forgets it again and deletes nothing.
+- A Dockerfile opens the run form: name, ports from `EXPOSE` (with a warning
+  when a host port is taken), build context; under Advanced the
+  environment (and the `.env` next to the Dockerfile), volumes, build args,
+  the target stage and the restart policy. Show the command gives the
+  matching `docker build … && docker run …` to copy.
+- Build & Run builds the image and starts the container as a one-service
+  compose project: Berth passes the spec to `docker compose` on stdin and
+  writes no file into your project. The run settings live in
+  `~/.config/berth/scenarios.json`; Remove… runs `docker compose down` and
+  can delete the image too.
+
 **Scenarios**
 
 - Save a subset of a compose project's services (say auth, postgres and
@@ -78,7 +102,7 @@ the official Docker Go SDK.
   project, so variants that take the same port can be switched.
 - Up all runs a plain `docker compose up -d` for the project (the services
   without a profile, plus the profiles `COMPOSE_PROFILES` enables), from the
-  ⋯ menu or the Scenarios screen.
+  ⋯ menu or the Projects screen.
 - Live output of the run with Cancel. Scenarios are personal: they live in
   `~/.config/berth/scenarios.json`, not in the project.
 
@@ -101,7 +125,8 @@ Destructive actions always ask first and say what will be deleted.
 - Runtime packages: `sudo apt install libgtk-3-0 libwebkit2gtk-4.1-0`
   (present on a standard Ubuntu desktop).
 - Optional: the `docker` CLI, used by Open in terminal, and with the compose
-  plugin (`sudo apt install docker-compose-plugin`) by Scenarios.
+  plugin (`sudo apt install docker-compose-plugin`) by Projects: scenarios,
+  Up all and Dockerfile apps.
 - For the tray icon: the Ubuntu AppIndicators extension (enabled by default
   on Ubuntu).
 
@@ -250,7 +275,7 @@ The manual test plan for Ubuntu is [docs/ubuntu-checklist.md](docs/ubuntu-checkl
 | Path | What |
 |---|---|
 | `main.go`, `app.go` | Wails entry point and the bindings the frontend calls |
-| `internal/` | Docker SDK access, events, stats, logs, compose paths and CLI, scenarios, desktop integration |
+| `internal/` | Docker SDK access, events, stats, logs, compose paths and CLI, Dockerfile apps, scenarios and known projects, desktop integration |
 | `frontend/` | Svelte + TypeScript UI, one route per screen |
 | `build/` | Wails build config; `build/linux` has the desktop entry, icon and `.deb` config |
 | `scripts/` | `install.sh` and `uninstall.sh` for the user install |

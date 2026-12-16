@@ -163,7 +163,7 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
 - [ ] Filters (All, In use, Unused) and search work; Remove unused and
       removing one volume ask first and name the volumes.
 
-## Scenarios
+## Projects and scenarios
 
 Needs the compose plugin: `docker compose version` prints v2 or later.
 
@@ -174,9 +174,9 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
 - [ ] `~/.config/berth/scenarios.json` exists with the scenario, mode
       `-rw-------`, folder `drwx------` (`ls -la ~/.config/berth`).
 - [ ] Take the stand down (`docker compose -f testdata/compose/compose.yaml
-      --profile "*" down`): berth-dev leaves Containers, the Scenarios screen
+      --profile "*" down`): berth-dev leaves Containers, the Projects screen
       still lists "Worker".
-- [ ] Up on the Scenarios screen: the run panel streams compose's output and
+- [ ] Up of the scenario on the Projects screen: the run panel streams compose's output and
       ends with Done; only `worker` and `cache` run (`docker compose ls`,
       `docker ps`).
 - [ ] With the whole stand up again, Up "Worker" first stops `app`,
@@ -186,7 +186,7 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
       running · Show output" and leads back to it; the run's end shows as a
       toast if the panel stays hidden.
 - [ ] Stop stops `worker` only; `cache` keeps running.
-- [ ] Up all from the ⋯ menu (and from the project on the Scenarios screen)
+- [ ] Up all from the ⋯ menu (and from the project on the Projects screen)
       starts `app`, `cache`, `logger` and `web`, not `worker`, and stops
       nothing. With `COMPOSE_PROFILES=tools` in `testdata/compose/.env`
       (remove it afterwards) it starts `worker` too.
@@ -200,10 +200,10 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
 - [ ] A second Up or Up all of the same project while one runs is refused
       with a short message; the buttons are dimmed meanwhile.
 - [ ] With Berth open, edit `scenarios.json` by hand to add a service
-      `gone`, then open the Scenarios screen: the editor shows `gone` as
+      `gone`, then open the Projects screen: the editor shows `gone` as
       missing, and Up says "Skipped, not in the compose files: gone". Saving
       another scenario keeps the hand edit.
-- [ ] Break the JSON in `scenarios.json` and restart Berth: the Scenarios
+- [ ] Break the JSON in `scenarios.json` and restart Berth: the Projects
       screen says the file is damaged and names it; saving a scenario does
       not overwrite it. Fix the file afterwards.
 - [ ] Without the compose plugin (`sudo apt remove docker-compose-plugin`,
@@ -213,6 +213,52 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
       the same Engine as the footer shows, also with a rootless Docker
       context.
 - [ ] Delete asks first and names the scenario; the containers stay.
+
+## Projects: Open… and Dockerfile apps
+
+- [ ] Every project header on Projects looks like its group on Containers:
+      name, `compose · N of M running`, the compose file with Copy and Open
+      folder, Up all and ⋯ on the right; a project without scenarios says
+      "No scenarios yet" with New scenario…. Same at the minimum window
+      size.
+- [ ] Open… shows the GTK file dialog with the filter "Compose files and
+      Dockerfiles"; `compose.yaml`, `docker-compose.yml`, `Dockerfile` and
+      `api.Dockerfile` are listed. Cancel does nothing.
+- [ ] Copy `testdata/compose` to `/tmp/berth-dev-open`, set `name:
+      berth-dev-open` in its `compose.yaml` and Open it: a toast says it is
+      on the Projects screen, listed as `not created`. Up all starts it;
+      New scenario… from its ⋯ lists its services. ⋯ → Remove from Projects
+      asks first, says nothing is deleted from Docker, and the containers
+      stay. Remove them with `docker compose -p berth-dev-open down -v
+      --rmi local`.
+- [ ] Drag `testdata/compose/compose.yaml` from Files onto the window: the
+      window shows the drop outline and the project opens as with Open….
+- [ ] Open `testdata/dockerfile/Dockerfile`: the run form shows the name
+      `dockerfile`, ports `8080 → 8080 tcp` and `9000 → 9000 udp`, the build
+      context, and under Advanced the build args `ALPINE` and `GREETING`
+      and the stages `base` and `final`. Set the name to `berth-dev-app`,
+      host port `18080`: a warning names `berth-dev-web-1`. Change it to
+      `18081`; the warning goes.
+- [ ] Show the command gives a `docker build … && docker run …` that works
+      when pasted into a terminal (remove that container and image after).
+- [ ] Build & Run: the run panel streams the build and ends with Done; on
+      Containers, `berth-dev-app` has the `Dockerfile` badge and the
+      Dockerfile path, and Start all or Stop all.
+- [ ] `touch testdata/dockerfile/Dockerfile`, then open the app's ⋯:
+      Rebuild & restart says the Dockerfile changed; run it, the container
+      is recreated and the hint is gone on the next open.
+- [ ] Edit run settings…: change the restart policy and Save & rebuild;
+      `docker inspect` shows the new policy.
+- [ ] On Projects, the app's primary button follows its state (Build & Run,
+      Start, Stop); the line under the header shows the image, the port
+      link and "Built … ago".
+- [ ] Remove… asks first and lists the container and the network; with
+      "Also delete the image" the image `berth-dev-app-app` goes too. From
+      Projects the app is gone from the list; from Containers its settings
+      stay on Projects.
+- [ ] `~/.config/berth/scenarios.json` has `"version": 2` with `projects`
+      and `apps`, and nothing was written into `testdata/dockerfile`
+      (`git status`).
 
 ## Tray
 
@@ -304,8 +350,10 @@ one. Tick each one and remove the TODO in the code once it is confirmed.
       (`docker info`: Storage Driver, `driver-type`), and what the container
       root filesystem path looks like with it (`docker inspect --format
       '{{json .GraphDriver}}' <container>`).
-- [ ] `internal/compose/cli.go:318`: Cancel of a scenario run stops the
-      compose plugin too (Scenarios section above).
+- [ ] `internal/compose/cli.go:374`: Cancel of a scenario run stops the
+      compose plugin too (Projects and scenarios section above).
+- [ ] `projects.go:91`: a file dropped from Files onto the window reaches
+      Berth (Open… and Dockerfile apps section above).
 - [ ] `frontend/src/lib/theme.css:80`: the thin dark scrollbars show in
       WebKitGTK (log pane, tables, the details page).
 - [ ] `frontend/src/lib/components/DependencyGraph.svelte:313`: a touchpad
