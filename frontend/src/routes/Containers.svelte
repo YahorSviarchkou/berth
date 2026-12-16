@@ -2,12 +2,13 @@
   import { SvelteSet } from 'svelte/reactivity'
   import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
   import type { Group } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
-  import type { Container } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
+  import type { Container, ProjectResources } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
   import { removeContainer, removeStopped } from '../lib/actions'
   import { collapsed } from '../lib/collapsed.svelte'
   import FilterChips from '../lib/components/FilterChips.svelte'
   import Icon from '../lib/components/Icon.svelte'
   import PortLinks from '../lib/components/PortLinks.svelte'
+  import RemoveProjectDialog, { type RemoveProjectChoice } from '../lib/components/RemoveProjectDialog.svelte'
   import SearchBox from '../lib/components/SearchBox.svelte'
   import StatusDot from '../lib/components/StatusDot.svelte'
   import VirtualRows from '../lib/components/VirtualRows.svelte'
@@ -15,7 +16,7 @@
   import { docker } from '../lib/docker.svelte'
   import { abbreviateHome, formatBytes, formatPercent, relativeTo } from '../lib/format'
   import { href, router } from '../lib/router.svelte'
-  import { attempt, copyText } from '../lib/ui.svelte'
+  import { attempt, copyText, toasts } from '../lib/ui.svelte'
 
   type Filter = 'all' | 'running' | 'stopped'
 
@@ -103,6 +104,23 @@
     for (const id of ids) busy.add(id)
     await attempt(call)
     for (const id of ids) busy.delete(id)
+  }
+
+  // What the remove dialog shows: a snapshot, and exactly what gets removed.
+  let removing: ProjectResources | null = $state(null)
+
+  async function askRemove(g: Group) {
+    try {
+      removing = await App.ProjectResources(g.project.name)
+    } catch (err) {
+      toasts.error(err)
+    }
+  }
+
+  async function removeProject(choice: RemoveProjectChoice | null) {
+    removing = null
+    if (!choice) return
+    await act(choice.containerIds, () => App.RemoveProject(choice.containerIds, choice.networkIds, choice.volumeNames))
   }
 
   function openRow(e: MouseEvent, c: Container) {
@@ -228,6 +246,9 @@
               <Icon name="play" size={14} />Start all{partial ? ` ${startable.length}` : ''}
             </button>
           {/if}
+          <button class="btn del" disabled={busyIn(group)} onclick={() => askRemove(group)}>
+            <Icon name="trash" size={14} />Remove…
+          </button>
         {/if}
       </div>
 
@@ -290,6 +311,10 @@
     </section>
   {/each}
 </main>
+
+{#if removing}
+  <RemoveProjectDialog res={removing} onclose={removeProject} />
+{/if}
 
 <style>
   main {

@@ -104,6 +104,14 @@ export function OpenTerminal(id: string, shell: string): $CancellablePromise<voi
 }
 
 /**
+ * ProjectResources returns the containers, networks and candidate volumes
+ * of a compose project, for the confirmation before RemoveProject.
+ */
+export function ProjectResources(project: string): $CancellablePromise<docker$0.ProjectResources> {
+    return $Call.ByID(567963527, project);
+}
+
+/**
  * RemoveContainer removes one container; force also removes it while it
  * runs. The frontend confirms first.
  */
@@ -124,6 +132,15 @@ export function RemoveContainers(ids: string[] | null): $CancellablePromise<void
  */
 export function RemoveImages(ids: string[] | null): $CancellablePromise<void> {
     return $Call.ByID(2036821003, ids);
+}
+
+/**
+ * RemoveProject removes exactly the given containers, networks and volumes
+ * of a compose project, as docker compose down does. The frontend confirms
+ * first and passes what it showed.
+ */
+export function RemoveProject(containerIDs: string[] | null, networkIDs: string[] | null, volumeNames: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(66093214, containerIDs, networkIDs, volumeNames);
 }
 
 /**

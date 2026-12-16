@@ -115,6 +115,45 @@ export interface Port {
 }
 
 /**
+ * ProjectContainer is a container of a compose project.
+ */
+export interface ProjectContainer {
+    "id": string;
+    "name": string;
+    "state": string;
+}
+
+/**
+ * ProjectNetwork is a network created for a compose project.
+ */
+export interface ProjectNetwork {
+    "id": string;
+    "name": string;
+}
+
+/**
+ * ProjectResources is what removing a compose project deletes, the volumes
+ * only when the user asks for them.
+ */
+export interface ProjectResources {
+    "project": string;
+    "containers": ProjectContainer[] | null;
+    "networks": ProjectNetwork[] | null;
+    "volumes": ProjectVolume[] | null;
+}
+
+/**
+ * ProjectVolume is a volume that removing a compose project can delete: a
+ * named volume of the project, or an anonymous one its containers mount.
+ * UsedByOthers holds the containers outside the project that mount it.
+ */
+export interface ProjectVolume {
+    "name": string;
+    "anonymous": boolean;
+    "usedByOthers": string[] | null;
+}
+
+/**
  * TmpfsMount is one tmpfs mount from the container's HostConfig: its path
  * in the container and the mount options, such as "ro,size=64m".
  */

@@ -1,0 +1,122 @@
+<!--
+  Confirms removing a compose project, as docker compose down does. Shows
+  what ProjectResources found and returns exactly that, the volumes only
+  when the user ticks them.
+-->
+<script lang="ts" module>
+  export type RemoveProjectChoice = { containerIds: string[]; networkIds: string[]; volumeNames: string[] }
+</script>
+
+<script lang="ts">
+  import type { ProjectResources, ProjectVolume } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
+  import { isStopped } from '../containers'
+  import { docker } from '../docker.svelte'
+  import { formatBytes } from '../format'
+
+  let { res, onclose }: { res: ProjectResources; onclose: (choice: RemoveProjectChoice | null) => void } = $props()
+
+  let dialog: HTMLDialogElement | undefined = $state()
+  let withVolumes = $state(false)
+  let closed = false
+
+  const containers = $derived(res.containers ?? [])
+  const networks = $derived(res.networks ?? [])
+  const volumes = $derived(res.volumes ?? [])
+  const running = $derived(containers.filter((c) => !isStopped(c.state)).length)
+  // Volumes that other containers mount stay: removing them would fail.
+  const removable = $derived(volumes.filter((v) => (v.usedByOthers ?? []).length === 0))
+
+  $effect(() => {
+    if (dialog && !dialog.open) dialog.showModal()
+  })
+
+  function plural(n: number, word: string): string {
+    return `${n} ${word}${n === 1 ? '' : 's'}`
+  }
+
+  function volumeText(v: ProjectVolume): string {
+    const name = v.anonymous ? v.name.slice(0, 12) : v.name
+    const size = docker.volumeSizes.of(v.name)
+    return size >= 0 ? `${name} · ${formatBytes(size)}` : name
+  }
+
+  function close(ok: boolean) {
+    if (closed) return
+    closed = true
+    if (dialog?.open) dialog.close()
+    onclose(
+      ok
+        ? {
+            containerIds: containers.map((c) => c.id),
+            networkIds: networks.map((n) => n.id),
+            volumeNames: withVolumes ? removable.map((v) => v.name) : [],
+          }
+        : null,
+    )
+  }
+</script>
+
+<dialog class="confirm" bind:this={dialog} oncancel={() => close(false)} aria-labelledby="remove-project-title">
+  <h2 id="remove-project-title">Remove project {res.project}?</h2>
+  <p>The containers and networks are deleted, as docker compose down does. Images are kept.</p>
+
+  {#if containers.length > 0}
+    <p class="head">
+      {plural(containers.length, 'container')}{running > 0 ? ` (${running} running will be stopped)` : ''}
+    </p>
+    <ul class="mono">
+      {#each containers as c (c.id)}
+        <li>{c.name}</li>
+      {/each}
+    </ul>
+  {/if}
+
+  {#if networks.length > 0}
+    <p class="head">{plural(networks.length, 'network')}</p>
+    <ul class="mono">
+      {#each networks as n (n.id)}
+        <li>{n.name}</li>
+      {/each}
+    </ul>
+  {/if}
+
+  {#if volumes.length > 0}
+    <label class="ack"><input type="checkbox" bind:checked={withVolumes} />Also delete volumes</label>
+    {#if withVolumes}
+      <ul class="mono">
+        {#each volumes as v (v.name)}
+          {@const users = v.usedByOthers ?? []}
+          <li class:kept={users.length > 0} title={v.name}>
+            {volumeText(v)}{#if users.length > 0}<span class="used">{` · used by ${users.join(', ')}`}</span>{/if}
+          </li>
+        {/each}
+      </ul>
+      {#if removable.length > 0}
+        <p class="warning">Data in these volumes is deleted for good.</p>
+      {/if}
+    {/if}
+  {/if}
+
+  <div class="actions">
+    <!-- svelte-ignore a11y_autofocus -->
+    <button class="btn" autofocus onclick={() => close(false)}>Cancel</button>
+    <button class="btn danger" onclick={() => close(true)}>
+      {withVolumes && removable.length > 0 ? `Remove project and ${plural(removable.length, 'volume')}` : 'Remove project'}
+    </button>
+  </div>
+</dialog>
+
+<style>
+  .head {
+    margin-bottom: 6px;
+    color: var(--text);
+  }
+
+  .kept {
+    color: var(--text-muted);
+  }
+
+  .used {
+    font-family: var(--font-sans);
+  }
+</style>

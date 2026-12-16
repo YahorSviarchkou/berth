@@ -447,6 +447,33 @@ func (a *App) RemoveVolumes(ctx context.Context, names []string) error {
 	return errors.Join(errs...)
 }
 
+// ProjectResources returns the containers, networks and candidate volumes
+// of a compose project, for the confirmation before RemoveProject.
+func (a *App) ProjectResources(ctx context.Context, project string) (docker.ProjectResources, error) {
+	if err := a.ready(); err != nil {
+		return docker.ProjectResources{}, err
+	}
+	return a.docker.ProjectResources(ctx, project)
+}
+
+// RemoveProject removes exactly the given containers, networks and volumes
+// of a compose project, as docker compose down does. The frontend confirms
+// first and passes what it showed.
+func (a *App) RemoveProject(ctx context.Context, containerIDs, networkIDs, volumeNames []string) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	if len(containerIDs)+len(networkIDs)+len(volumeNames) == 0 {
+		return errors.New("nothing selected to remove")
+	}
+	for _, list := range [][]string{containerIDs, networkIDs, volumeNames} {
+		if slices.Contains(list, "") {
+			return errors.New("an empty name or ID was passed")
+		}
+	}
+	return a.docker.RemoveProject(ctx, containerIDs, networkIDs, volumeNames)
+}
+
 // WatchListStats turns the stats refresh of the containers list on while the
 // Containers screen is visible, and off when it goes away. It stays off
 // while the window is hidden.

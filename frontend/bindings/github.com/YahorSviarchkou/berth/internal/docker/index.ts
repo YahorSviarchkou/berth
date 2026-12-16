@@ -8,6 +8,10 @@ export type {
     EnvVar,
     Mount,
     Port,
+    ProjectContainer,
+    ProjectNetwork,
+    ProjectResources,
+    ProjectVolume,
     TmpfsMount,
     Volume
 } from "./models.js";
