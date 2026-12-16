@@ -15,9 +15,9 @@
   // on every container change.
   let { id, running, startedAt }: { id: string; running: boolean; startedAt: string } = $props()
 
-  const tails = [100, 500, 1000, 5000, 0] as const
-  // "All" still needs a bound so a chatty container cannot fill the memory.
+  // "All" is logs.MaxTail in Go, which documents the cap.
   const allCap = 100_000
+  const tails = [100, 500, 1000, 5000, allCap] as const
   const rowHeight = 20
   const overscan = 20
 
@@ -55,7 +55,6 @@
   let viewport = $state(0)
   let stick = true
 
-  const cap = $derived(tail === 0 ? allCap : tail)
   const notice = $derived(
     stoppedError ? `Log stream stopped: ${stoppedError}` : ended ? 'Container stopped. Waiting for it to start…' : '',
   )
@@ -68,8 +67,7 @@
   }
 
   function trim() {
-    const limit = tail === 0 ? allCap : tail
-    if (lines.length > limit) lines.splice(0, lines.length - limit)
+    if (lines.length > tail) lines.splice(0, lines.length - tail)
   }
 
   // FollowLogs replaces the previous stream on the Go side and sends the last
@@ -278,7 +276,7 @@
       Last
       <select aria-label="Number of lines" value={tail} onchange={(e) => setTail(Number(e.currentTarget.value))}>
         {#each tails as t (t)}
-          <option value={t}>{t === 0 ? 'All' : t}</option>
+          <option value={t}>{t === allCap ? 'All' : t}</option>
         {/each}
       </select>
       lines
@@ -313,7 +311,7 @@
       Saved to <span class="mono">{savedPath}</span>
       <button class="sib" aria-label="Copy path" title="Copy path" onclick={() => copyText(savedPath)}><Icon name="copy" size={13} /></button>
     {:else}
-      Export saves the whole log as a .log file to your Downloads folder. Memory keeps the last {cap.toLocaleString('en-US')} lines.
+      Export saves the whole log as a .log file to your Downloads folder. Memory keeps the last {tail.toLocaleString('en-US')} lines.
     {/if}
   </div>
 </div>
