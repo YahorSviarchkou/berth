@@ -23,6 +23,7 @@
     maxZoom,
     minZoom,
     phaseText,
+    spreadLabels,
     zoomAround,
     type Live,
     type View,
@@ -41,6 +42,9 @@
   const colGap = 92
   const rowGap = 18
   const pad = 24
+  // A waypoint's slot: an edge crossing a layer passes through it.
+  const wayH = 10
+  const labelGap = 16
   // Room on the right of the last column for the loops of cycle edges.
   const loopRoom = 48
 
@@ -120,33 +124,66 @@
   const noLive: Live = { container: null, count: 0, phase: 'none', health: null, exitCode: null }
   const liveFor = (s: string) => live.get(s) ?? noLive
 
-  // Columns are centred on the tallest one.
+  // A layer is a stack of slots, nodes and the waypoints of edges that
+  // cross it, in Go's row order; columns are centred on the tallest one.
+  const colX = (layer: number) => pad + layer * (nodeW + colGap)
+
   const geometry = $derived.by(() => {
-    const perLayer = new Map<number, number>()
-    for (const n of nodes) perLayer.set(n.layer, Math.max(perLayer.get(n.layer) ?? 0, n.row + 1))
-    const tallest = Math.max(1, ...perLayer.values())
-    const layers = Math.max(1, ...[...perLayer.keys()].map((l) => l + 1))
-    const at = new Map<string, { x: number; y: number }>()
-    for (const n of nodes) {
-      const shift = ((tallest - (perLayer.get(n.layer) ?? 1)) * (nodeH + rowGap)) / 2
-      at.set(n.service, { x: pad + n.layer * (nodeW + colGap), y: pad + shift + n.row * (nodeH + rowGap) })
+    type Slot = { row: number; h: number; key: string }
+    const layers = new Map<number, Slot[]>()
+    const add = (layer: number, slot: Slot) => {
+      const l = layers.get(layer) ?? []
+      l.push(slot)
+      layers.set(layer, l)
     }
+    const layerOf = new Map(nodes.map((n) => [n.service, n.layer]))
+    for (const n of nodes) add(n.layer, { row: n.row, h: nodeH, key: n.service })
+    edges.forEach((e, i) => {
+      const from = layerOf.get(e.from) ?? 0
+      ;(e.via ?? []).forEach((row, j) => add(from + 1 + j, { row, h: wayH, key: `${i}:${j}` }))
+    })
+    const height = new Map<number, number>()
+    for (const [l, slots] of layers) {
+      slots.sort((a, b) => a.row - b.row)
+      height.set(l, slots.reduce((sum, sl) => sum + sl.h, 0) + rowGap * (slots.length - 1))
+    }
+    const tallest = Math.max(nodeH, ...height.values())
+    const top = new Map<string, number>()
+    for (const [l, slots] of layers) {
+      let y = pad + (tallest - (height.get(l) ?? 0)) / 2
+      for (const sl of slots) {
+        top.set(sl.key, y)
+        y += sl.h + rowGap
+      }
+    }
+    const at = new Map<string, { x: number; y: number }>()
+    for (const n of nodes) at.set(n.service, { x: colX(n.layer), y: top.get(n.service) ?? pad })
+    // The centre line of each waypoint, by edge.
+    const ways = edges.map((e, i) => (e.via ?? []).map((_, j) => (top.get(`${i}:${j}`) ?? pad) + wayH / 2))
+    const count = Math.max(1, ...[...layers.keys()].map((l) => l + 1))
     const cycles = nodes.some((n) => n.cycle)
     return {
       at,
-      width: pad * 2 + layers * nodeW + (layers - 1) * colGap + (cycles ? loopRoom : 0),
-      height: pad * 2 + tallest * nodeH + (tallest - 1) * rowGap,
+      ways,
+      width: pad * 2 + count * nodeW + (count - 1) * colGap + (cycles ? loopRoom : 0),
+      height: pad * 2 + tallest,
     }
   })
 
-  type Drawn = { edge: GraphEdge; d: string; lx: number; ly: number; state: string; label: string }
+  type Drawn = { edge: GraphEdge; d: string; lx: number; ly: number; group: string; state: string; label: string }
+
+  // A curve from (x1, y1) to (x2, y2) that leaves and arrives level.
+  const curve = (x1: number, y1: number, x2: number, y2: number) => {
+    const dx = Math.max(20, (x2 - x1) / 2)
+    return `C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`
+  }
 
   const drawn = $derived.by(() => {
     const out: Drawn[] = []
-    for (const e of edges) {
+    edges.forEach((e, i) => {
       const a = geometry.at.get(e.from)
       const b = geometry.at.get(e.to)
-      if (!a || !b) continue
+      if (!a || !b) return
       let d: string
       let lx: number
       let ly: number
@@ -158,37 +195,44 @@
         lx = x + 30
         ly = y
       } else if (a.x === b.x) {
-        // Within a column, as the services of a cycle are: a bow on the right.
+        // Within a column, as the services of a cycle are: a bow on the
+        // right that stays in the gap before the next column.
         const x = a.x + nodeW
         const y1 = a.y + nodeH / 2
         const y2 = b.y + nodeH / 2
-        const bow = 28 + Math.abs(y2 - y1) / 6
+        const bow = Math.min(colGap * 0.6, 28 + Math.abs(y2 - y1) / 6)
         d = `M ${x} ${y1} C ${x + bow} ${y1}, ${x + bow} ${y2}, ${x + 2} ${y2}`
         lx = x + bow * 0.75
         ly = (y1 + y2) / 2
       } else {
-        const x1 = a.x + nodeW
-        const y1 = a.y + nodeH / 2
-        const x2 = b.x - 2
-        const y2 = b.y + nodeH / 2
-        const dx = Math.max(30, (x2 - x1) / 2)
-        d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`
-        // Over a long edge the midpoint may fall on a node of a middle
-        // column; near the start it stays in the gap.
-        const t = b.x - a.x > nodeW + colGap ? 0.12 : 0.5
-        lx = bezier(x1, x1 + dx, x2 - dx, x2, t)
-        ly = bezier(y1, y1, y2, y2, t)
+        // Through the waypoints: a curve across each gap, a straight run
+        // across each layer in between.
+        let x = a.x + nodeW
+        let y = a.y + nodeH / 2
+        d = `M ${x} ${y}`
+        const ways = geometry.ways[i] ?? []
+        const layer = (a.x - pad) / (nodeW + colGap)
+        // The label sits in the first gap, where it belongs to its source.
+        const next = ways.length > 0 ? { x: colX(layer + 1), y: ways[0] } : { x: b.x - 2, y: b.y + nodeH / 2 }
+        lx = (x + next.x) / 2
+        ly = (y + next.y) / 2
+        ways.forEach((wy, j) => {
+          const left = colX(layer + 1 + j)
+          d += ` ${curve(x, y, left, wy)} H ${left + nodeW}`
+          x = left + nodeW
+          y = wy
+        })
+        d += ` ${curve(x, y, b.x - 2, b.y + nodeH / 2)}`
       }
       const state = edgeState(e, liveFor(e.from), liveFor(e.to))
-      out.push({ edge: e, d, lx, ly, state, label: conditionLabel(e.condition) })
-    }
+      out.push({ edge: e, d, lx, ly, group: e.from, state, label: conditionLabel(e.condition) })
+    })
+    spreadLabels(
+      out.filter((l) => l.label),
+      labelGap,
+    )
     return out
   })
-
-  function bezier(p0: number, p1: number, p2: number, p3: number, t: number): number {
-    const u = 1 - t
-    return u * u * u * p0 + 3 * u * u * t * p1 + 3 * u * t * t * p2 + t * t * t * p3
-  }
 
   const chain = $derived(active ? chainOf(active, edges) : null)
 
@@ -621,7 +665,7 @@
     {/if}
     {#if ready}
       <div class="zoom" role="toolbar" aria-label="Zoom">
-        <button class="zb" aria-label="Zoom out" title="Zoom out (−)" disabled={view.k <= minZoom} onclick={() => zoomBy(0.8)}>−</button>
+        <button class="zb" aria-label="Zoom out" title="Zoom out (−)" disabled={view.k <= minZoom + 1e-6} onclick={() => zoomBy(0.8)}>−</button>
         <span class="pct" aria-live="polite">{Math.round(view.k * 100)}%</span>
         <button class="zb" aria-label="Zoom in" title="Zoom in (+)" disabled={view.k >= maxZoom} onclick={() => zoomBy(1.25)}>+</button>
         <span class="zsep"></span>

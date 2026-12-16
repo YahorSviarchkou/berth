@@ -193,15 +193,17 @@ export type View = { k: number; x: number; y: number }
 
 export const minZoom = 0.25
 export const maxZoom = 3
+// Fit may go below minZoom, so a project of fifty services still fits.
+export const minFitZoom = 0.1
 
-export function clampZoom(k: number): number {
-  return Math.min(maxZoom, Math.max(minZoom, k))
+export function clampZoom(k: number, lo = minZoom): number {
+  return Math.min(maxZoom, Math.max(lo, k))
 }
 
 // The whole plane (w × h) centred in the view (vw × vh), shrunk to fit but
 // never enlarged past 100%: a small graph opens at its own size.
 export function fitView(w: number, h: number, vw: number, vh: number, margin = 16): View {
-  const k = clampZoom(Math.min(1, (vw - 2 * margin) / w, (vh - 2 * margin) / h))
+  const k = clampZoom(Math.min(1, (vw - 2 * margin) / w, (vh - 2 * margin) / h), minFitZoom)
   return { k, x: (vw - w * k) / 2, y: (vh - h * k) / 2 }
 }
 
@@ -218,10 +220,27 @@ export function keepInView(v: View, w: number, h: number, vw: number, vh: number
 }
 
 // Zoom to k keeping the plane point under (px, py) of the view in place.
+// Below minZoom after a fit, zooming out stops where it is.
 export function zoomAround(v: View, k: number, px: number, py: number): View {
-  const next = clampZoom(k)
+  const next = clampZoom(k, Math.min(minZoom, v.k))
   const r = next / v.k
   return { k: next, x: px - (px - v.x) * r, y: py - (py - v.y) * r }
+}
+
+// Moves labels down so that no two of one group come closer than gap;
+// groups are the labels of the edges leaving one service, which would
+// otherwise sit on each other where the edges fan out.
+export function spreadLabels<T extends { group: string; ly: number }>(labels: T[], gap: number): void {
+  const groups = new Map<string, T[]>()
+  for (const l of labels) {
+    const g = groups.get(l.group) ?? []
+    g.push(l)
+    groups.set(l.group, g)
+  }
+  for (const g of groups.values()) {
+    g.sort((a, b) => a.ly - b.ly)
+    for (let i = 1; i < g.length; i++) g[i].ly = Math.max(g[i].ly, g[i - 1].ly + gap)
+  }
 }
 
 class DependencyGraphView {
