@@ -18,8 +18,11 @@ next to its item, with what you saw.
 The stand starts `web` (nginx, port 18080), `cache` (redis with the
 `cache-data` volume), `app` (built locally, bind mount `./config`, volume
 `uploads`, tmpfs `/tmp`, secrets in its environment, needs `cache`) and
-`logger` (a line per second, with WARN and ERROR lines in between). `worker`
-(needs `cache`) sits behind the `tools` profile and only starts by name:
+`logger` (a line per second, with WARN and ERROR lines in between). `cache`
+has a healthcheck and `app` waits for it to be healthy and for `seed`, a
+one-shot job that exits 0 after two seconds; `web` depends on `app`
+optionally. `worker` (needs `cache`) sits behind the `tools` profile and
+only starts by name:
 
 ```sh
 docker compose -f testdata/compose/compose.yaml up -d --build                # start
@@ -84,6 +87,36 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
       `web` opens `http://localhost:18080` in the browser.
 - [ ] `docker compose ... up -d` or `docker stop` from a terminal updates
       the list within a second, without a manual refresh.
+
+## Dependencies
+
+- [ ] The `berth-dev` ⋯ menu has Dependencies; it opens the graph: `cache`,
+      `seed` and `logger` on the left, `app` and `worker` (badge "profile:
+      tools", "no container") in the middle, `web` on the right. Edges from
+      `cache` and `seed` to `app` say "healthy" and "completed"; `app` to
+      `web` is dotted (optional).
+- [ ] With the graph open, take the stand down (`--profile "*" down`, keep
+      the volumes) and up again (`up -d`): every service turns "no
+      container", then "created", `cache` pulses while "waiting for
+      health", the edges into `app` are amber and moving until met, `seed`
+      ends "completed (exit 0)", and everything ends solid, with no
+      reload. With "Reduce animation" on in GNOME Settings → Accessibility,
+      nothing moves.
+- [ ] Hover or Tab to a service: its chain stays lit, the rest dims.
+      Clicking a service with a container opens its details.
+- [ ] Zoom: Ctrl + mouse wheel and a touchpad pinch zoom around the
+      pointer (25 %–300 %), and the page itself does not zoom; a plain
+      wheel or two-finger scroll pans; a drag on the background pans with
+      a grab cursor, and a drag that starts on a service does not open it.
+      The corner controls (−, %, +, Fit, 100%) work; with the graph
+      focused, `+`, `-`, `0`, `F` and the arrow keys do too.
+- [ ] At the minimum window size the dialog fits on screen and the graph
+      scales into it; resize the window before and after zooming: it fits
+      again only until you zoom or pan.
+- [ ] Rename `testdata/compose/compose.yaml` for a moment and open the
+      graph again: it says docker compose config failed and the graph comes
+      from the container labels (only services with a container); rename it
+      back.
 
 ## Container details
 
@@ -267,3 +300,6 @@ one. Tick each one and remove the TODO in the code once it is confirmed.
       compose plugin too (Scenarios section above).
 - [ ] `frontend/src/lib/theme.css:80`: the thin dark scrollbars show in
       WebKitGTK (log pane, tables, the details page).
+- [ ] `frontend/src/lib/components/DependencyGraph.svelte:240`: a touchpad
+      pinch on the dependency graph zooms the graph, not the page
+      (Dependencies section above).

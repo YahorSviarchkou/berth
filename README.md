@@ -36,6 +36,10 @@ the official Docker Go SDK.
 - CPU and memory per container while the list is on screen; published ports
   as links.
 - Updates live from Docker events: no polling.
+- Dependencies in a project's ⋯ menu: its services in start order, which
+  waits for which (started, healthy or completed, optional ones dashed),
+  and each container's state as the project comes up. Zoom and pan for
+  large projects.
 
 **Container details**
 
