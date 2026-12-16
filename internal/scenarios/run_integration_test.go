@@ -235,10 +235,17 @@ func TestRunnerIntegration(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	foundApp := false
 	for _, s := range compose.LabelServices(p.Name, cs) {
 		// The label has no required flag: every dependency reads as required.
-		if s.Name == "app" && !slices.Equal(s.Dependencies, wantApp) {
-			t.Errorf("app dependencies from labels = %+v, want %+v", s.Dependencies, wantApp)
+		if s.Name == "app" {
+			foundApp = true
+			if !slices.Equal(s.Dependencies, wantApp) {
+				t.Errorf("app dependencies from labels = %+v, want %+v", s.Dependencies, wantApp)
+			}
 		}
+	}
+	if !foundApp {
+		t.Errorf("LabelServices has no app: %+v", compose.LabelServices(p.Name, cs))
 	}
 }
