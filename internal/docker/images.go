@@ -15,7 +15,10 @@ import (
 
 const none = "<none>"
 
-var errImageInUse = errors.New("image is used by a container: remove the container first")
+var (
+	errImageInUse = errors.New("image is used by a container: remove the container first")
+	errImageKept  = errors.New("its tags were removed, but the image is kept because other images are built on it")
+)
 
 // Images lists all images, with the containers that use each one.
 func (s *Service) Images(ctx context.Context) ([]Image, error) {
@@ -98,8 +101,11 @@ func isDangling(tags []string) bool {
 //
 // The Engine refuses to remove an image with several tags by ID unless
 // forced, so such an image is removed the way `docker rmi tag1 tag2` does:
-// one tag at a time, the last untag deleting the image. It stops at the
-// first error.
+// one tag at a time, the last untag deleting the image. Before each untag
+// it checks that the tag still names image id, since a pull or build may
+// have moved it to another image since the user confirmed. It stops at the
+// first error. An image that dependent child images keep after its last
+// tag is gone is reported as an error.
 func (s *Service) RemoveImage(ctx context.Context, id string) error {
 	tags, err := s.imageTags(ctx, id)
 	if err != nil {
@@ -118,7 +124,13 @@ func (s *Service) RemoveImage(ctx context.Context, id string) error {
 		}
 		refs = tags
 	}
+	byTag := len(refs) > 1
 	for _, ref := range refs {
+		if byTag {
+			if err := s.checkTag(ctx, ref, id); err != nil {
+				return fmt.Errorf("remove image %s: %w", shortID(id), err)
+			}
+		}
 		_, err := s.api.ImageRemove(ctx, ref, client.ImageRemoveOptions{})
 		if err == nil {
 			continue
@@ -127,6 +139,31 @@ func (s *Service) RemoveImage(ctx context.Context, id string) error {
 			err = imageConflict(err)
 		}
 		return fmt.Errorf("remove image %s: %w", shortID(id), err)
+	}
+	if !byTag {
+		return nil
+	}
+	// Removing the last tag of an image that child images are built on only
+	// untags it; the Engine reports no error.
+	_, err = s.api.ImageInspect(ctx, id)
+	switch {
+	case err == nil:
+		return fmt.Errorf("remove image %s: %w", shortID(id), errImageKept)
+	case cerrdefs.IsNotFound(err):
+		return nil
+	default:
+		return fmt.Errorf("remove image %s: check that it is gone: %w", shortID(id), err)
+	}
+}
+
+// checkTag fails unless tag still names image id.
+func (s *Service) checkTag(ctx context.Context, tag, id string) error {
+	res, err := s.api.ImageInspect(ctx, tag)
+	if err != nil {
+		return fmt.Errorf("check tag %s: %w", tag, err)
+	}
+	if strings.TrimPrefix(res.ID, "sha256:") != strings.TrimPrefix(id, "sha256:") {
+		return fmt.Errorf("tag %s now names another image: refresh the list and try again", tag)
 	}
 	return nil
 }

@@ -140,13 +140,37 @@ func TestServiceRemoveImageTags(t *testing.T) {
 		listErr    error
 		users      []string
 		removeErrs map[string]error
-		wantRefs   []string
-		wantErr    string
+		// moved maps tags that now name another image.
+		moved     map[string]string
+		keepImage bool
+		wantRefs  []string
+		wantErr   string
 	}{
 		{
 			name:     "several tags: untag each, the last one deletes",
 			tags:     []string{"app:v1", "app:latest", "registry.local:5000/app:v1"},
 			wantRefs: []string{"app:v1", "app:latest", "registry.local:5000/app:v1"},
+		},
+		{
+			name:     "tag moved to another image: stop before it",
+			tags:     []string{"app:v1", "app:latest", "app:v2"},
+			moved:    map[string]string{"app:latest": "sha256:newer"},
+			wantRefs: []string{"app:v1"},
+			wantErr:  "remove image 0123456789ab: tag app:latest now names another image: refresh the list and try again",
+		},
+		{
+			name:     "tag gone since the list",
+			tags:     []string{"app:v1", "app:v2"},
+			moved:    map[string]string{"app:v1": ""},
+			wantRefs: nil,
+			wantErr:  "remove image 0123456789ab: check tag app:v1: No such image: app:v1",
+		},
+		{
+			name:      "kept by child images after the last untag",
+			tags:      []string{"app:v1", "app:v2"},
+			keepImage: true,
+			wantRefs:  []string{"app:v1", "app:v2"},
+			wantErr:   "remove image 0123456789ab: its tags were removed, but the image is kept because other images are built on it",
 		},
 		{
 			name:     "one tag: by id",
@@ -189,6 +213,17 @@ func TestServiceRemoveImageTags(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			refs := map[string]string{id: id}
+			for _, tag := range tt.tags {
+				refs[tag] = id
+			}
+			for tag, to := range tt.moved {
+				if to == "" {
+					delete(refs, tag)
+				} else {
+					refs[tag] = to
+				}
+			}
 			api := &listAPI{
 				images: client.ImageListResult{Items: []image.Summary{
 					{ID: "sha256:other", RepoTags: []string{"other:1", "other:2"}},
@@ -197,19 +232,21 @@ func TestServiceRemoveImageTags(t *testing.T) {
 				imagesErr:  tt.listErr,
 				containers: containersUsing(tt.users),
 				removeErrs: tt.removeErrs,
+				imageRefs:  refs,
+				keepImage:  tt.keepImage,
 			}
 			err := NewService(api).RemoveImage(context.Background(), id)
-			var refs []string
+			var removed []string
 			for i, c := range api.calls {
 				if s, ok := c.(string); ok {
-					refs = append(refs, strings.TrimPrefix(s, "remove image "))
+					removed = append(removed, strings.TrimPrefix(s, "remove image "))
 					if o := api.calls[i+1]; !reflect.DeepEqual(o, client.ImageRemoveOptions{}) {
 						t.Errorf("remove %s with %+v, want no force and no prune", s, o)
 					}
 				}
 			}
-			if !reflect.DeepEqual(refs, tt.wantRefs) {
-				t.Errorf("removed %q, want %q", refs, tt.wantRefs)
+			if !reflect.DeepEqual(removed, tt.wantRefs) {
+				t.Errorf("removed %q, want %q", removed, tt.wantRefs)
 			}
 			if tt.wantErr == "" && err != nil || tt.wantErr != "" && (err == nil || err.Error() != tt.wantErr) {
 				t.Errorf("err = %v, want %q", err, tt.wantErr)

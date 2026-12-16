@@ -3,6 +3,8 @@ package docker
 import (
 	"context"
 
+	cerrdefs "github.com/containerd/errdefs"
+	"github.com/moby/moby/api/types/image"
 	"github.com/moby/moby/client"
 )
 
@@ -24,6 +26,13 @@ type listAPI struct {
 	actionErr     error
 	// removeErrs fails ImageRemove for the given references only.
 	removeErrs map[string]error
+	// imageRefs maps the references ImageInspect knows, tags and IDs, to
+	// image IDs; ImageRemove deletes a tag from it, and the image with its
+	// last tag unless keepImage is set (dependent child images).
+	imageRefs map[string]string
+	keepImage bool
+	// inspected records the references passed to ImageInspect.
+	inspected []string
 	// calls records list options, and each action as "method id" followed
 	// by its options.
 	calls []any
@@ -41,6 +50,15 @@ func (f *listAPI) ContainerInspect(context.Context, string, client.ContainerInsp
 func (f *listAPI) ImageList(_ context.Context, o client.ImageListOptions) (client.ImageListResult, error) {
 	f.calls = append(f.calls, o)
 	return f.images, f.imagesErr
+}
+
+func (f *listAPI) ImageInspect(_ context.Context, ref string, _ ...client.ImageInspectOption) (client.ImageInspectResult, error) {
+	f.inspected = append(f.inspected, ref)
+	id, ok := f.imageRefs[ref]
+	if !ok {
+		return client.ImageInspectResult{}, cerrdefs.ErrNotFound.WithMessage("No such image: " + ref)
+	}
+	return client.ImageInspectResult{InspectResponse: image.InspectResponse{ID: id}}, nil
 }
 
 func (f *listAPI) DiskUsage(_ context.Context, o client.DiskUsageOptions) (client.DiskUsageResult, error) {
@@ -77,7 +95,26 @@ func (f *listAPI) ImageRemove(_ context.Context, id string, o client.ImageRemove
 	if err, ok := f.removeErrs[id]; ok {
 		return client.ImageRemoveResult{}, err
 	}
+	if f.actionErr == nil {
+		f.untag(id)
+	}
 	return client.ImageRemoveResult{}, f.actionErr
+}
+
+func (f *listAPI) untag(ref string) {
+	img, ok := f.imageRefs[ref]
+	if !ok {
+		return
+	}
+	delete(f.imageRefs, ref)
+	for r, i := range f.imageRefs {
+		if i == img && r != img {
+			return // another tag remains
+		}
+	}
+	if !f.keepImage {
+		delete(f.imageRefs, img)
+	}
 }
 
 func (f *listAPI) VolumeRemove(_ context.Context, name string, o client.VolumeRemoveOptions) (client.VolumeRemoveResult, error) {
