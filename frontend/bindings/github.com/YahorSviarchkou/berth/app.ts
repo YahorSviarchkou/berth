@@ -19,6 +19,9 @@ import * as compose$0 from "./internal/compose/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import * as docker$0 from "./internal/docker/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as update$0 from "./internal/update/models.js";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -45,6 +48,14 @@ export function Container(id: string): $CancellablePromise<docker$0.ContainerDet
  */
 export function Containers(): $CancellablePromise<compose$0.Group[] | null> {
     return $Call.ByID(2098257945);
+}
+
+/**
+ * DismissUpdate hides the startup toast for version on later starts; the
+ * footer chip stays while the update exists.
+ */
+export function DismissUpdate(version: string): $CancellablePromise<void> {
+    return $Call.ByID(305643194, version);
 }
 
 /**
@@ -199,6 +210,14 @@ export function StopContainers(ids: string[] | null): $CancellablePromise<void> 
  */
 export function StopLogs(gen: number): $CancellablePromise<void> {
     return $Call.ByID(2226135518, gen);
+}
+
+/**
+ * UpdateNotice returns the newer release the update check found, or nil
+ * before the check or when Berth is up to date.
+ */
+export function UpdateNotice(): $CancellablePromise<update$0.Notice | null> {
+    return $Call.ByID(4056479160);
 }
 
 /**

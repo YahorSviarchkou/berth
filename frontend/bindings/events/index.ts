@@ -48,3 +48,8 @@ export const StreamEnded = "stream:ended";
  */
 export const StreamError = "stream:error";
 
+/**
+ * Name of the custom event "update:available".
+ */
+export const UpdateAvailable = "update:available";
+

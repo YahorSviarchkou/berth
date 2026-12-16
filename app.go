@@ -19,6 +19,7 @@ import (
 	"github.com/YahorSviarchkou/berth/internal/events"
 	"github.com/YahorSviarchkou/berth/internal/logs"
 	"github.com/YahorSviarchkou/berth/internal/stats"
+	"github.com/YahorSviarchkou/berth/internal/update"
 )
 
 // Event names; main.go registers their payload types.
@@ -31,6 +32,7 @@ const (
 	eventStreamError    = "stream:error"
 	eventStreamEnded    = "stream:ended"
 	eventVisibility     = "app:visibility"
+	eventUpdate         = "update:available"
 )
 
 // Kinds of stream a StreamError names.
@@ -43,6 +45,8 @@ const (
 	eventsWindow      = 100 * time.Millisecond
 	listStatsInterval = 5 * time.Second
 	tooltipTimeout    = 10 * time.Second
+	// updateDelay keeps the update check clear of startup.
+	updateDelay = 5 * time.Second
 )
 
 // DockerState is the payload of the docker:state event: whether the /events
@@ -98,6 +102,7 @@ type App struct {
 	logs    *logs.Service
 	events  events.Source
 	desktop desktop.Desktop
+	updates *update.Checker
 	// dockerErr is why the Docker client could not be created; the services
 	// are nil then.
 	dockerErr error
@@ -120,6 +125,7 @@ type App struct {
 func NewApp(cli *client.Client, dockerErr error, d desktop.Desktop) *App {
 	a := &App{
 		desktop:   d,
+		updates:   update.New(version),
 		dockerErr: dockerErr,
 		streams:   newStreams(context.Background()),
 		emit:      func(string, any) {},
@@ -143,12 +149,14 @@ func (a *App) attach(emit func(name string, data any), tooltip func(text string)
 	a.tooltip = tooltip
 }
 
-// ServiceStartup starts the Docker events hub and the tray tooltip loop on
-// the application context; Wails cancels it on shutdown.
+// ServiceStartup starts the Docker events hub, the tray tooltip loop and
+// the one update check on the application context; Wails cancels it on
+// shutdown.
 func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	a.streams = newStreams(ctx)
 	go a.tooltipLoop(ctx)
 	a.refreshTooltip()
+	go a.updates.Run(ctx, updateDelay, func(n update.Notice) { a.emit(eventUpdate, n) })
 	if a.events != nil {
 		hub := events.NewHub(a.events, eventsWindow, a.onChange, a.onState)
 		go hub.Run(ctx)
@@ -268,6 +276,18 @@ func requireID(id string) error {
 // outside release builds.
 func (a *App) Version() string {
 	return version
+}
+
+// UpdateNotice returns the newer release the update check found, or nil
+// before the check or when Berth is up to date.
+func (a *App) UpdateNotice() *update.Notice {
+	return a.updates.Notice()
+}
+
+// DismissUpdate hides the startup toast for version on later starts; the
+// footer chip stays while the update exists.
+func (a *App) DismissUpdate(version string) error {
+	return a.updates.Dismiss(version)
 }
 
 // Engine returns the version and platform of the connected Docker Engine.

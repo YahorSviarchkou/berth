@@ -13,6 +13,7 @@ import (
 	"github.com/YahorSviarchkou/berth/internal/docker"
 	"github.com/YahorSviarchkou/berth/internal/events"
 	"github.com/YahorSviarchkou/berth/internal/stats"
+	"github.com/YahorSviarchkou/berth/internal/update"
 )
 
 //go:embed all:frontend/dist
@@ -38,6 +39,7 @@ func init() {
 	// true when the window is shown again, false when it hides to the tray
 	// or minimises.
 	application.RegisterEvent[bool]("app:visibility")
+	application.RegisterEvent[update.Notice]("update:available")
 }
 
 func main() {

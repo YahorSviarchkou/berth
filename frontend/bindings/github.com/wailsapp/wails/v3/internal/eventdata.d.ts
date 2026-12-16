@@ -14,6 +14,9 @@ import type * as events$0 from "../../../../YahorSviarchkou/berth/internal/event
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import type * as stats$0 from "../../../../YahorSviarchkou/berth/internal/stats/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as update$0 from "../../../../YahorSviarchkou/berth/internal/update/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {
@@ -26,6 +29,7 @@ declare module "@wailsio/runtime" {
             "stats:list": stats$0.Sample[] | null;
             "stream:ended": main$0.StreamEnded;
             "stream:error": main$0.StreamError;
+            "update:available": update$0.Notice;
         }
     }
 }
