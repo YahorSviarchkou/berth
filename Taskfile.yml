@@ -10,6 +10,9 @@ vars:
   # Go packages that import Wails need the GTK3 tag on Linux (Ubuntu 22.04
   # has no GTK4/WebKitGTK 6.0), see .claude/rules/platform.md.
   GO_TAGS: '{{if eq OS "linux"}}gtk3{{end}}'
+  # Berth version linked into production builds as main.version; releases
+  # pass it on the command line: wails3 task linux:tarball VERSION=X.Y.Z.
+  VERSION: '{{.VERSION | default "dev"}}'
 
 includes:
   common: ./build/Taskfile.yml
