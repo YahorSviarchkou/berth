@@ -26,6 +26,8 @@ What Berth reads from the Docker Engine API and how. Check the SDK docs before u
 | `com.docker.compose.project.working_dir` | Folder of the compose project |
 | `com.docker.compose.project.config_files` | Compose files, comma-separated |
 | `com.docker.compose.service` | Service name; its `build.context` and `build.dockerfile` in the compose files give the Dockerfile path |
+| `com.docker.compose.depends_on` | The service's `depends_on` when compose created the container, for the dependency graph when `config` fails (below) |
+| `com.docker.compose.oneoff` | `True` on `docker compose run` containers; the dependency graph leaves them out |
 | `org.opencontainers.image.source` | Image source when set by the build |
 
 ## Image store
@@ -57,7 +59,8 @@ Only `internal/compose/cli.go` runs it, with an argument list, never a shell. Ch
 
 - Global options in the `--name=value` form, so no value reads as an option: `docker compose --project-name=<p> --project-directory=<dir> --file=<f>... --profile=* --ansi=never`, then `--progress=plain` for `up` and `stop`, then `--` before service names. The command runs in the project folder.
 - `--profile=*` enables every profile. Without it `config` leaves out services behind profiles, and when an always-on service depends on a profiled one, every command fails with `service "x" depends on undefined service "y": invalid compose project`.
-- Services: `config --format=json`, the `services` map with `depends_on` (a map, also filled for `links`, `network_mode: service:` and `volumes_from`) and `profiles`. Warnings go to stderr, the JSON to stdout.
+- Services: `config --format=json`, the `services` map with `depends_on` (a map, also filled for `links`, `network_mode: service:` and `volumes_from`) and `profiles`. Warnings go to stderr, the JSON to stdout. Each `depends_on` entry has `condition` (`service_started`, `service_healthy`, `service_completed_successfully`) and `required` (false for optional dependencies, which may name a service the project does not define); `restart` only when set. A dependency cycle fails `config` itself: `dependency cycle detected: app -> cache -> web -> app`.
+- The `com.docker.compose.depends_on` label (compose `pkg/compose/create.go`, checked on v5.6.0): `<service>:<condition>:<restart>` entries joined by `,`, in map order (not sorted), for example `seed:service_completed_successfully:false,cache:service_healthy:false`; empty when the service has none. It has no `required` flag (an optional dependency reads `app:service_started:false`) and no profiles. `up --no-deps` leaves it empty, as the scenario integration test's clean-up does, so the label graph can miss edges.
 - `up --detach -- <svc>...` starts the named services and their `depends_on`, profiled ones included, and nothing else. A profiled service named explicitly starts even without `--profile`.
 - Up all is the one command without `--profile=*`: `--project-name`, `--project-directory`, `--file`, `--ansi=never`, `--progress=plain`, then `up --detach` with no service list, so compose picks the services and honours `COMPOSE_PROFILES` from the environment or the project's `.env`. When every service is behind a profile that is off, compose prints only `no service selected` and exits 1; Berth says why instead.
 - `stop -- <svc>...` stops only the named services, not the ones that depend on them; services without containers are skipped silently.
