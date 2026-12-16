@@ -201,6 +201,10 @@ func TestCommand(t *testing.T) {
 	if got := Command(a); got != want {
 		t.Errorf("Command =\n%s\nwant\n%s", got, want)
 	}
+	a.ID = ""
+	if got := Command(a); strings.Contains(got, "--label") {
+		t.Errorf("Command of an app without an ID labels it: %s", got)
+	}
 }
 
 func TestDraft(t *testing.T) {

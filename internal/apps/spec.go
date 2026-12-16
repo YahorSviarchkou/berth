@@ -141,7 +141,11 @@ func Command(a App) string {
 	}
 	b = append(b, a.Context)
 
-	r := []string{"docker", "run", "-d", "--name", a.Name + "-" + Service + "-1", "--label", Label + "=" + a.ID}
+	r := []string{"docker", "run", "-d", "--name", a.Name + "-" + Service + "-1"}
+	// A new app gets its ID when it is saved.
+	if a.ID != "" {
+		r = append(r, "--label", Label+"="+a.ID)
+	}
 	for _, p := range a.Ports {
 		r = append(r, "-p", portSpec(p))
 	}
