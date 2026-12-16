@@ -51,12 +51,20 @@
 <div class="shell">
   <header>
     <div class="brand">
-      <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true">
-        <rect x="1" y="1" width="22" height="22" rx="5" fill="none" stroke="var(--accent)" stroke-width="2" />
-        <rect x="8.5" y="6" width="7" height="5" rx="1" fill="var(--accent)" />
-        <rect x="5" y="12" width="7" height="5" rx="1" fill="var(--accent)" />
-        <rect x="12" y="12" width="7" height="5" rx="1" fill="var(--accent)" />
-        <path d="M4 19.5h16" stroke="var(--accent)" stroke-width="1.6" stroke-linecap="round" />
+      <!-- The anchor of build/appicon.png on a 24 grid. -->
+      <svg
+        width="22"
+        height="22"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="var(--accent)"
+        stroke-width="2"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        aria-hidden="true"
+      >
+        <circle cx="12" cy="5" r="3" />
+        <path d="M12 8v14M8.5 11h7M5 12H2a10 10 0 0 0 20 0h-3" />
       </svg>
       <span>Berth</span>
     </div>
