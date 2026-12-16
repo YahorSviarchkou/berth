@@ -1,9 +1,21 @@
 <script lang="ts">
   import Command from './Command.svelte'
+  import Spinner from './Spinner.svelte'
 
-  let { error, onretry }: { error: string; onretry: () => void } = $props()
+  let { error, onretry }: { error: string; onretry: () => Promise<unknown> } = $props()
+
+  let trying = $state(false)
 
   const noAccess = $derived(/permission denied/i.test(error))
+
+  async function retry() {
+    trying = true
+    try {
+      await onretry()
+    } finally {
+      trying = false
+    }
+  }
 </script>
 
 <div class="wrap">
@@ -17,8 +29,13 @@
       <p>Berth could not reach the Docker Engine. Start the service and Berth connects on its own.</p>
       <Command text="sudo systemctl start docker" size={13} />
     {/if}
-    {#if error}<p class="details mono">{error}</p>{/if}
-    <div><button class="btn" onclick={onretry}>Try again</button></div>
+    <!-- Always there, so the card keeps its height while the error text changes between attempts. -->
+    <p class="details mono">{error}</p>
+    <div>
+      <button class="btn retry" disabled={trying} aria-busy={trying} onclick={retry}>
+        {#if trying}<Spinner label="Connecting" />Trying…{:else}Try again{/if}
+      </button>
+    </div>
   </section>
 </div>
 
@@ -49,7 +66,13 @@
   }
 
   .details {
+    min-height: 4.5em; /* three lines */
     font-size: 11px;
     overflow-wrap: anywhere;
+  }
+
+  .retry {
+    min-width: 96px;
+    justify-content: center;
   }
 </style>
