@@ -164,7 +164,12 @@ Needs a build with a version older than the newest release, for example
 - [ ] `BERTH_NO_UPDATE_CHECK=1 ~/.local/bin/berth`, with `update.json`
       removed first: no chip, no notice, and no `update.json` is written.
 - [ ] Offline (Wi-Fi off), with `update.json` removed, Berth starts as
-      usual and says nothing about updates.
+      usual and says nothing about updates; `update.json` has no
+      `lastCheck` after it. Back online, the next start finds the update.
+- [ ] Kept in the tray for more than a day (or with `lastCheck` in
+      `update.json` edited to two days back), Open Berth makes the check
+      again: `lastCheck` moves to now, and the toast does not come back
+      for a version already shown in this session.
 
 ## Performance
 
