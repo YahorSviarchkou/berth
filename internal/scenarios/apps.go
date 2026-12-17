@@ -18,7 +18,8 @@ const (
 	// AppStart and AppStop start and stop the container without building.
 	AppStart = "app-start"
 	AppStop  = "app-stop"
-	// AppRemove removes the container and network, as compose down does.
+	// AppRemove removes the containers, networks and volumes the user
+	// confirmed, and the image when asked.
 	AppRemove = "app-remove"
 )
 
@@ -27,16 +28,17 @@ var appActions = []string{AppUp, AppRebuild, AppStart, AppStop, AppRemove}
 // AppRun says what a run of a Dockerfile app does.
 type AppRun struct {
 	Action string
-	// RemoveImage also removes the app's image, with AppRemove.
-	RemoveImage bool
-	// After runs once the compose command has succeeded, to finish the
-	// run: record the build, remove volumes. Its error fails the run.
+	// Steps does the work of AppStart, AppStop and AppRemove through the
+	// Docker API, so they work once the build folder is gone. AppUp and
+	// AppRebuild run compose with the app's spec instead.
+	Steps func(ctx context.Context, line func(string)) error
+	// After runs once the work has succeeded, to finish the run: record the
+	// build, forget the app. Its error fails the run.
 	After func(ctx context.Context, line func(string)) error
 }
 
-// RunApp runs compose for Dockerfile app a with the spec Berth writes for
-// it on stdin. It shares the one run per project with scenarios, under the
-// app's name.
+// RunApp runs an action of Dockerfile app a. It shares the one run per
+// project with scenarios, under the app's name.
 func (r *Runner) RunApp(a apps.App, run AppRun) (Run, error) {
 	if !slices.Contains(appActions, run.Action) {
 		return Run{}, fmt.Errorf("unknown app action: %s", run.Action)
@@ -44,26 +46,27 @@ func (r *Runner) RunApp(a apps.App, run AppRun) (Run, error) {
 	if err := a.Normalize(); err != nil {
 		return Run{}, err
 	}
-	spec, err := apps.Spec(a)
-	if err != nil {
-		return Run{}, err
+	build := run.Action == AppUp || run.Action == AppRebuild
+	if !build && run.Steps == nil {
+		return Run{}, fmt.Errorf("app action %s needs its steps", run.Action)
 	}
-	p := a.Project()
+	var spec []byte
+	if build {
+		var err error
+		if spec, err = apps.Spec(a); err != nil {
+			return Run{}, err
+		}
+	}
 	return r.start(Run{AppID: a.ID, Name: a.Name, Project: a.Name, Action: run.Action}, func(ctx context.Context, line func(string)) error {
 		var err error
-		switch run.Action {
-		case AppUp, AppRebuild:
+		if build {
 			if err := a.CheckFiles(); err != nil {
 				return err
 			}
 			line(fmt.Sprintf("Building %s from %s", a.Image(), a.Dockerfile))
-			err = r.compose.UpSpec(ctx, p, spec, run.Action == AppRebuild, line)
-		case AppStart:
-			err = r.compose.StartSpec(ctx, p, spec, line)
-		case AppStop:
-			err = r.compose.StopSpec(ctx, p, spec, line)
-		case AppRemove:
-			err = r.compose.DownSpec(ctx, p, spec, run.RemoveImage, line)
+			err = r.compose.UpSpec(ctx, a.Project(), spec, run.Action == AppRebuild, line)
+		} else {
+			err = run.Steps(ctx, line)
 		}
 		if err != nil || run.After == nil {
 			return err

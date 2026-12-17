@@ -28,24 +28,24 @@ func dockerApp(t *testing.T, name string) apps.App {
 func TestRunApp(t *testing.T) {
 	tests := []struct {
 		action string
-		image  bool
-		call   string
+		call   string // the compose call, none for the steps
 	}{
-		{AppUp, false, "up spec web recreate=false"},
-		{AppRebuild, false, "up spec web recreate=true"},
-		{AppStart, false, "start spec web"},
-		{AppStop, false, "stop spec web"},
-		{AppRemove, true, "down spec web image=true"},
+		{AppUp, "up spec web recreate=false"},
+		{AppRebuild, "up spec web recreate=true"},
+		{AppStart, ""},
+		{AppStop, ""},
+		{AppRemove, ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.action, func(t *testing.T) {
 			f := &fakeCompose{}
 			r, rec := newRunner(t, f)
-			afterRan := false
-			run, err := r.RunApp(dockerApp(t, "web"), AppRun{Action: tt.action, RemoveImage: tt.image, After: func(context.Context, func(string)) error {
-				afterRan = true
-				return nil
-			}})
+			var ran []string
+			run, err := r.RunApp(dockerApp(t, "web"), AppRun{
+				Action: tt.action,
+				Steps:  func(context.Context, func(string)) error { ran = append(ran, "steps"); return nil },
+				After:  func(context.Context, func(string)) error { ran = append(ran, "after"); return nil },
+			})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -55,11 +55,17 @@ func TestRunApp(t *testing.T) {
 			if d := rec.wait(t); d.Error != "" {
 				t.Fatalf("Done = %+v", d)
 			}
-			if len(f.calls) != 1 || !strings.HasPrefix(f.calls[0], tt.call) {
-				t.Errorf("calls = %q, want %q", f.calls, tt.call)
+			want := []string{"steps", "after"}
+			if tt.call != "" {
+				want = []string{"after"}
+				if len(f.calls) != 1 || !strings.HasPrefix(f.calls[0], tt.call) {
+					t.Errorf("calls = %q, want %q", f.calls, tt.call)
+				}
+			} else if len(f.calls) != 0 {
+				t.Errorf("%s ran compose: %q", tt.action, f.calls)
 			}
-			if !afterRan {
-				t.Error("After did not run")
+			if !reflect.DeepEqual(ran, want) {
+				t.Errorf("ran %q, want %q", ran, want)
 			}
 		})
 	}
@@ -79,13 +85,17 @@ func TestRunAppErrors(t *testing.T) {
 
 	f = &fakeCompose{}
 	r, rec = newRunner(t, f)
-	if _, err := r.RunApp(dockerApp(t, "web"), AppRun{Action: AppStop, After: func(context.Context, func(string)) error {
-		return errors.New("remove volume data: in use")
+	steps := func(context.Context, func(string)) error { return nil }
+	if _, err := r.RunApp(dockerApp(t, "web"), AppRun{Action: AppStop, Steps: steps, After: func(context.Context, func(string)) error {
+		return errors.New("forget web: disk full")
 	}}); err != nil {
 		t.Fatal(err)
 	}
-	if d := rec.wait(t); d.Error != "remove volume data: in use" {
+	if d := rec.wait(t); d.Error != "forget web: disk full" {
 		t.Errorf("Done = %+v, want After's error", d)
+	}
+	if _, err := r.RunApp(dockerApp(t, "web"), AppRun{Action: AppStop}); err == nil {
+		t.Error("a stop without steps started")
 	}
 
 	// A Dockerfile that is gone fails before compose runs.
@@ -94,7 +104,7 @@ func TestRunAppErrors(t *testing.T) {
 	if _, err := r.RunApp(a, AppRun{Action: AppRebuild}); err != nil {
 		t.Fatal(err)
 	}
-	if d := rec.wait(t); !strings.Contains(d.Error, "dockerfile not found") || len(f.calls) != 1 {
+	if d := rec.wait(t); !strings.Contains(d.Error, "dockerfile not found") || len(f.calls) != 0 {
 		t.Errorf("Done = %+v, calls %q", d, f.calls)
 	}
 
@@ -170,7 +180,16 @@ func TestStoreApps(t *testing.T) {
 	}
 
 	at := time.UnixMilli(1_700_000_000_000)
-	if err := s.MarkBuilt(saved.ID, at); err != nil {
+	// A build of settings that changed meanwhile is not recorded.
+	older := saved
+	older.Ports = []apps.Port{{Host: "1", Container: "1", Protocol: "tcp"}}
+	if err := s.MarkBuilt(saved.ID, at, older); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.App(saved.ID); got.BuiltAt != 0 {
+		t.Errorf("a build of other settings was recorded: %+v", got)
+	}
+	if err := s.MarkBuilt(saved.ID, at, saved); err != nil {
 		t.Fatal(err)
 	}
 	// The form's copy does not know the build time; saving keeps it.
@@ -195,7 +214,7 @@ func TestStoreApps(t *testing.T) {
 	if _, err := s.App("nope"); !errors.Is(err, apps.ErrNotFound) {
 		t.Errorf("App(nope) = %v", err)
 	}
-	if err := s.MarkBuilt("nope", at); !errors.Is(err, apps.ErrNotFound) {
+	if err := s.MarkBuilt("nope", at, saved); !errors.Is(err, apps.ErrNotFound) {
 		t.Errorf("MarkBuilt(nope) = %v", err)
 	}
 	unknown := dockerApp(t, "x")
@@ -274,12 +293,16 @@ func TestStoreMigratesVersion1(t *testing.T) {
 	}
 }
 
+// Both lists are fixed when both are broken: fixing the scenarios must not
+// skip the apps.
 func TestStoreFixesAppIDs(t *testing.T) {
 	s, path := newTestStore(t)
 	a := dockerApp(t, "web")
 	b := dockerApp(t, "api")
 	a.ID, b.ID = "", ""
-	data, _ := json.Marshal(file{Version: 2, Apps: []apps.App{a, b}})
+	shop := project(t, "shop")
+	scs := []Scenario{{ID: "s", Name: "a", Project: shop, Services: []string{"x"}}, {ID: "s", Name: "b", Project: shop, Services: []string{"x"}}}
+	data, _ := json.Marshal(file{Version: 2, Scenarios: scs, Apps: []apps.App{a, b}})
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -292,5 +315,9 @@ func TestStoreFixesAppIDs(t *testing.T) {
 	}
 	if len(list) != 2 || list[0].ID == "" || list[0].ID == list[1].ID {
 		t.Errorf("Apps = %+v", list)
+	}
+	got, err := s.List()
+	if err != nil || len(got) != 2 || got[0].ID == got[1].ID {
+		t.Errorf("List = %+v, %v", got, err)
 	}
 }

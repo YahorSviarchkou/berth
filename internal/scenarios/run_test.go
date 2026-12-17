@@ -76,21 +76,6 @@ func (f *fakeCompose) UpSpec(_ context.Context, p compose.Project, spec []byte, 
 	return f.upErr
 }
 
-func (f *fakeCompose) StartSpec(_ context.Context, p compose.Project, _ []byte, onLine func(string)) error {
-	f.record("start spec " + p.Name)
-	return nil
-}
-
-func (f *fakeCompose) StopSpec(_ context.Context, p compose.Project, _ []byte, onLine func(string)) error {
-	f.record("stop spec " + p.Name)
-	return f.stopErr
-}
-
-func (f *fakeCompose) DownSpec(_ context.Context, p compose.Project, _ []byte, removeImage bool, onLine func(string)) error {
-	f.record(fmt.Sprintf("down spec %s image=%v", p.Name, removeImage))
-	return nil
-}
-
 var errFinished = errors.New("finished")
 
 type recorder struct {

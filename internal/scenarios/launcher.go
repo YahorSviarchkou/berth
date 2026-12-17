@@ -1,0 +1,514 @@
+package scenarios
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/YahorSviarchkou/berth/internal/apps"
+	"github.com/YahorSviarchkou/berth/internal/compose"
+	"github.com/YahorSviarchkou/berth/internal/docker"
+)
+
+// Docker is what the Launcher needs of the Docker API.
+type Docker interface {
+	Containers(ctx context.Context) ([]docker.Container, error)
+	ProjectResources(ctx context.Context, project string) (docker.ProjectResources, error)
+	RemoveProject(ctx context.Context, containerIDs, networkIDs, volumeNames []string) error
+	LabelledImage(ctx context.Context, ref, key, value string) (string, error)
+	RemoveImage(ctx context.Context, id string) error
+	Start(ctx context.Context, id string) error
+	Stop(ctx context.Context, id string) error
+}
+
+var _ Docker = (*docker.Service)(nil)
+
+// Files is what the Launcher needs of the compose CLI besides runs: reading
+// a compose file for Open…, and checking an app's spec before a build.
+type Files interface {
+	ProjectFromFile(ctx context.Context, file string) (compose.Project, error)
+	CheckSpec(ctx context.Context, p compose.Project, spec []byte) error
+}
+
+var _ Files = (*compose.CLI)(nil)
+
+// Launcher is what the Projects screen does: opening compose files and
+// Dockerfiles, and saving, running and removing Dockerfile apps. It keeps
+// what it learns in the Store and runs through the Runner.
+type Launcher struct {
+	store  *Store
+	runner *Runner
+	files  Files
+	docker Docker
+	// answers dials a host port for the port check; a field so tests need
+	// no network.
+	answers func(ctx context.Context, port int) bool
+}
+
+// NewLauncher returns a Launcher over the store, the runner, the compose CLI
+// and the Docker API.
+func NewLauncher(store *Store, runner *Runner, files Files, d Docker) *Launcher {
+	return &Launcher{store: store, runner: runner, files: files, docker: d, answers: apps.Answers}
+}
+
+// Kinds of file Open… tells apart.
+const (
+	KindCompose    = "compose"
+	KindDockerfile = "dockerfile"
+)
+
+// Opened is what Open… found in a file. Kind is empty when the dialog was
+// cancelled.
+type Opened struct {
+	Kind string `json:"kind"`
+	Path string `json:"path"`
+	// Project is the compose project of a compose file, as it was added to
+	// the opened projects.
+	Project compose.Project `json:"project"`
+	// App is a new Dockerfile app with the run form's defaults, not saved
+	// yet; Info is what the form shows about its Dockerfile.
+	App  apps.App  `json:"app"`
+	Info apps.Info `json:"info"`
+}
+
+// OpenPath tells a compose file from a Dockerfile. A compose file's project
+// is added to the opened projects; a Dockerfile gives a new app with the
+// run form's defaults, saved only when the form is. composeOnly refuses a
+// Dockerfile, for the scenario editor.
+func (l *Launcher) OpenPath(ctx context.Context, path string, composeOnly bool) (Opened, error) {
+	if !filepath.IsAbs(path) {
+		return Opened{}, fmt.Errorf("%s is not an absolute path", path)
+	}
+	path = filepath.Clean(path)
+	data, err := apps.ReadFile(path)
+	if err != nil {
+		return Opened{}, err
+	}
+	dockerfile := func() (Opened, error) {
+		if composeOnly {
+			return Opened{}, fmt.Errorf("%s is a Dockerfile: open it on the Projects screen to run it", filepath.Base(path))
+		}
+		return l.openDockerfile(ctx, path)
+	}
+	if apps.IsDockerfileName(filepath.Base(path)) {
+		return dockerfile()
+	}
+	p, cerr := l.files.ProjectFromFile(ctx, path)
+	if cerr == nil {
+		if p, err = l.store.AddProject(p); err != nil {
+			return Opened{}, err
+		}
+		return Opened{Kind: KindCompose, Path: path, Project: p}, nil
+	}
+	if errors.Is(cerr, compose.ErrNoCLI) || ctx.Err() != nil {
+		return Opened{}, cerr
+	}
+	if apps.LooksLikeDockerfile(data) {
+		return dockerfile()
+	}
+	return Opened{}, fmt.Errorf("%s is neither a compose file nor a Dockerfile: %w", filepath.Base(path), cerr)
+}
+
+func (l *Launcher) openDockerfile(ctx context.Context, path string) (Opened, error) {
+	info, err := apps.Inspect(path)
+	if err != nil {
+		return Opened{}, err
+	}
+	taken, err := l.takenNames(ctx)
+	if err != nil {
+		return Opened{}, err
+	}
+	draft := apps.Draft(path, info, func(name string) bool { return taken[name] })
+	return Opened{Kind: KindDockerfile, Path: path, App: draft, Info: info}, nil
+}
+
+// takenNames are the project names a new app must not take: compose
+// projects on Docker, opened projects, projects of scenarios and apps.
+func (l *Launcher) takenNames(ctx context.Context) (map[string]bool, error) {
+	names := map[string]bool{}
+	cs, err := l.docker.Containers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range cs {
+		if p := c.Labels[compose.LabelProject]; p != "" {
+			names[p] = true
+		}
+	}
+	l.store.mu.Lock()
+	defer l.store.mu.Unlock()
+	if err := l.store.load(); err != nil {
+		return nil, err
+	}
+	for _, p := range l.store.data.Projects {
+		names[p.Name] = true
+	}
+	for _, sc := range l.store.data.Scenarios {
+		names[sc.Project.Name] = true
+	}
+	for _, a := range l.store.data.Apps {
+		names[a.Name] = true
+	}
+	return names, nil
+}
+
+// AppView is an app as the Projects screen shows it.
+type AppView struct {
+	apps.App
+	// Image is the image Berth builds for it.
+	Image string `json:"image"`
+	// Stale says the Dockerfile changed after the last successful build.
+	Stale bool `json:"stale"`
+}
+
+// Apps returns the Dockerfile apps by name, each with its image and
+// whether its Dockerfile changed since the last build.
+func (l *Launcher) Apps() ([]AppView, error) {
+	list, err := l.store.Apps()
+	if err != nil {
+		return nil, err
+	}
+	out := make([]AppView, len(list))
+	for i, a := range list {
+		// A missing Dockerfile shows when the app is built.
+		stale, _ := apps.Stale(a)
+		out[i] = AppView{App: a, Image: a.Image(), Stale: stale}
+	}
+	return out, nil
+}
+
+// ErrRenameWithContainers refuses to rename an app that has containers:
+// they would stay behind under the old project name.
+var ErrRenameWithContainers = errors.New("remove the app's containers to rename it")
+
+// SaveApp adds a Dockerfile app when its ID is empty, or replaces the one
+// with its ID, and returns it as stored. It refuses a name a compose
+// project on Docker already has, a rename while the app has containers,
+// and an .env file compose cannot read.
+func (l *Launcher) SaveApp(ctx context.Context, a apps.App) (apps.App, error) {
+	if err := a.Normalize(); err != nil {
+		return apps.App{}, err
+	}
+	cs, err := l.docker.Containers(ctx)
+	if err != nil {
+		return apps.App{}, err
+	}
+	if err := apps.NameConflict(a.Name, a.ID, labelsOf(cs)); err != nil {
+		return apps.App{}, err
+	}
+	if a.ID != "" {
+		old, err := l.store.App(a.ID)
+		if err != nil {
+			return apps.App{}, err
+		}
+		if old.Name != a.Name && len(appContainers(cs, old)) > 0 {
+			return apps.App{}, ErrRenameWithContainers
+		}
+	}
+	if err := l.checkEnvFile(ctx, a); err != nil {
+		return apps.App{}, err
+	}
+	return l.store.SaveApp(a)
+}
+
+// checkEnvFile has compose read the app's spec when it passes the .env
+// next to the Dockerfile: compose interpolates env files, so a stray $ or
+// a malformed line fails there, and is better said now than in a build.
+func (l *Launcher) checkEnvFile(ctx context.Context, a apps.App) error {
+	if !a.EnvFile {
+		return nil
+	}
+	if err := a.CheckFiles(); err != nil {
+		return err
+	}
+	spec, err := apps.Spec(a)
+	if err != nil {
+		return err
+	}
+	if err := l.files.CheckSpec(ctx, a.Project(), spec); err != nil {
+		if errors.Is(err, compose.ErrNoCLI) || ctx.Err() != nil {
+			return err
+		}
+		return fmt.Errorf("compose cannot use %s: %w", a.EnvFilePath(), err)
+	}
+	return nil
+}
+
+// CheckPorts says which host ports of the run form are taken: published
+// by a running container that is not app id's, or answering a short TCP
+// dial on the loopback addresses. The app's own published ports are left
+// out, since its running container answers on them. It never listens.
+func (l *Launcher) CheckPorts(ctx context.Context, id string, ports []apps.Port) ([]apps.PortWarning, error) {
+	cs, err := l.docker.Containers(ctx)
+	if err != nil {
+		return nil, err
+	}
+	published := map[string]string{}
+	own := map[string]bool{}
+	for _, c := range cs {
+		mine := id != "" && c.Labels[apps.Label] == id
+		if c.State != "running" {
+			continue
+		}
+		for _, p := range c.Ports {
+			if p.PublicPort == 0 {
+				continue
+			}
+			key := strconv.Itoa(int(p.PublicPort)) + "/" + p.Type
+			if mine {
+				own[key] = true
+			} else {
+				published[key] = c.Name
+			}
+		}
+	}
+	return apps.PortWarnings(ctx, ports, published, own, l.answers), nil
+}
+
+// RunApp runs app id: action is app-up (Build & Run), app-rebuild
+// (Rebuild & restart), app-start or app-stop. Start and stop go through the
+// Docker API, so they work once the build folder is gone.
+func (l *Launcher) RunApp(ctx context.Context, id, action string) (Run, error) {
+	if !slices.Contains([]string{AppUp, AppRebuild, AppStart, AppStop}, action) {
+		return Run{}, fmt.Errorf("unknown app action: %s", action)
+	}
+	a, err := l.store.App(id)
+	if err != nil {
+		return Run{}, err
+	}
+	cs, err := l.docker.Containers(ctx)
+	if err != nil {
+		return Run{}, err
+	}
+	if err := apps.NameConflict(a.Name, a.ID, labelsOf(cs)); err != nil {
+		return Run{}, err
+	}
+	run := AppRun{Action: action}
+	switch action {
+	case AppUp, AppRebuild:
+		if err := l.checkEnvFile(ctx, a); err != nil {
+			return Run{}, err
+		}
+		started := time.Now()
+		run.After = func(context.Context, func(string)) error {
+			// The build worked; a failed write only loses the stale hint.
+			_ = l.store.MarkBuilt(id, started, a)
+			return nil
+		}
+	case AppStart, AppStop:
+		run.Steps = func(ctx context.Context, line func(string)) error {
+			return l.startStop(ctx, a, action == AppStart, line)
+		}
+	}
+	return l.runner.RunApp(a, run)
+}
+
+func (l *Launcher) startStop(ctx context.Context, a apps.App, start bool, line func(string)) error {
+	cs, err := l.docker.Containers(ctx)
+	if err != nil {
+		return err
+	}
+	mine := appContainers(cs, a)
+	if len(mine) == 0 {
+		return fmt.Errorf("%s has no container: use Build & Run", a.Name)
+	}
+	var errs []error
+	for _, c := range mine {
+		if start {
+			line("Starting " + c.Name)
+			err = l.docker.Start(ctx, c.ID)
+		} else {
+			line("Stopping " + c.Name)
+			err = l.docker.Stop(ctx, c.ID)
+		}
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if start {
+			line("Started " + c.Name)
+		} else {
+			line("Stopped " + c.Name)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// AppResources is what removing a Dockerfile app can delete: its
+// containers, its project's networks, the volumes that are its own, and its
+// image when Berth built it.
+type AppResources struct {
+	docker.ProjectResources
+	// Image is the app's image name when the image is there and carries the
+	// app's label; empty otherwise.
+	Image   string `json:"image"`
+	ImageID string `json:"imageId"`
+}
+
+// AppResources finds what removing app id can delete, for the confirmation
+// before RemoveApp: the containers labelled with the app, the networks of
+// its project, its anonymous volumes and the named volumes of its settings,
+// and its image.
+func (l *Launcher) AppResources(ctx context.Context, id string) (AppResources, error) {
+	a, err := l.store.App(id)
+	if err != nil {
+		return AppResources{}, err
+	}
+	res, err := l.docker.ProjectResources(ctx, a.Name)
+	if err != nil {
+		return AppResources{}, err
+	}
+	cs, err := l.docker.Containers(ctx)
+	if err != nil {
+		return AppResources{}, err
+	}
+	mine := map[string]bool{}
+	for _, c := range appContainers(cs, a) {
+		mine[c.ID] = true
+	}
+	res.Containers = slices.DeleteFunc(res.Containers, func(c docker.ProjectContainer) bool { return !mine[c.ID] })
+	named := map[string]bool{}
+	for _, v := range a.Volumes {
+		if v.Kind == "volume" {
+			named[v.Source] = true
+		}
+	}
+	res.Volumes = slices.DeleteFunc(res.Volumes, func(v docker.ProjectVolume) bool { return !v.Anonymous && !named[v.Name] })
+	out := AppResources{ProjectResources: res}
+	if out.ImageID, err = l.docker.LabelledImage(ctx, a.Image(), apps.Label, a.ID); err != nil {
+		return AppResources{}, err
+	}
+	if out.ImageID != "" {
+		out.Image = a.Image()
+	}
+	return out, nil
+}
+
+// AppRemoval is what the remove confirmation showed and the user kept.
+type AppRemoval struct {
+	ContainerIDs []string `json:"containerIds"`
+	NetworkIDs   []string `json:"networkIds"`
+	VolumeNames  []string `json:"volumeNames"`
+	RemoveImage  bool     `json:"removeImage"`
+	// Forget also deletes the app's run settings from Berth.
+	Forget bool `json:"forget"`
+}
+
+// RemoveApp removes exactly what sel names, after checking that each item
+// is app id's, through the Docker API in the order RemoveProject uses
+// (containers, networks, volumes), then the image, then forgets the app
+// when sel says so. It needs no compose file and no build folder, and
+// cannot touch another project of the same name.
+func (l *Launcher) RemoveApp(ctx context.Context, id string, sel AppRemoval) (Run, error) {
+	a, err := l.store.App(id)
+	if err != nil {
+		return Run{}, err
+	}
+	res, err := l.AppResources(ctx, id)
+	if err != nil {
+		return Run{}, err
+	}
+	if err := checkSelection(a.Name, sel, res); err != nil {
+		return Run{}, err
+	}
+	removeImage := sel.RemoveImage && res.ImageID != ""
+	if len(sel.ContainerIDs)+len(sel.NetworkIDs)+len(sel.VolumeNames) == 0 && !removeImage && !sel.Forget {
+		return Run{}, errors.New("nothing selected to remove")
+	}
+	run := AppRun{Action: AppRemove}
+	run.Steps = func(ctx context.Context, line func(string)) error {
+		if len(sel.ContainerIDs)+len(sel.NetworkIDs)+len(sel.VolumeNames) > 0 {
+			line("Removing " + counted(len(sel.ContainerIDs), len(sel.NetworkIDs), len(sel.VolumeNames)))
+			if err := l.docker.RemoveProject(ctx, sel.ContainerIDs, sel.NetworkIDs, sel.VolumeNames); err != nil {
+				return err
+			}
+		}
+		if removeImage {
+			line("Removing image " + res.Image)
+			if err := l.docker.RemoveImage(ctx, res.ImageID); err != nil {
+				return err
+			}
+		}
+		line("Removed")
+		return nil
+	}
+	if sel.Forget {
+		run.After = func(context.Context, func(string)) error {
+			if err := l.store.DeleteApp(id); err != nil && !errors.Is(err, apps.ErrNotFound) {
+				return err
+			}
+			return nil
+		}
+	}
+	return l.runner.RunApp(a, run)
+}
+
+// checkSelection refuses anything in sel that is not among res: an ID the
+// frontend made up, or an object that changed hands since the dialog.
+func checkSelection(name string, sel AppRemoval, res AppResources) error {
+	for _, id := range sel.ContainerIDs {
+		if !slices.ContainsFunc(res.Containers, func(c docker.ProjectContainer) bool { return c.ID == id }) {
+			return fmt.Errorf("container %s is not part of %s: refresh and try again", shortID(id), name)
+		}
+	}
+	for _, id := range sel.NetworkIDs {
+		if !slices.ContainsFunc(res.Networks, func(n docker.ProjectNetwork) bool { return n.ID == id }) {
+			return fmt.Errorf("network %s is not part of %s: refresh and try again", shortID(id), name)
+		}
+	}
+	for _, v := range sel.VolumeNames {
+		if !slices.ContainsFunc(res.Volumes, func(p docker.ProjectVolume) bool { return p.Name == v }) {
+			return fmt.Errorf("volume %s is not part of %s: refresh and try again", v, name)
+		}
+	}
+	return nil
+}
+
+// appContainers are the containers of app a: its label and its project.
+func appContainers(cs []docker.Container, a apps.App) []docker.Container {
+	var out []docker.Container
+	for _, c := range cs {
+		if c.Labels[apps.Label] == a.ID && c.Labels[compose.LabelProject] == a.Name {
+			out = append(out, c)
+		}
+	}
+	return out
+}
+
+func labelsOf(cs []docker.Container) []map[string]string {
+	out := make([]map[string]string, len(cs))
+	for i, c := range cs {
+		out[i] = c.Labels
+	}
+	return out
+}
+
+// counted says "1 container, 2 networks": the kinds with a count above 0.
+func counted(containers, networks, volumes int) string {
+	var parts []string
+	for _, k := range []struct {
+		n    int
+		word string
+	}{{containers, "container"}, {networks, "network"}, {volumes, "volume"}} {
+		switch k.n {
+		case 0:
+		case 1:
+			parts = append(parts, "1 "+k.word)
+		default:
+			parts = append(parts, fmt.Sprintf("%d %ss", k.n, k.word))
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+func shortID(id string) string {
+	if len(id) > 12 {
+		return id[:12]
+	}
+	return id
+}

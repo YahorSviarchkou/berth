@@ -1,6 +1,7 @@
 package scenarios
 
 import (
+	"bytes"
 	"cmp"
 	"fmt"
 	"slices"
@@ -178,7 +179,10 @@ func (s *Store) DeleteApp(id string) error {
 }
 
 // MarkBuilt records that a build of app id that started at at succeeded.
-func (s *Store) MarkBuilt(id string, at time.Time) error {
+// built is the app as that build ran it: when the app was renamed or its
+// settings changed meanwhile, the build is not the one they describe and
+// nothing is recorded.
+func (s *Store) MarkBuilt(id string, at time.Time, built apps.App) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.load(); err != nil {
@@ -188,10 +192,27 @@ func (s *Store) MarkBuilt(id string, at time.Time) error {
 	if i < 0 {
 		return apps.ErrNotFound
 	}
+	if !sameBuild(s.data.Apps[i], built) {
+		return nil
+	}
 	f := s.data
 	f.Apps = slices.Clone(s.data.Apps)
 	f.Apps[i].BuiltAt = at.UnixMilli()
 	return s.write(f)
+}
+
+// sameBuild reports whether a and b give the same compose spec, the time
+// of the last build aside.
+func sameBuild(a, b apps.App) bool {
+	if a.Normalize() != nil || b.Normalize() != nil {
+		return false
+	}
+	sa, err := apps.Spec(a)
+	if err != nil {
+		return false
+	}
+	sb, err := apps.Spec(b)
+	return err == nil && bytes.Equal(sa, sb)
 }
 
 func (s *Store) appIndex(id string) int {

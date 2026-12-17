@@ -221,8 +221,10 @@ func (s *Store) load() error {
 		return fmt.Errorf("scenarios file %s is from a newer Berth (version %d): update Berth", s.path, f.Version)
 	}
 	s.data, s.stamp, s.loaded = f, st, true
-	if fixIDs(s.data.Scenarios, s.newID, func(sc *Scenario) *string { return &sc.ID }) ||
-		fixIDs(s.data.Apps, s.newID, func(a *apps.App) *string { return &a.ID }) {
+	// Both lists, always: || would skip the apps once a scenario was fixed.
+	fixedScenarios := fixIDs(s.data.Scenarios, s.newID, func(sc *Scenario) *string { return &sc.ID })
+	fixedApps := fixIDs(s.data.Apps, s.newID, func(a *apps.App) *string { return &a.ID })
+	if fixedScenarios || fixedApps {
 		// Written back at once, so the new IDs survive a reload and a
 		// restart. If the write fails they still hold until the file
 		// changes; the next Save tries again.
