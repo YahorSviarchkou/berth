@@ -104,7 +104,13 @@ jobs:
           WINDOWS: ${{ needs.build.outputs.windows }}
         run: |
           cp "$TARBALL" berth-linux-amd64.tar.gz
+          # skip-decompress may keep the zip under its artifact name with
+          # .zip added; settle on the release name either way.
+          if [ ! -f "$WINDOWS" ] && [ -f "$WINDOWS.zip" ]; then
+            mv "$WINDOWS.zip" "$WINDOWS"
+          fi
           ls -l
+          unzip -l "$WINDOWS" | grep -q ' berth.exe$'
           sha256sum "$TARBALL" "$DEB" berth-linux-amd64.tar.gz "$WINDOWS" > SHA256SUMS
           cat SHA256SUMS
 
