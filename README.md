@@ -332,7 +332,15 @@ The manual test plan for Ubuntu is [docs/ubuntu-checklist.md](docs/ubuntu-checkl
 
 | Containers | Container logs |
 |---|---|
-| ![Containers grouped by compose project](docs/screenshots/containers.png) | ![Container details, Logs tab](docs/screenshots/details-logs.png) |
+| ![Containers grouped by compose project and Dockerfile app](docs/screenshots/containers.png) | ![Container details, Logs tab](docs/screenshots/details-logs.png) |
+
+| Project menu | Dependencies |
+|---|---|
+| ![A compose project's ⋯ menu with its scenarios](docs/screenshots/group-menu.png) | ![The dependency graph of a compose project while it starts](docs/screenshots/dependencies.png) |
+
+| Projects | Build & Run |
+|---|---|
+| ![Projects grouped by folder: compose projects with scenarios and Dockerfile apps](docs/screenshots/projects.png) | ![The run form of a Dockerfile with ports and an env file preview](docs/screenshots/build-run.png) |
 
 | Images | Volumes |
 |---|---|
