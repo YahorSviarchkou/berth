@@ -30,26 +30,12 @@ func (c *CLI) UpSpec(ctx context.Context, p Project, spec []byte, recreate bool,
 	return c.runSpec(ctx, p, "up", args, spec, onLine)
 }
 
-// StartSpec starts the existing containers of project p, without building.
-func (c *CLI) StartSpec(ctx context.Context, p Project, spec []byte, onLine func(string)) error {
-	return c.runSpec(ctx, p, "start", append(specArgs(p), "start"), spec, onLine)
-}
-
-// StopSpec stops the containers of project p.
-func (c *CLI) StopSpec(ctx context.Context, p Project, spec []byte, onLine func(string)) error {
-	return c.runSpec(ctx, p, "stop", append(specArgs(p), "stop"), spec, onLine)
-}
-
-// DownSpec removes the containers and networks of project p, as `down`;
-// removeImage also removes the image compose built for it. Volumes stay.
-func (c *CLI) DownSpec(ctx context.Context, p Project, spec []byte, removeImage bool, onLine func(string)) error {
-	args := append(specArgs(p), "down")
-	if removeImage {
-		// local: only images without a custom tag, the ones compose named
-		// after the project.
-		args = append(args, "--rmi=local")
-	}
-	return c.runSpec(ctx, p, "down", args, spec, onLine)
+// CheckSpec runs `config --quiet` on spec, so what compose objects to
+// (an .env file it cannot read or interpolate) is said before a build.
+// Start, stop and remove go through the Docker API instead: they must work
+// once the project folder is gone.
+func (c *CLI) CheckSpec(ctx context.Context, p Project, spec []byte) error {
+	return c.runSpec(ctx, p, "config", append(specArgs(p), "config", "--quiet"), spec, func(string) {})
 }
 
 func (c *CLI) runSpec(ctx context.Context, p Project, verb string, args []string, spec []byte, onLine func(string)) error {

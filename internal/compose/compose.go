@@ -22,6 +22,9 @@ const (
 	labelApp = "berth.app"
 )
 
+// LabelProject holds the compose project of a container, network or volume.
+const LabelProject = labelProject
+
 // Project is a compose project as described by the labels of its containers.
 type Project struct {
 	Name       string `json:"name"`

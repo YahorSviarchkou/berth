@@ -42,10 +42,7 @@ func TestSpecCommands(t *testing.T) {
 	}{
 		{"up", func(f *fakeCLI) error { return f.UpSpec(context.Background(), p, spec, false, func(string) {}) }, []string{"up", "--detach", "--build"}},
 		{"rebuild", func(f *fakeCLI) error { return f.UpSpec(context.Background(), p, spec, true, func(string) {}) }, []string{"up", "--detach", "--build", "--force-recreate"}},
-		{"start", func(f *fakeCLI) error { return f.StartSpec(context.Background(), p, spec, func(string) {}) }, []string{"start"}},
-		{"stop", func(f *fakeCLI) error { return f.StopSpec(context.Background(), p, spec, func(string) {}) }, []string{"stop"}},
-		{"down", func(f *fakeCLI) error { return f.DownSpec(context.Background(), p, spec, false, func(string) {}) }, []string{"down"}},
-		{"down with the image", func(f *fakeCLI) error { return f.DownSpec(context.Background(), p, spec, true, func(string) {}) }, []string{"down", "--rmi=local"}},
+		{"check", func(f *fakeCLI) error { return f.CheckSpec(context.Background(), p, spec) }, []string{"config", "--quiet"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -83,14 +80,14 @@ func TestSpecRefusesBadInput(t *testing.T) {
 			return f.UpSpec(context.Background(), Project{Name: "web", WorkingDir: dir}, nil, false, func(string) {})
 		},
 		"no folder": func() error {
-			return f.StopSpec(context.Background(), Project{Name: "web"}, []byte("x"), func(string) {})
+			return f.CheckSpec(context.Background(), Project{Name: "web"}, []byte("x"))
 		},
-		"compose files": func() error { return f.StopSpec(context.Background(), testProject(t), []byte("x"), func(string) {}) },
+		"compose files": func() error { return f.CheckSpec(context.Background(), testProject(t), []byte("x")) },
 		"bad name": func() error {
-			return f.StartSpec(context.Background(), Project{Name: "-web", WorkingDir: dir}, []byte("x"), func(string) {})
+			return f.CheckSpec(context.Background(), Project{Name: "-web", WorkingDir: dir}, []byte("x"))
 		},
 		"missing folder": func() error {
-			return f.DownSpec(context.Background(), Project{Name: "web", WorkingDir: filepath.Join(dir, "gone")}, []byte("x"), false, func(string) {})
+			return f.UpSpec(context.Background(), Project{Name: "web", WorkingDir: filepath.Join(dir, "gone")}, []byte("x"), false, func(string) {})
 		},
 	} {
 		if err := run(); err == nil {
