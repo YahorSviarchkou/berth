@@ -128,7 +128,9 @@
   $effect(() => {
     if (groupBy !== 'folder') return
     const known = untrack(() => placements)
-    const missing = [...new Set(items.map((i) => i.dir))].filter((d) => d && !(d in known))
+    // A folder still pending (a slow mount) is asked again with the next
+    // change of the list.
+    const missing = [...new Set(items.map((i) => i.dir))].filter((d) => d && (!(d in known) || known[d].pending))
     if (missing.length === 0) return
     App.ProjectFolders(missing)
       .then((list) => {
@@ -139,12 +141,13 @@
       .catch(() => {
         // Unplaced folders go to Other rather than vanish.
         const next = { ...placements }
-        for (const d of missing) next[d] = { dir: d, repo: '', parent: '', inRepo: false }
+        for (const d of missing) next[d] = { dir: d, repo: '', parent: '', inRepo: false, pending: false }
         placements = next
       })
   })
 
-  type RepoGroup = { key: string; label: string; title: string; inRepo: boolean; items: Item[] }
+  // base is the folder the cards' paths are shown relative to.
+  type RepoGroup = { key: string; label: string; title: string; inRepo: boolean; base: string; items: Item[] }
   type TopGroup = { key: string; label: string; title: string; repos: RepoGroup[]; items: Item[] }
   const otherKey = 'other'
 
@@ -158,16 +161,20 @@
         other.push(it)
         continue
       }
-      const topKey = `p:${pl.parent}`
+      // A folder right under home or the root has no parent level: it is
+      // the top group, without a repository header.
+      const topPath = pl.parent || pl.repo
+      const topKey = pl.parent ? `p:${pl.parent}` : `r:${pl.repo}`
       let top = tops.get(topKey)
       if (!top) {
-        top = { key: topKey, label: abbreviateHome(pl.parent), title: pl.parent, repos: [], items: [] }
+        top = { key: topKey, label: abbreviateHome(topPath), title: topPath, repos: [], items: [] }
         tops.set(topKey, top)
       }
-      const repoKey = `r:${pl.repo}`
+      const repoKey = pl.parent ? `r:${pl.repo}` : `r-only:${pl.repo}`
       let repo = top.repos.find((r) => r.key === repoKey)
       if (!repo) {
-        repo = { key: repoKey, label: baseOf(pl.repo), title: pl.repo, inRepo: pl.inRepo, items: [] }
+        const label = pl.parent ? baseOf(pl.repo) : ''
+        repo = { key: repoKey, label, title: pl.repo, inRepo: pl.inRepo, base: pl.repo, items: [] }
         top.repos.push(repo)
       }
       repo.items.push(it)
@@ -185,7 +192,7 @@
         key: otherKey,
         label: 'Other',
         title: 'Projects whose folder Berth does not know',
-        repos: [{ key: 'r:other', label: '', title: '', inRepo: false, items: other }],
+        repos: [{ key: 'r:other', label: '', title: '', inRepo: false, base: '', items: other }],
         items: other,
       })
     }
@@ -263,12 +270,12 @@
     </div>
   {/if}
 
-  {#snippet composeCard(p: Project)}
+  {#snippet composeCard(p: Project, base = '')}
     {@const busy = scenarios.busy(p.name)}
     {@const items = scenarios.of(p.name)}
     {@const st = projectState(p.name)}
     <section>
-      <GroupHeader name={p.name} state={st.text} files={p.configFiles ?? []} workingDir={p.workingDir}>
+      <GroupHeader name={p.name} state={st.text} files={p.configFiles ?? []} workingDir={p.workingDir} {base}>
         {#snippet actions()}
           <button
             class="btn"
@@ -338,7 +345,7 @@
     </section>
   {/snippet}
 
-  {#snippet appCard(app: AppView)}
+  {#snippet appCard(app: AppView, base = '')}
     {@const st = projectState(app.name)}
     {@const busy = scenarios.busy(app.name)}
     {@const ports = appPorts(app.name)}
@@ -360,6 +367,7 @@
         state={builtOnly ? `Built ${relativeTime(new Date(app.builtAt))} · not running` : st.text}
         files={[app.dockerfile]}
         workingDir={app.context}
+        {base}
       >
         {#snippet actions()}
           <button
@@ -442,9 +450,9 @@
               <div class="items">
                 {#each repo.items as it (it.key)}
                   {#if it.kind === 'compose'}
-                    {@render composeCard(it.project)}
+                    {@render composeCard(it.project, repo.base)}
                   {:else}
-                    {@render appCard(it.app)}
+                    {@render appCard(it.app, repo.base)}
                   {/if}
                 {/each}
               </div>

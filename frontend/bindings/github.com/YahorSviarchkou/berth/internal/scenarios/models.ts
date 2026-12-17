@@ -190,14 +190,19 @@ export interface Output {
  * Placement is where the Projects screen's folder view puts an item whose
  * folder is Dir: under Parent, the folder that holds the repositories,
  * then under Repo. Repo is the nearest folder from Dir up that has .git
- * (InRepo); without one, Repo is Dir's parent and Parent its parent. An
- * item without an absolute folder gets an empty Repo and goes to Other.
+ * (InRepo); without one, Repo is Dir's parent and Parent its parent. Home
+ * and the filesystem root are never a Repo: when Dir's parent is one,
+ * Dir itself is the Repo and Parent is empty. An item whose folder is not
+ * absolute, or is home or the root itself, gets an empty Repo and goes to
+ * Other. Pending marks a folder the file system has not answered for in
+ * time: Other for now, placed when asked again.
  */
 export interface Placement {
     "dir": string;
     "repo": string;
     "parent": string;
     "inRepo": boolean;
+    "pending": boolean;
 }
 
 /**

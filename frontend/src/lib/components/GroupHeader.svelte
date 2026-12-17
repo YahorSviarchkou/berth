@@ -16,6 +16,7 @@
     state,
     files = [],
     workingDir = '',
+    base = '',
     collapse,
     extra,
     actions,
@@ -29,6 +30,9 @@
     // Compose files, or the Dockerfile of an app.
     files?: string[]
     workingDir?: string
+    // Shows the paths relative to this folder (the repository, in the
+    // Projects folder view); the tooltip and Copy keep them whole.
+    base?: string
     // Makes the name a collapse toggle.
     collapse?: { folded: boolean; disabled?: boolean; title?: string; ontoggle: () => void }
     // After the state on the title line (CPU and memory of a folded group).
@@ -37,6 +41,14 @@
   } = $props()
 
   const what = $derived(kind === 'dockerfile' ? 'Dockerfile path' : 'compose file path')
+
+  function shown(path: string, first: boolean): string {
+    if (base) {
+      const rel = relativeTo(base, path)
+      if (rel !== path) return rel
+    }
+    return abbreviateHome(first ? path : relativeTo(workingDir, path))
+  }
 </script>
 
 <div class="group-head" class:folded={collapse?.folded}>
@@ -72,14 +84,14 @@
             {#if i > 0}<span>+</span>{/if}
             <!-- Cut at the start, so the file name stays in view. -->
             <span class="mono path" title={f}
-              ><span class="ltr">{i === 0 ? abbreviateHome(f) : abbreviateHome(relativeTo(workingDir, f))}</span></span
+              ><span class="ltr">{shown(f, i === 0)}</span></span
             >
           {/each}
           <button class="sib" aria-label="Copy {what}" title="Copy {what}" onclick={() => copyText(files.join(' '))}>
             <Icon name="copy" size={13} />
           </button>
         {:else}
-          <span class="mono path" title={workingDir}><span class="ltr">{abbreviateHome(workingDir)}</span></span>
+          <span class="mono path" title={workingDir}><span class="ltr">{shown(workingDir, true)}</span></span>
         {/if}
         {#if workingDir}
           <button
