@@ -42,10 +42,13 @@ type App struct {
 	// PublishAll publishes the ports on every interface. Off, they are
 	// published on 127.0.0.1 only: on Ubuntu Docker's own iptables rules
 	// bypass ufw, so a port on 0.0.0.0 is open to the network.
-	PublishAll bool       `json:"publishAll"`
-	Env        []KeyValue `json:"env"`
-	// EnvFile passes the .env next to the Dockerfile to the container.
-	EnvFile   bool       `json:"envFile"`
+	PublishAll bool `json:"publishAll"`
+	// Env are the variables set in the form; they win over EnvFile.
+	Env []KeyValue `json:"env"`
+	// EnvFile is an absolute host path of an env file compose reads at
+	// every run (env_file), or empty. Berth keeps only the path: the values
+	// stay in the file.
+	EnvFile   string     `json:"envFile"`
 	Volumes   []Volume   `json:"volumes"`
 	BuildArgs []KeyValue `json:"buildArgs"`
 	// Target is the stage to build; empty builds the last one.
@@ -102,11 +105,6 @@ func (a App) Image() string {
 	return a.Name + "-" + Service
 }
 
-// EnvFilePath is the .env next to the Dockerfile.
-func (a App) EnvFilePath() string {
-	return filepath.Join(filepath.Dir(a.Dockerfile), ".env")
-}
-
 // Normalize trims the settings, drops empty rows and checks what is left.
 func (a *App) Normalize() error {
 	a.Name = strings.TrimSpace(a.Name)
@@ -124,6 +122,12 @@ func (a *App) Normalize() error {
 		return fmt.Errorf("the build context %s is not an absolute path", a.Context)
 	}
 	a.Context = filepath.Clean(a.Context)
+	if a.EnvFile = strings.TrimSpace(a.EnvFile); a.EnvFile != "" {
+		if !filepath.IsAbs(a.EnvFile) {
+			return fmt.Errorf("the env file %s is not an absolute path", a.EnvFile)
+		}
+		a.EnvFile = filepath.Clean(a.EnvFile)
+	}
 	if err := a.Project().Validate(); err != nil {
 		return err
 	}
@@ -154,6 +158,10 @@ func (a *App) Normalize() error {
 	return nil
 }
 
+// ErrEnvFileMissing means the app's env file is not there, or is no regular
+// file.
+var ErrEnvFileMissing = errors.New("env file not found")
+
 // CheckFiles reports a Dockerfile or build context that is not there, in
 // words for the user, before compose is asked to build.
 func (a App) CheckFiles() error {
@@ -163,9 +171,9 @@ func (a App) CheckFiles() error {
 	if fi, err := os.Stat(a.Context); err != nil || !fi.IsDir() {
 		return fmt.Errorf("build context folder not found: %s", a.Context)
 	}
-	if a.EnvFile {
-		if fi, err := os.Stat(a.EnvFilePath()); err != nil || fi.IsDir() {
-			return fmt.Errorf(".env file not found: %s", a.EnvFilePath())
+	if a.EnvFile != "" {
+		if fi, err := os.Stat(a.EnvFile); err != nil || !fi.Mode().IsRegular() {
+			return fmt.Errorf("%w: %s: change or remove it in the run settings", ErrEnvFileMissing, a.EnvFile)
 		}
 	}
 	return nil

@@ -72,8 +72,8 @@ func Spec(a App) ([]byte, error) {
 	if len(a.Env) > 0 {
 		svc.Environment = pairs(a.Env)
 	}
-	if a.EnvFile {
-		svc.EnvFile = []string{esc(a.EnvFilePath())}
+	if a.EnvFile != "" {
+		svc.EnvFile = []string{esc(a.EnvFile)}
 	}
 	var named map[string]namedVolume
 	for _, v := range a.Volumes {
@@ -139,17 +139,10 @@ const loopback = "127.0.0.1"
 
 // Command returns the docker build and docker run commands that do what
 // Berth's compose spec does, for the user to copy. Compose adds its own
-// labels and a network, so the two are equivalent, not identical.
+// labels and a network, so the two are equivalent, not identical; and
+// docker run reads an env file literally, without compose's quotes and
+// ${VAR}.
 func Command(a App) string {
-	b := []string{"docker", "build", "-t", a.Image(), "-f", a.Dockerfile}
-	if a.Target != "" {
-		b = append(b, "--target", a.Target)
-	}
-	for _, kv := range a.BuildArgs {
-		b = append(b, "--build-arg", kv.Key+"="+kv.Value)
-	}
-	b = append(b, a.Context)
-
 	r := []string{"docker", "run", "-d", "--name", a.Name + "-" + Service + "-1"}
 	// A new app gets its ID when it is saved.
 	if a.ID != "" {
@@ -158,8 +151,8 @@ func Command(a App) string {
 	for _, p := range a.Ports {
 		r = append(r, "-p", portSpec(p, a.PublishAll))
 	}
-	if a.EnvFile {
-		r = append(r, "--env-file", a.EnvFilePath())
+	if a.EnvFile != "" {
+		r = append(r, "--env-file", a.EnvFile)
 	}
 	for _, kv := range a.Env {
 		r = append(r, "-e", kv.Key+"="+kv.Value)
@@ -175,7 +168,25 @@ func Command(a App) string {
 		r = append(r, "--restart", a.Restart)
 	}
 	r = append(r, a.Image())
-	return shellJoin(b) + " && \\\n  " + shellJoin(r)
+	return BuildCommand(a) + " && \\\n  " + shellJoin(r)
+}
+
+// BuildCommand returns the docker build command that builds the image as
+// Build only does: the same tag, Dockerfile, target and build args, and
+// the app's label when it has an ID.
+func BuildCommand(a App) string {
+	b := []string{"docker", "build", "-t", a.Image(), "-f", a.Dockerfile}
+	if a.ID != "" {
+		b = append(b, "--label", Label+"="+a.ID)
+	}
+	if a.Target != "" {
+		b = append(b, "--target", a.Target)
+	}
+	for _, kv := range a.BuildArgs {
+		b = append(b, "--build-arg", kv.Key+"="+kv.Value)
+	}
+	b = append(b, a.Context)
+	return shellJoin(b)
 }
 
 // shellJoin quotes the words for a POSIX shell where they need it.

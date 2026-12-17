@@ -21,8 +21,12 @@ const maxDockerfile = 1 << 20
 // Info is what the run form shows about a Dockerfile.
 type Info struct {
 	Dockerfile
-	// EnvFile is the .env next to the Dockerfile, empty when there is none.
-	EnvFile string `json:"envFile"`
+	// SuggestedEnvFile is the nearest .env, from the Dockerfile's folder up
+	// to the project root (SuggestEnvFile); empty when there is none.
+	// SuggestedEnvFileRel is the same path relative to the Dockerfile's
+	// folder, for "Use ../.env".
+	SuggestedEnvFile    string `json:"suggestedEnvFile"`
+	SuggestedEnvFileRel string `json:"suggestedEnvFileRel"`
 }
 
 // IsDockerfileName reports names that are Dockerfiles by convention:
@@ -53,43 +57,82 @@ func LooksLikeDockerfile(data []byte) bool {
 // files that are not regular (a FIFO would block the open) and files too
 // big to be one.
 func ReadFile(path string) ([]byte, error) {
+	return readRegular(path, maxDockerfile, "a compose file or a Dockerfile")
+}
+
+// readRegular reads a regular file of at most max bytes; what names the
+// kind of file the user should choose instead. A missing file wraps
+// fs.ErrNotExist.
+func readRegular(path string, max int, what string) ([]byte, error) {
 	fi, err := os.Stat(path)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
 	if fi.IsDir() {
-		return nil, fmt.Errorf("%s is a folder: choose a compose file or a Dockerfile", path)
+		return nil, fmt.Errorf("%s is a folder: choose %s", path, what)
 	}
 	if !fi.Mode().IsRegular() {
-		return nil, fmt.Errorf("%s is not a regular file: choose a compose file or a Dockerfile", path)
+		return nil, fmt.Errorf("%s is not a regular file: choose %s", path, what)
 	}
 	f, err := os.Open(path)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
 	defer f.Close()
-	data, err := io.ReadAll(io.LimitReader(f, maxDockerfile+1))
+	data, err := io.ReadAll(io.LimitReader(f, int64(max)+1))
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
 	}
-	if len(data) > maxDockerfile {
-		return nil, fmt.Errorf("%s is too big for a compose file or a Dockerfile", path)
+	if len(data) > max {
+		return nil, fmt.Errorf("%s is too big for %s", path, what)
 	}
 	return data, nil
 }
 
-// Inspect reads the Dockerfile at path for the run form.
+// Inspect reads the Dockerfile at path for the run form, with the nearest
+// .env to suggest.
 func Inspect(path string) (Info, error) {
 	data, err := ReadFile(path)
 	if err != nil {
 		return Info{}, err
 	}
 	info := Info{Dockerfile: ParseDockerfile(data)}
-	env := filepath.Join(filepath.Dir(path), ".env")
-	if fi, err := os.Stat(env); err == nil && !fi.IsDir() {
-		info.EnvFile = env
+	// Without a home folder the search stops at the project root or the
+	// filesystem root.
+	home, _ := os.UserHomeDir()
+	if env := SuggestEnvFile(path, home); env != "" {
+		info.SuggestedEnvFile = env
+		info.SuggestedEnvFileRel = env
+		if rel, err := filepath.Rel(filepath.Dir(path), env); err == nil {
+			info.SuggestedEnvFileRel = filepath.ToSlash(rel)
+		}
 	}
 	return info, nil
+}
+
+// SuggestEnvFile finds the .env nearest to the Dockerfile at path: in its
+// folder, then in each parent up to the project root, the first folder
+// that has .git. It never looks in home (the user's home folder) or the
+// filesystem root, which hold someone's personal .env, not the project's.
+// It returns "" when there is none.
+func SuggestEnvFile(path, home string) string {
+	if home != "" {
+		home = filepath.Clean(home)
+	}
+	for dir := filepath.Dir(filepath.Clean(path)); ; {
+		env := filepath.Join(dir, ".env")
+		if fi, err := os.Stat(env); err == nil && fi.Mode().IsRegular() {
+			return env
+		}
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil || dir == home {
+			return ""
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir || parent == home || filepath.Dir(parent) == parent {
+			return ""
+		}
+		dir = parent
+	}
 }
 
 // Draft returns a new app for the Dockerfile at path with the run form's

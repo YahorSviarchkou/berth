@@ -114,7 +114,7 @@ func TestSpec(t *testing.T) {
 	a.Restart = "unless-stopped"
 	a.Ports = []Port{{Host: "8080", Container: "80", Protocol: "tcp"}, {Container: "53", Protocol: "udp"}}
 	a.Env = []KeyValue{{Key: "PASS", Value: "a$b"}}
-	a.EnvFile = true
+	a.EnvFile = abs(t, "src", "config", "$prod.env")
 	a.BuildArgs = []KeyValue{{Key: "V", Value: "${X}"}}
 	a.Volumes = []Volume{
 		{Kind: "bind", Source: abs(t, "data"), Target: "/data", ReadOnly: true},
@@ -145,7 +145,8 @@ func TestSpec(t *testing.T) {
 	if svc["environment"].(map[string]any)["PASS"] != "a$$b" {
 		t.Errorf("environment = %v", svc["environment"])
 	}
-	if !reflect.DeepEqual(svc["env_file"], []any{filepath.Join(a.Context, ".env")}) {
+	// The file is linked by its path, escaped like every value.
+	if !reflect.DeepEqual(svc["env_file"], []any{strings.ReplaceAll(a.EnvFile, "$", "$$")}) {
 		t.Errorf("env_file = %v", svc["env_file"])
 	}
 	if svc["restart"] != "unless-stopped" {
@@ -187,6 +188,15 @@ func TestSpecDockerfileOutsideContext(t *testing.T) {
 	if svc.Restart != "" {
 		t.Errorf("restart no is written as %q", svc.Restart)
 	}
+	// docker build takes it with -f as well, the context last.
+	if got, want := BuildCommand(a), "-f "+shellQuote(a.Dockerfile)+" --label berth.app=id1 "+shellQuote(a.Context); !strings.Contains(got, want) {
+		t.Errorf("BuildCommand = %s, want %s in it", got, want)
+	}
+	// Inside the context the spec takes it relative, in a subfolder too.
+	a.Dockerfile = abs(t, "src", "shop", "docker", "api.Dockerfile")
+	if data, _ := Spec(a); !strings.Contains(string(data), `"dockerfile": "docker/api.Dockerfile"`) {
+		t.Errorf("spec of a Dockerfile in a subfolder: %s", data)
+	}
 }
 
 func TestCommand(t *testing.T) {
@@ -198,11 +208,24 @@ func TestCommand(t *testing.T) {
 		BuildArgs: []KeyValue{{Key: "V", Value: "1"}},
 		Volumes:   []Volume{{Kind: "bind", Source: "/src/web/data", Target: "/data", ReadOnly: true}},
 	}
-	want := "docker build -t web-app -f /src/web/Dockerfile --target prod --build-arg V=1 /src/web && \\\n" +
+	build := "docker build -t web-app -f /src/web/Dockerfile --label berth.app=id1 --target prod --build-arg V=1 /src/web"
+	want := build + " && \\\n" +
 		"  docker run -d --name web-app-1 --label berth.app=id1 -p 127.0.0.1:8080:80/tcp -e 'GREETING=hello world' " +
 		`-e 'Q=it'\''s' -v /src/web/data:/data:ro --restart always web-app`
 	if got := Command(a); got != want {
 		t.Errorf("Command =\n%s\nwant\n%s", got, want)
+	}
+	if got := BuildCommand(a); got != build {
+		t.Errorf("BuildCommand =\n%s\nwant\n%s", got, build)
+	}
+	// The env file goes before the rows, which docker run lets win as
+	// compose lets environment win over env_file.
+	a.EnvFile = "/src/web/my env/.env"
+	if got := Command(a); !strings.Contains(got, ` --env-file '/src/web/my env/.env' -e 'GREETING=hello world' -e`) {
+		t.Errorf("Command with an env file: %s", got)
+	}
+	if got := BuildCommand(a); strings.Contains(got, "env") {
+		t.Errorf("BuildCommand passes the env file: %s", got)
 	}
 	a.ID = ""
 	if got := Command(a); strings.Contains(got, "--label") {
@@ -359,14 +382,14 @@ func TestInspect(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.EnvFile != "" || len(info.Stages) != 1 || !reflect.DeepEqual(info.Args, []string{"V"}) {
+	if info.SuggestedEnvFile != "" || len(info.Stages) != 1 || !reflect.DeepEqual(info.Args, []string{"V"}) {
 		t.Errorf("Inspect = %+v", info)
 	}
 	if err := os.WriteFile(filepath.Join(dir, ".env"), []byte("A=1\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if info, _ := Inspect(df); info.EnvFile != filepath.Join(dir, ".env") {
-		t.Errorf("EnvFile = %q", info.EnvFile)
+	if info, _ := Inspect(df); info.SuggestedEnvFile != filepath.Join(dir, ".env") || info.SuggestedEnvFileRel != ".env" {
+		t.Errorf("suggested %q (%q)", info.SuggestedEnvFile, info.SuggestedEnvFileRel)
 	}
 	if _, err := Inspect(dir); err == nil {
 		t.Error("Inspect read a folder")
