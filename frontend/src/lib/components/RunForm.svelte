@@ -300,6 +300,8 @@
   let buildOnlyCommand = $state(false)
   let command = $state('')
   let commandError = $state('')
+  // Go prints a secret-looking row as a bare -e NAME (apps.Command).
+  const secretRows = $derived(/ -e [^\s=']+(?=\s|$)/.test(command))
   $effect(() => {
     if (!showCommand) return
     const d = draft()
@@ -556,7 +558,10 @@
               <span class="field-error">Berth cannot read all of it: {preview.error}. Compose checks it again before a run.</span>
             {/if}
             {#if fileEntries.some((e) => e.interpolated)}
-              <span class="hint">Compose fills in <span class="mono">${'{'}VAR{'}'}</span> and <span class="mono">$VAR</span> from the file and Berth's environment at every run.</span>
+              <span class="hint"
+                >Compose fills in <span class="mono">${'{'}VAR{'}'}</span> and <span class="mono">$VAR</span> at every run, from this file, from
+                <span class="mono">.env</span> in the build context, which compose reads for that alone, and from Berth's environment.</span
+              >
             {/if}
             <div class="row wrap">
               <button
@@ -717,6 +722,7 @@
           {:else}
             Berth runs it as a one-service compose project, so the result is the same group on Containers.
             {#if envFile}docker run reads the env file literally: quotes stay and <span class="mono">${'{'}VAR{'}'}</span> is not filled in.{/if}
+            {#if secretRows}Secret rows print as <span class="mono">-e NAME</span>, without the value: export them in the shell first.{/if}
           {/if}
         </p>
       {/if}
