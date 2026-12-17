@@ -58,6 +58,23 @@ func TestParseDockerfile(t *testing.T) {
 			args:   []string{},
 		},
 		{
+			name: "several heredocs close in order",
+			src: "FROM alpine\n" +
+				"COPY <<a.txt <<\"b.txt\" /dst/\nEXPOSE 1111\na.txt\nEXPOSE 2222\nb.txt\n" +
+				"RUN <<-'EOT' sh\n\tFROM evil\n\tEOT\n" +
+				"EXPOSE 80\n",
+			stages: []Stage{{Expose: []Port{tcp("80")}}},
+			args:   []string{},
+		},
+		{
+			name: "a shift is no heredoc",
+			src: "FROM alpine\n" +
+				"RUN echo $((a<<b))\nEXPOSE 80\n" +
+				"ENV X=<<EOF\nEXPOSE 81\n",
+			stages: []Stage{{Expose: []Port{tcp("80"), tcp("81")}}},
+			args:   []string{},
+		},
+		{
 			name:   "backtick escape",
 			src:    "# escape=`\nFROM mcr.microsoft.com/windows\nEXPOSE 80 `\n  81\n",
 			stages: []Stage{{Expose: []Port{tcp("80"), tcp("81")}}},

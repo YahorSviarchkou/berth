@@ -43,7 +43,32 @@ func (d Dockerfile) Target(target string) (Stage, bool) {
 	return d.Stages[i], true
 }
 
-var heredoc = regexp.MustCompile(`<<(-?)\s*["']?([A-Za-z_][A-Za-z0-9_]*)["']?`)
+// heredoc matches a heredoc at the start of a word: <<EOF, <<-EOF,
+// <<"EOF", <<'EOF'. Inside a word, as in $((a<<b)), << is a shift.
+var heredoc = regexp.MustCompile(`(?:^|\s)<<(-?)["']?([^\s<'"]+)["']?`)
+
+// doc is a heredoc whose body is still to come: the line that ends it, and
+// whether leading tabs are stripped before comparing (<<-).
+type doc struct {
+	end  string
+	tabs bool
+}
+
+// heredocs returns the heredocs instruction ins opens, in order. Only RUN,
+// COPY and ADD take heredocs.
+func heredocs(ins string) []doc {
+	word, rest, _ := strings.Cut(ins, " ")
+	switch strings.ToUpper(word) {
+	case "RUN", "COPY", "ADD":
+	default:
+		return nil
+	}
+	var out []doc
+	for _, m := range heredoc.FindAllStringSubmatch(rest, -1) {
+		out = append(out, doc{end: m[2], tabs: m[1] == "-"})
+	}
+	return out
+}
 
 // ParseDockerfile reads the stages, their exposed ports and the ARG names
 // of a Dockerfile. It reads what docker build would, without building:
@@ -127,18 +152,18 @@ func instructions(data []byte) []string {
 		out     []string
 		cur     strings.Builder
 		pending bool
-		doc     string
-		docTabs bool
+		// docs are the heredocs whose bodies follow, closed in order.
+		docs []doc
 	)
 	for sc.Scan() {
 		line := strings.TrimRight(sc.Text(), "\r")
-		if doc != "" {
+		if len(docs) > 0 {
 			end := line
-			if docTabs {
+			if docs[0].tabs {
 				end = strings.TrimLeft(end, "\t")
 			}
-			if end == doc {
-				doc = ""
+			if end == docs[0].end {
+				docs = docs[1:]
 			}
 			continue
 		}
@@ -172,9 +197,7 @@ func instructions(data []byte) []string {
 		cur.Reset()
 		pending = false
 		out = append(out, ins)
-		if m := heredoc.FindStringSubmatch(ins); m != nil {
-			doc, docTabs = m[2], m[1] == "-"
-		}
+		docs = heredocs(ins)
 	}
 	if pending {
 		out = append(out, strings.Join(strings.Fields(cur.String()), " "))
