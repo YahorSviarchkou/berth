@@ -40,8 +40,14 @@ func TestSpecCommands(t *testing.T) {
 		run  func(f *fakeCLI) error
 		want []string
 	}{
-		{"up", func(f *fakeCLI) error { return f.UpSpec(context.Background(), p, spec, false, func(string) {}) }, []string{"up", "--detach", "--build"}},
-		{"rebuild", func(f *fakeCLI) error { return f.UpSpec(context.Background(), p, spec, true, func(string) {}) }, []string{"up", "--detach", "--build", "--force-recreate"}},
+		{"up", func(f *fakeCLI) error { return f.UpSpec(context.Background(), p, spec, UpOptions{}, func(string) {}) }, []string{"up", "--detach", "--build"}},
+		{"rebuild", func(f *fakeCLI) error {
+			return f.UpSpec(context.Background(), p, spec, UpOptions{Recreate: true}, func(string) {})
+		}, []string{"up", "--detach", "--build", "--force-recreate"}},
+		{"run the built image", func(f *fakeCLI) error {
+			return f.UpSpec(context.Background(), p, spec, UpOptions{NoBuild: true, Recreate: true}, func(string) {})
+		}, []string{"up", "--detach", "--no-build", "--force-recreate"}},
+		{"build only", func(f *fakeCLI) error { return f.BuildSpec(context.Background(), p, spec, func(string) {}) }, []string{"build"}},
 		{"check", func(f *fakeCLI) error { return f.CheckSpec(context.Background(), p, spec) }, []string{"config", "--quiet"}},
 	}
 	for _, tt := range tests {
@@ -66,7 +72,7 @@ func TestSpecFailureNamesLastLine(t *testing.T) {
 	f.failOn = "up"
 	f.lines = []string{" #5 ERROR: failed to solve: process did not complete", ""}
 	p := Project{Name: "web", WorkingDir: t.TempDir()}
-	err := f.UpSpec(context.Background(), p, []byte("x"), false, func(string) {})
+	err := f.UpSpec(context.Background(), p, []byte("x"), UpOptions{}, func(string) {})
 	if err == nil || !strings.Contains(err.Error(), "failed to solve") {
 		t.Errorf("UpSpec error = %v", err)
 	}
@@ -77,7 +83,7 @@ func TestSpecRefusesBadInput(t *testing.T) {
 	dir := t.TempDir()
 	for name, run := range map[string]func() error{
 		"empty spec": func() error {
-			return f.UpSpec(context.Background(), Project{Name: "web", WorkingDir: dir}, nil, false, func(string) {})
+			return f.UpSpec(context.Background(), Project{Name: "web", WorkingDir: dir}, nil, UpOptions{}, func(string) {})
 		},
 		"no folder": func() error {
 			return f.CheckSpec(context.Background(), Project{Name: "web"}, []byte("x"))
@@ -87,7 +93,7 @@ func TestSpecRefusesBadInput(t *testing.T) {
 			return f.CheckSpec(context.Background(), Project{Name: "-web", WorkingDir: dir}, []byte("x"))
 		},
 		"missing folder": func() error {
-			return f.UpSpec(context.Background(), Project{Name: "web", WorkingDir: filepath.Join(dir, "gone")}, []byte("x"), false, func(string) {})
+			return f.UpSpec(context.Background(), Project{Name: "web", WorkingDir: filepath.Join(dir, "gone")}, []byte("x"), UpOptions{}, func(string) {})
 		},
 	} {
 		if err := run(); err == nil {

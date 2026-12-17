@@ -20,14 +20,35 @@ func specArgs(p Project) []string {
 	return []string{"compose", "--project-name=" + p.Name, "--project-directory=" + p.WorkingDir, "--file=-", "--ansi=never", "--progress=plain"}
 }
 
-// UpSpec builds and starts project p from spec, as `up --detach --build`;
-// recreate also replaces containers whose settings did not change.
-func (c *CLI) UpSpec(ctx context.Context, p Project, spec []byte, recreate bool, onLine func(string)) error {
-	args := append(specArgs(p), "up", "--detach", "--build")
-	if recreate {
+// UpOptions say how UpSpec brings a project up.
+type UpOptions struct {
+	// NoBuild starts from the image that is there (`--no-build`) instead
+	// of building it first (`--build`).
+	NoBuild bool
+	// Recreate also replaces containers whose settings did not change
+	// (`--force-recreate`).
+	Recreate bool
+}
+
+// UpSpec starts project p from spec, as `up --detach`, building its image
+// first unless opts say not to.
+func (c *CLI) UpSpec(ctx context.Context, p Project, spec []byte, opts UpOptions, onLine func(string)) error {
+	args := append(specArgs(p), "up", "--detach")
+	if opts.NoBuild {
+		args = append(args, "--no-build")
+	} else {
+		args = append(args, "--build")
+	}
+	if opts.Recreate {
 		args = append(args, "--force-recreate")
 	}
 	return c.runSpec(ctx, p, "up", args, spec, onLine)
+}
+
+// BuildSpec builds the images of project p from spec, as `build`, and
+// creates no container.
+func (c *CLI) BuildSpec(ctx context.Context, p Project, spec []byte, onLine func(string)) error {
+	return c.runSpec(ctx, p, "build", append(specArgs(p), "build"), spec, onLine)
 }
 
 // CheckSpec runs `config --quiet` on spec, so what compose objects to
