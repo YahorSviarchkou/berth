@@ -191,11 +191,6 @@ func AppViews(s *Store) ([]AppView, error) {
 	return out, nil
 }
 
-// Apps is AppViews of the launcher's store.
-func (l *Launcher) Apps() ([]AppView, error) {
-	return AppViews(l.store)
-}
-
 // ErrRenameWithContainers refuses to rename an app that has containers:
 // they would stay behind under the old project name.
 var ErrRenameWithContainers = errors.New("remove the app's containers to rename it")
