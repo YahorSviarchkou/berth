@@ -106,9 +106,9 @@ func (a *App) openPicked(ctx context.Context, title string, filters []applicatio
 	return a.launcher.OpenPath(ctx, path, composeOnly)
 }
 
-// OpenPath opens a file dropped onto the window: a compose file's project
-// is added to the opened projects, a Dockerfile gives a new app with the
-// run form's defaults, saved only when the form is.
+// OpenPath opens a file dropped onto the window: a compose file gives its
+// project for a new scenario, a Dockerfile a new app with the run form's
+// defaults, saved only when the form is.
 func (a *App) OpenPath(ctx context.Context, path string) (scenarios.Opened, error) {
 	if err := a.ready(); err != nil {
 		return scenarios.Opened{}, err
@@ -117,12 +117,10 @@ func (a *App) OpenPath(ctx context.Context, path string) (scenarios.Opened, erro
 }
 
 // Apps returns the Dockerfile apps by name, with their images and whether
-// their Dockerfiles changed since the last build.
+// their Dockerfiles changed since the last build. It reads only the store,
+// so it works while Docker is down.
 func (a *App) Apps() ([]scenarios.AppView, error) {
-	if err := a.ready(); err != nil {
-		return []scenarios.AppView{}, err
-	}
-	list, err := a.launcher.Apps()
+	list, err := scenarios.AppViews(a.scenarios)
 	if list == nil {
 		list = []scenarios.AppView{}
 	}
