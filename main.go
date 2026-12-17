@@ -76,7 +76,7 @@ func run() error {
 		Name:        "Berth",
 		Description: "Lightweight desktop GUI for the Docker Engine",
 		Services: []application.Service{
-			application.NewService(berth),
+			application.NewServiceWithOptions(berth, application.ServiceOptions{MarshalError: marshalError}),
 		},
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),

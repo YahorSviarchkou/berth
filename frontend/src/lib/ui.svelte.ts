@@ -1,5 +1,12 @@
 import { Clipboard } from '@wailsio/runtime'
 
+// The code Go gives errors the UI acts on (marshalError in errors.go),
+// or '' for any other error.
+export function errorCode(err: unknown): string {
+  const cause = (err as { cause?: { code?: unknown } } | null)?.cause
+  return typeof cause?.code === 'string' ? cause.code : ''
+}
+
 export function errorText(err: unknown): string {
   if (err instanceof Error) return err.message
   if (typeof err === 'string') return err

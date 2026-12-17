@@ -9,7 +9,7 @@ import { docker } from './docker.svelte'
 import { href, router } from './router.svelte'
 import { scenarios, type AppAction } from './scenarios.svelte'
 import type { RemoveProjectChoice } from './components/RemoveProjectDialog.svelte'
-import { confirm, errorText, toasts } from './ui.svelte'
+import { confirm, errorCode, errorText, toasts } from './ui.svelte'
 
 // What the run form edits: a new app from Open…, or a saved one.
 export type RunFormState = { app: AppModel; info: Info | null; isNew: boolean }
@@ -174,12 +174,18 @@ class Projects {
 
   async run(app: AppModel, action: AppAction) {
     await scenarios.launch(app.name, app.name, action, () => App.RunApp(app.id, action), (err) => {
-      const text = errorText(err)
-      if (!text.startsWith('env file not found')) return false
-      // The linked file moved or was deleted: the run settings change or
-      // remove it.
-      void this.askEnvFile(app, text)
-      return true
+      switch (errorCode(err)) {
+        case 'env-file-missing':
+          // The linked file moved or was deleted: the run settings change
+          // or remove it.
+          void this.askEnvFile(app, errorText(err))
+          return true
+        case 'not-built':
+          void this.askBuild(app)
+          return true
+        default:
+          return false
+      }
     })
   }
 
@@ -196,18 +202,12 @@ class Projects {
   }
 
   // Run: the container from the image that is there, without building. An
-  // image that is gone offers Build & Run instead.
+  // image that is gone offers Build & Run instead (run, 'not-built').
   async runImage(app: AppModel) {
-    let built = true
-    try {
-      built = !!(await App.AppImage(app.id)).id
-    } catch {
-      // RunApp checks again and says what is wrong.
-    }
-    if (built) {
-      await this.run(app, 'app-run')
-      return
-    }
+    await this.run(app, 'app-run')
+  }
+
+  private async askBuild(app: AppModel) {
     const ok = await confirm.ask({
       title: `${app.name} is not built`,
       message: `The image ${app.name}-app is not there any more. Build it and run the container?`,
