@@ -685,3 +685,52 @@ func TestLauncherDockerfiles(t *testing.T) {
 		t.Errorf("Dockerfiles = %+v, %v", got, err)
 	}
 }
+
+// Delete all scenarios removes exactly the listed ones in one write, and
+// nothing while a run of the project goes or when the list is stale.
+func TestLauncherDeleteScenarios(t *testing.T) {
+	c := &fakeCompose{services: shop, block: true, started: make(chan struct{})}
+	l, s, rec := newLauncherWith(t, &fakeDocker{}, &fakeFiles{}, c)
+	var ids []string
+	for _, name := range []string{"a", "b"} {
+		sc, err := s.Save(Scenario{Name: name, Project: project(t, "shop"), Services: []string{"auth"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, sc.ID)
+	}
+	other, err := s.Save(Scenario{Name: "c", Project: project(t, "blog"), Services: []string{"x"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sc, _ := s.Get(ids[0])
+	run, err := l.runner.Up(sc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-c.started
+	if err := l.DeleteScenarios("shop", ids); err == nil || !strings.Contains(err.Error(), "a run of shop is going") {
+		t.Errorf("during a run: err = %v", err)
+	}
+	l.runner.Cancel(run.ID)
+	rec.wait(t)
+
+	for name, bad := range map[string][]string{
+		"another project's": {ids[0], other.ID},
+		"gone":              {ids[0], "nope"},
+		"none":              nil,
+	} {
+		if err := l.DeleteScenarios("shop", bad); err == nil {
+			t.Errorf("%s: deleted", name)
+		}
+	}
+	if list, _ := s.List(); len(list) != 3 {
+		t.Fatalf("a refused delete removed scenarios: %+v", list)
+	}
+	if err := l.DeleteScenarios("shop", ids); err != nil {
+		t.Fatal(err)
+	}
+	if list, _ := s.List(); len(list) != 1 || list[0].ID != other.ID {
+		t.Errorf("after delete: %+v", list)
+	}
+}

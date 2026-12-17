@@ -180,6 +180,13 @@ func (r *Runner) Shutdown() {
 	}
 }
 
+// Busy reports whether a run of project is going.
+func (r *Runner) Busy(project string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.byProject[project] != nil
+}
+
 // AppBusy reports whether a run of Dockerfile app id is going, under
 // whatever name it started.
 func (r *Runner) AppBusy(id string) bool {

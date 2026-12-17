@@ -189,6 +189,31 @@ func (s *Store) Delete(id string) error {
 	return s.write(f)
 }
 
+// DeleteScenarios removes the scenarios ids of project in one write: the
+// ones the confirmation listed. It refuses all of them when any is gone or
+// belongs to another project, so a stale dialog deletes nothing.
+func (s *Store) DeleteScenarios(project string, ids []string) error {
+	if project == "" || len(ids) == 0 {
+		return errors.New("no scenarios selected")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.load(); err != nil {
+		return err
+	}
+	drop := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		i := s.index(id)
+		if i < 0 || s.data.Scenarios[i].Project.Name != project {
+			return fmt.Errorf("a scenario of %s changed meanwhile: refresh and try again", project)
+		}
+		drop[id] = true
+	}
+	f := s.data
+	f.Scenarios = slices.DeleteFunc(slices.Clone(s.data.Scenarios), func(sc Scenario) bool { return drop[sc.ID] })
+	return s.write(f)
+}
+
 func (s *Store) index(id string) int {
 	return slices.IndexFunc(s.data.Scenarios, func(sc Scenario) bool { return sc.ID == id })
 }
