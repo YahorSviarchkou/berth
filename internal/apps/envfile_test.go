@@ -21,30 +21,34 @@ func TestParseEnv(t *testing.T) {
 		{"blank and comment lines", "\n# a comment\n  \n\tA=1\n", []EnvEntry{{Key: "A", Value: "1", Line: 4}}, ""},
 		{"export", "export A=1\nexport\tB=2\nexported=3\n", []EnvEntry{{Key: "A", Value: "1", Line: 1}, {Key: "B", Value: "2", Line: 2}, {Key: "exported", Value: "3", Line: 3}}, ""},
 		{"colon", "A: 1\n", []EnvEntry{{Key: "A", Value: "1", Line: 1}}, ""},
-		{"inline comment", "A=1 # one\nB=a#b\n", []EnvEntry{{Key: "A", Value: "1", Line: 1}, {Key: "B", Value: "a#b", Line: 2}}, ""},
+		{"inline comment", "A=1 # one\nB=a#b\nC=1\t# tab\n", []EnvEntry{{Key: "A", Value: "1", Line: 1}, {Key: "B", Value: "a#b", Line: 2}, {Key: "C", Value: "1\t# tab", Line: 3}}, ""},
 		{"empty value", "A=\nB=''\n", []EnvEntry{{Key: "A", Line: 1}, {Key: "B", Line: 2}}, ""},
-		{"single quotes are literal", `A='x\n $B # y'` + "\n", []EnvEntry{{Key: "A", Value: `x\n $B # y`, Line: 1}}, ""},
-		{"double quotes unescape", `A="x\ny \"q\" \\ \$B" # c` + "\n", []EnvEntry{{Key: "A", Value: "x\ny \"q\" \\ $B", Line: 1}}, ""},
+		{"single quotes are literal", `A='x\n $B # y $$'` + "\n" + `B='it\'s \\'` + "\n", []EnvEntry{{Key: "A", Value: `x\n $B # y $$`, Line: 1}, {Key: "B", Value: `it's \\`, Line: 2}}, ""},
+		{"double quotes unescape", `A="x\ny\t\r \"q\" \\ \$B \x \0101" # c` + "\n", []EnvEntry{{Key: "A", Value: "x\ny\t\r \"q\" \\ $B \\x A", Line: 1}}, ""},
 		{"multiline", "A=\"one\ntwo\"\nB='three\nfour'\nC=5\n", []EnvEntry{
 			{Key: "A", Value: "one\ntwo", Line: 1}, {Key: "B", Value: "three\nfour", Line: 3}, {Key: "C", Value: "5", Line: 5},
 		}, ""},
-		{"interpolation", "A=${HOME}/x\nB=\"$USER\"\nC='${X}'\nD=$$5\nE=\\$5\nF=5$\n", []EnvEntry{
+		{"interpolation", "A=${HOME}/x\nB=\"$USER\"\nC='${X}'\nD=$$5\nE=\\$FIVE\nF=5$\n", []EnvEntry{
 			{Key: "A", Value: "${HOME}/x", Line: 1, Interpolated: true},
 			{Key: "B", Value: "$USER", Line: 2, Interpolated: true},
 			{Key: "C", Value: "${X}", Line: 3},
-			{Key: "D", Value: "$$5", Line: 4},
-			{Key: "E", Value: `\$5`, Line: 5},
+			{Key: "D", Value: "$5", Line: 4},
+			// Unquoted, a backslash escapes nothing: compose fills in $FIVE.
+			{Key: "E", Value: `\$FIVE`, Line: 5, Interpolated: true},
 			{Key: "F", Value: "5$", Line: 6},
 		}, ""},
-		{"name alone", "A\nB # from the shell\n", []EnvEntry{{Key: "A", Line: 1, Inherited: true}, {Key: "B", Line: 2, Inherited: true}}, ""},
+		{"name alone", "A\nB\n# x\nC", []EnvEntry{{Key: "A", Line: 1, Inherited: true}, {Key: "B", Line: 2, Inherited: true}, {Key: "C", Line: 4, Inherited: true}}, ""},
+		{"names as compose takes them", "1X=2\na[0].b-c=3\n", []EnvEntry{{Key: "1X", Value: "2", Line: 1}, {Key: "a[0].b-c", Value: "3", Line: 2}}, ""},
 		{"later wins in place", "A=1\nB=2\nA=3\n", []EnvEntry{{Key: "A", Value: "3", Line: 3}, {Key: "B", Value: "2", Line: 2}}, ""},
 		{"windows line ends and BOM", "\uFEFFA=1\r\nB=2\r\n", []EnvEntry{{Key: "A", Value: "1", Line: 1}, {Key: "B", Value: "2", Line: 2}}, ""},
 		{"secret", "DB_PASSWORD=x\nAPI_KEY=y\nMODE=z\n", []EnvEntry{
 			{Key: "DB_PASSWORD", Value: "x", Line: 1, Secret: true}, {Key: "API_KEY", Value: "y", Line: 2, Secret: true}, {Key: "MODE", Value: "z", Line: 3},
 		}, ""},
-		{"unclosed quote", "A=1\nB=\"x\n", []EnvEntry{{Key: "A", Value: "1", Line: 1}}, `line 2: the quote " is not closed`},
-		{"text after a quote", "A='x' y\n", nil, `line 1: unexpected "y" after the closing quote of A`},
-		{"bad name", "A=1\n1X=2\n", []EnvEntry{{Key: "A", Value: "1", Line: 1}}, `line 2: "1X" is not a variable name`},
+		{"unclosed quote", "A=1\nB=\"x\ny\n", []EnvEntry{{Key: "A", Value: "1", Line: 1}}, `line 2: the quoted value is not closed`},
+		// After a closing quote compose reads the next statement.
+		{"text after a quote", "A='x' B=2\nC=\"y\"z\n", []EnvEntry{{Key: "A", Value: "x", Line: 1}, {Key: "B", Value: "2", Line: 1}, {Key: "C", Value: "y", Line: 2}, {Key: "z", Line: 2, Inherited: true}}, ""},
+		{"bad name", "A=1\nB C=2\nD@x=3\n", []EnvEntry{{Key: "A", Value: "1", Line: 1}}, `line 2: a variable name cannot contain a space`},
+		{"unexpected character", "D@x=3\n", nil, `line 1: unexpected character '@' in a variable name`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -212,5 +216,22 @@ func TestFindDockerfilesIsBounded(t *testing.T) {
 	}
 	if len(got.Files) != scanResults || !got.Truncated {
 		t.Errorf("found %d, truncated %v; want %d and truncated", len(got.Files), got.Truncated, scanResults)
+	}
+}
+
+// Errors name the line, never the value: an unclosed quote may hold a
+// secret.
+func TestParseEnvErrorHidesValue(t *testing.T) {
+	for _, in := range []string{
+		"API_TOKEN=\"s3cret-token\nB=1\n",
+		"API_TOKEN='s3cret-token\n",
+		// A value on a line of its own, as a pasted secret would be.
+		"s3cret token\n",
+		"s3cret!token\n",
+	} {
+		_, err := ParseEnv([]byte(in))
+		if err == nil || strings.Contains(err.Error(), "s3cret") || !strings.Contains(err.Error(), "line 1") {
+			t.Errorf("%q: err = %v", in, err)
+		}
 	}
 }

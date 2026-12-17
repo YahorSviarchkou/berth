@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"io/fs"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
+	"unicode"
 
 	"github.com/YahorSviarchkou/berth/internal/docker"
 )
@@ -65,160 +68,205 @@ func ReadEnvFile(path string) (EnvFilePreview, error) {
 	return out, nil
 }
 
-// ParseEnv reads an env file as compose does (compose-go's dotenv), as far
-// as a preview needs: blank lines and # comments, an optional "export ",
-// KEY=value or KEY: value, unquoted values ending at " #", single quotes
-// taken literally, double quotes with \n, \t, \", \\ and \$ escapes, both
-// quotes spanning lines, and a name alone that compose fills in from its
-// own environment. ${VAR} and $VAR are not expanded: the entry is marked
-// Interpolated. A later line with the same key replaces the earlier one,
-// in its place. On a line it cannot read it returns the entries so far and
-// an error naming the line.
+// ParseEnv reads an env file as compose does: a port of compose-go's
+// dotenv parser (dotenv/parser.go), which compose v2 and v5 use, as far
+// as a preview needs. Statements, not lines: blank space and # comment
+// lines between them, an optional "export ", a name of letters, digits,
+// _ . - [ ] ended by =, : or a line break (a name alone is filled in from
+// compose's environment), then the value:
+//   - unquoted: up to the line break, cut at " #", trimmed; a backslash
+//     is a plain character, so \$X still interpolates;
+//   - single quotes: literal, \' is a quote, other backslashes stay;
+//   - double quotes: \a \b \f \n \r \t \v \" \\ \$ and \0 octal escapes,
+//     then interpolation.
+//
+// Both quotes may span lines, and text after a closing quote starts the
+// next statement, as in compose. ${VAR} and $VAR are not expanded: the
+// entry is marked Interpolated and keeps them; otherwise $$ reads as $.
+// A later statement with the same key replaces the earlier one, in its
+// place. On a statement it cannot read it returns the entries so far and
+// an error naming the line, never the value. Unlike compose it also
+// accepts Windows line ends and a BOM.
 func ParseEnv(data []byte) ([]EnvEntry, error) {
 	src := strings.ReplaceAll(string(data), "\r\n", "\n")
 	src = strings.TrimPrefix(src, "\uFEFF")
+	p := &envParser{line: 1}
 	var out []EnvEntry
 	index := map[string]int{}
-	line := 1
-	for len(src) > 0 {
-		// Leading blanks, blank lines and comment lines.
-		trimmed := strings.TrimLeft(src, " \t")
-		line += strings.Count(src[:len(src)-len(trimmed)], "\n")
-		src = trimmed
-		if src == "" {
-			break
+	for {
+		if src = p.statementStart(src); src == "" {
+			return out, nil
 		}
-		if src[0] == '\n' {
-			src = src[1:]
-			line++
-			continue
-		}
-		if src[0] == '#' {
-			src = skipLine(src)
-			line++
-			continue
-		}
-
-		e, rest, err := parseEntry(src)
+		line := p.line
+		key, rest, inherited, err := p.keyName(src)
 		if err != nil {
-			return out, fmt.Errorf("line %d: %w", line, err)
+			return out, err
 		}
-		e.Line = line
-		e.Secret = docker.IsSecretEnv(e.Key)
-		line += strings.Count(src[:len(src)-len(rest)], "\n")
-		src = rest
-		if i, ok := index[e.Key]; ok {
+		e := EnvEntry{Key: key, Line: line, Secret: docker.IsSecretEnv(key), Inherited: inherited}
+		if inherited {
+			p.line++
+			src = rest
+		} else if e.Value, e.Interpolated, src, err = p.value(rest); err != nil {
+			return out, err
+		}
+		if i, ok := index[key]; ok {
 			out[i] = e
 		} else {
-			index[e.Key] = len(out)
+			index[key] = len(out)
 			out = append(out, e)
 		}
 	}
-	return out, nil
 }
 
-// skipLine drops src up to and including the next newline.
-func skipLine(src string) string {
-	if i := strings.IndexByte(src, '\n'); i >= 0 {
-		return src[i+1:]
-	}
-	return ""
+type envParser struct {
+	line int
 }
 
-// parseEntry reads one variable from the start of src and returns the rest
-// after its line.
-func parseEntry(src string) (EnvEntry, string, error) {
-	if rest, ok := strings.CutPrefix(src, "export"); ok && len(rest) > 0 && (rest[0] == ' ' || rest[0] == '\t') {
-		src = strings.TrimLeft(rest, " \t")
-	}
-	end := strings.IndexAny(src, "=:\n")
-	if end < 0 || src[end] == '\n' {
-		// A name alone, possibly followed by a comment.
-		name, _, _ := strings.Cut(src, "\n")
-		name = strings.TrimSpace(name)
-		if i := strings.Index(name, " #"); i >= 0 {
-			name = strings.TrimSpace(name[:i])
+// statementStart skips blank space and comment lines, counting lines.
+func (p *envParser) statementStart(src string) string {
+	for {
+		i := strings.IndexFunc(src, func(r rune) bool {
+			if r == '\n' {
+				p.line++
+			}
+			return !unicode.IsSpace(r)
+		})
+		if i < 0 {
+			return ""
 		}
-		if !keyName.MatchString(name) {
-			return EnvEntry{}, "", fmt.Errorf("%q is not a variable name", name)
+		src = src[i:]
+		if src[0] != '#' {
+			return src
 		}
-		return EnvEntry{Key: name, Inherited: true}, skipLine(src), nil
-	}
-	key := strings.TrimRight(src[:end], " \t")
-	if !keyName.MatchString(key) {
-		return EnvEntry{}, "", fmt.Errorf("%q is not a variable name", key)
-	}
-	src = strings.TrimLeft(src[end+1:], " \t")
-	e := EnvEntry{Key: key}
-	var err error
-	switch {
-	case strings.HasPrefix(src, "'"):
-		e.Value, src, _, err = quoted(src[1:], '\'')
-	case strings.HasPrefix(src, `"`):
-		e.Value, src, e.Interpolated, err = quoted(src[1:], '"')
-	default:
-		var raw string
-		raw, src, _ = strings.Cut(src, "\n")
-		if i := strings.Index(raw, " #"); i >= 0 {
-			raw = raw[:i]
+		j := strings.IndexByte(src, '\n')
+		if j < 0 {
+			return ""
 		}
-		if i := strings.Index(raw, "\t#"); i >= 0 {
-			raw = raw[:i]
-		}
-		e.Value = strings.TrimSpace(raw)
-		e.Interpolated = interpolates(e.Value)
-		return e, src, nil
+		src = src[j:]
 	}
-	if err != nil {
-		return EnvEntry{}, "", err
-	}
-	// After the closing quote only blanks and a comment may follow.
-	tail, rest, _ := strings.Cut(src, "\n")
-	if tail = strings.TrimSpace(tail); tail != "" && !strings.HasPrefix(tail, "#") {
-		return EnvEntry{}, "", fmt.Errorf("unexpected %q after the closing quote of %s", tail, key)
-	}
-	return e, rest, nil
 }
 
-// quoted reads a value up to its closing quote q, which may be lines away,
-// and reports whether compose interpolates it. Single quotes are literal;
-// double quotes unescape, and a \$ in them is a dollar compose leaves as
-// it is.
-func quoted(src string, q byte) (value, rest string, interp bool, err error) {
-	var b strings.Builder
-	for i := 0; i < len(src); i++ {
-		c := src[i]
+// keyName reads the name of a statement and returns the rest after its
+// =, : or line break; a line break, or the end of the file, means the
+// name stands alone.
+func (p *envParser) keyName(src string) (key, rest string, inherited bool, err error) {
+	if exportPrefix.MatchString(src) {
+		src = strings.TrimLeftFunc(strings.TrimPrefix(src, "export"), envSpace)
+	}
+	end := len(src)
+	inherited = true
+loop:
+	for i, r := range src {
 		switch {
-		case c == q:
-			return b.String(), src[i+1:], interp, nil
-		case c == '\\' && q == '"' && i+1 < len(src):
-			i++
-			switch src[i] {
-			case 'n':
-				b.WriteByte('\n')
-			case 't':
-				b.WriteByte('\t')
-			case 'r':
-				b.WriteByte('\r')
-			default:
-				b.WriteByte(src[i])
-			}
+		case envSpace(r):
+		case r == '=' || r == ':' || r == '\n':
+			end, inherited = i, r == '\n'
+			break loop
+		case r == '_' || r == '.' || r == '-' || r == '[' || r == ']' || unicode.IsLetter(r) || unicode.IsNumber(r):
 		default:
-			if q == '"' && c == '$' && i+1 < len(src) && startsVar(src[i+1]) {
-				interp = true
-			}
-			b.WriteByte(c)
+			return "", "", false, fmt.Errorf("line %d: unexpected character %q in a variable name", p.line, r)
 		}
 	}
-	return "", "", false, fmt.Errorf("the quote %c is not closed", q)
+	key = strings.TrimRightFunc(src[:end], unicode.IsSpace)
+	switch {
+	case key == "":
+		return "", "", false, fmt.Errorf("line %d: a variable name is missing", p.line)
+	case strings.Contains(key, " "):
+		return "", "", false, fmt.Errorf("line %d: a variable name cannot contain a space", p.line)
+	}
+	if end < len(src) {
+		end++
+	}
+	return key, strings.TrimLeftFunc(src[end:], envSpace), inherited, nil
 }
 
-// interpolates reports an unquoted value compose fills in: a $ before a
-// name or a brace, not escaped as \$ or $$.
+// value reads the value at the start of src and returns the rest.
+func (p *envParser) value(src string) (value string, interp bool, rest string, err error) {
+	if src == "" || src[0] != '"' && src[0] != '\'' {
+		value, rest, _ = strings.Cut(src, "\n")
+		p.line++
+		value, _, _ = strings.Cut(value, " #")
+		value, interp = shown(strings.TrimRightFunc(value, unicode.IsSpace))
+		return value, interp, rest, nil
+	}
+	q, start := src[0], p.line
+	escaped := false
+	var b []byte
+	for i := 1; i < len(src); i++ {
+		c := src[i]
+		if c == '\n' {
+			p.line++
+		}
+		switch {
+		case c != q && !escaped && c == '\\':
+			escaped = true
+		case c != q:
+			if escaped {
+				escaped = false
+				b = append(b, '\\')
+			}
+			b = append(b, c)
+		case escaped:
+			escaped = false
+			b = append(b, c)
+		case q == '\'':
+			return string(b), false, src[i+1:], nil
+		default:
+			value, interp = shown(expandEscapes(string(b)))
+			return value, interp, src[i+1:], nil
+		}
+	}
+	// Never the value in the error: it may be a secret.
+	return "", false, "", fmt.Errorf("line %d: the quoted value is not closed", start)
+}
+
+// shown is a value as the preview shows it: kept as written when compose
+// interpolates it, else with $$ read as $.
+func shown(v string) (string, bool) {
+	if interpolates(v) {
+		return v, true
+	}
+	return strings.ReplaceAll(v, "$$", "$"), false
+}
+
+var (
+	exportPrefix = regexp.MustCompile(`^export\s+`)
+	escapeSeq    = regexp.MustCompile(`\\(?:[abcfnrtv$"\\]|0\d{0,3})`)
+)
+
+// expandEscapes resolves the escapes of a double-quoted value; \$ becomes
+// $$, compose's literal dollar.
+func expandEscapes(s string) string {
+	return escapeSeq.ReplaceAllStringFunc(s, func(m string) string {
+		if m == `\$` {
+			return "$$"
+		}
+		if strings.HasPrefix(m, `\0`) {
+			m = strings.Replace(m, `\0`, `\`, 1)
+		}
+		v, _, _, err := strconv.UnquoteChar(m, '"')
+		if err != nil {
+			return m
+		}
+		return string(v)
+	})
+}
+
+// envSpace is a blank that is not a line break.
+func envSpace(r rune) bool {
+	switch r {
+	case '\t', '\v', '\f', '\r', ' ', 0x85, 0xA0:
+		return true
+	}
+	return false
+}
+
+// interpolates reports a value compose fills in: a $ before a name or a
+// brace, not doubled as $$.
 func interpolates(v string) bool {
 	for i := 0; i+1 < len(v); i++ {
 		switch {
-		case v[i] == '\\' || v[i] == '$' && v[i+1] == '$':
+		case v[i] == '$' && v[i+1] == '$':
 			i++
 		case v[i] == '$' && startsVar(v[i+1]):
 			return true
