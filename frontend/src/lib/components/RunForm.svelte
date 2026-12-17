@@ -207,11 +207,13 @@
   // is linked: compose reads it at every run, Berth keeps only the path.
   let preview = $state<EnvFilePreview | null>(null)
   let envError = $state('')
+  let copyNote = $state('')
   const revealed = new SvelteSet<string>()
   $effect(() => {
     const path = envFile
     preview = null
     envError = ''
+    copyNote = ''
     revealed.clear()
     if (!path) return
     let stale = false
@@ -246,9 +248,11 @@
   }
 
   // Copies the file's variables into rows, which win over the file. The
-  // link stays; rows are kept in Berth's settings, the file is not.
+  // link stays; rows are kept in Berth's settings, the file is not. A row
+  // holds one line, so a value over several lines stays in the file only.
   async function copyIntoRows() {
-    const entries = fileEntries.filter((e) => !e.inherited)
+    const entries = fileEntries.filter((e) => !e.inherited && !e.value.includes('\n'))
+    const multiline = fileEntries.filter((e) => !e.inherited && e.value.includes('\n')).map((e) => e.key)
     const taken = entries.filter((e) => rowKeys.has(e.key)).map((e) => e.key)
     if (taken.length > 0) {
       const ok = await confirm.ask({
@@ -264,6 +268,11 @@
       if (row) row.value = e.value
       else env.push({ key: e.key, value: e.value })
     }
+    const notes: string[] = []
+    if (multiline.length > 0) notes.push(`Not copied, a row holds one line: ${multiline.join(', ')}.`)
+    const filled = entries.filter((e) => e.interpolated).map((e) => e.key)
+    if (filled.length > 0) notes.push(`Rows take values as written: compose no longer fills in $ in ${filled.join(', ')}.`)
+    copyNote = notes.join(' ')
   }
 
   let showCommand = $state(false)
@@ -540,6 +549,7 @@
               </button>
               <span class="hint">Linked, not copied: compose reads the file again at every build and run.</span>
             </div>
+            {#if copyNote}<span class="port-warning">{copyNote}</span>{/if}
           {/if}
         {:else}
           <div class="row wrap">
