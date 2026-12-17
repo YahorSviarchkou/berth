@@ -26,7 +26,7 @@ Planned layout; folders appear as the stages of the plan land.
 | `internal/events` | One `/events` subscription, batching, fan-out to the frontend |
 | `internal/stats` | Stats for the list, refreshed while it is visible; a stream for the open container |
 | `internal/logs` | Log stream, copy and export |
-| `internal/update` | The once-a-day check for a newer Berth release on GitHub |
+| `internal/update` | The check for a newer Berth release on GitHub: at startup, once a day while open, and on demand from the version popover or the tray |
 | `internal/compose` | Compose project paths from labels, Dockerfile paths from `build.context` and `build.dockerfile`, the `docker compose` CLI for scenarios, compose files opened with Open… and Dockerfile apps (spec on stdin) |
 | `internal/apps` | Dockerfile apps: parsing a Dockerfile (stages, `EXPOSE`, `ARG`), the run settings, the one-service compose spec and the equivalent `docker build && docker run` |
 | `internal/scenarios` | The store in the user's config folder (scenarios, which carry their compose project, and Dockerfile apps), the runner that runs them through the compose CLI, and the Launcher behind the Projects screen (Open…, saving, running and removing Dockerfile apps) |
