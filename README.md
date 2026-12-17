@@ -76,11 +76,11 @@ the official Docker Go SDK.
   menu. A project without scenarios is not listed: New scenario… picks it,
   and Up all for it is in its group's ⋯ menu on Containers.
 - Open… (or a file dropped on the window) takes a compose file or a
-  Dockerfile. A compose file makes its project known, named as `docker
-  compose config` names it, and opens New scenario… for it, so a scenario
-  works before the project ever ran; cancelled, the project stays in the
-  editor's list. Remove from Projects forgets it again and deletes
-  nothing.
+  Dockerfile. A compose file opens New scenario… for its project, named
+  as `docker compose config` names it, so a scenario works before the
+  project ever ran. Berth keeps the project only through its scenarios:
+  cancelled, nothing is kept, and once its last scenario is deleted it
+  leaves the screen.
 - A Dockerfile opens the run form: name, ports from `EXPOSE` (with a warning
   when a host port is taken), build context; under Advanced the
   environment (and the `.env` next to the Dockerfile, which compose reads

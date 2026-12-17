@@ -217,7 +217,7 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
 ## Projects: Open… and Dockerfile apps
 
 - [ ] Every project header on Projects looks like its group on Containers:
-      name, `compose · N of M running`, the compose file with Copy and Open
+      name, a teal `compose` badge and `N of M running`, the compose file with Copy and Open
       folder, Up all and ⋯ on the right. Only projects with scenarios are
       listed, and the heading counts them. Same at the minimum window
       size.
@@ -230,11 +230,11 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
 - [ ] Copy `testdata/compose` to `/tmp/berth-dev-open`, set `name:
       berth-dev-open` in its `compose.yaml` and Open it: New scenario…
       opens with `berth-dev-open` picked and lists its services. Cancel:
-      the project is not listed, but New scenario… still offers it. Save a
-      scenario: the project is listed as `not created`, and Up all starts
-      it. ⋯ → Remove from Projects asks first, says nothing is deleted from
-      Docker, and the containers stay. Remove them with `docker compose -p
-      berth-dev-open down -v --rmi local`.
+      the project is not listed and New scenario… does not offer it. Open
+      it again and save a scenario: the project is listed as `not
+      created`, and Up all starts it. Delete the scenario: the project
+      leaves the screen, and its containers stay on Containers. Remove them
+      with `docker compose -p berth-dev-open down -v --rmi local`.
 - [ ] Drag `testdata/compose/compose.yaml` from Files onto the window: the
       window shows the drop outline and the project opens as with Open….
 - [ ] Open `testdata/dockerfile/Dockerfile`: the run form shows the name
@@ -272,9 +272,9 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
       as `berth-dev-moved`, then `mv /tmp/berth-dev-moved /tmp/gone`: Stop,
       Start and Remove… (with the image) still work. Delete `/tmp/gone`
       afterwards.
-- [ ] `~/.config/berth/scenarios.json` has `"version": 2` with `projects`
-      and `apps`, and nothing was written into `testdata/dockerfile`
-      (`git status`).
+- [ ] `~/.config/berth/scenarios.json` has `"version": 2` with `scenarios`
+      and `apps` (no `projects`), and nothing was written into
+      `testdata/dockerfile` (`git status`).
 
 ## Tray
 
