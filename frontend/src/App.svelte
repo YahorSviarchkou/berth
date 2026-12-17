@@ -186,7 +186,7 @@
 {#if projects.removing}
   <RemoveProjectDialog
     res={projects.removing.res}
-    app={{ image: projects.removing.app.name + '-app', forget: projects.removing.forget }}
+    app={{ image: projects.removing.res.image, forget: projects.removing.forget }}
     onclose={(choice) => void projects.closeRemove(choice)}
   />
 {/if}

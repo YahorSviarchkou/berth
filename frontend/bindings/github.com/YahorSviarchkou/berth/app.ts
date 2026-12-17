@@ -42,6 +42,14 @@ export function AppCommand(app: apps$0.App): $CancellablePromise<string> {
 }
 
 /**
+ * AppResources returns what removing app id can delete, for the
+ * confirmation before RemoveApp.
+ */
+export function AppResources(id: string): $CancellablePromise<scenarios$0.AppResources> {
+    return $Call.ByID(1454018833, id);
+}
+
+/**
  * AppStale reports whether app id's Dockerfile changed after its last
  * successful build. The ⋯ menu asks when it opens; nothing watches files.
  */
@@ -50,9 +58,10 @@ export function AppStale(id: string): $CancellablePromise<boolean> {
 }
 
 /**
- * Apps returns the Dockerfile apps, by name.
+ * Apps returns the Dockerfile apps by name, with their images and whether
+ * their Dockerfiles changed since the last build.
  */
-export function Apps(): $CancellablePromise<apps$0.App[] | null> {
+export function Apps(): $CancellablePromise<scenarios$0.AppView[] | null> {
     return $Call.ByID(1122244149);
 }
 
@@ -65,9 +74,8 @@ export function CancelScenarioRun(runID: string): $CancellablePromise<void> {
 }
 
 /**
- * CheckPorts says which host ports of the run form are taken: published
- * by a running container other than app id's, or answering a short TCP
- * dial on 127.0.0.1. It never listens.
+ * CheckPorts says which host ports of the run form are taken, leaving out
+ * app id's own. It never listens.
  */
 export function CheckPorts(id: string, ports: apps$0.Port[] | null): $CancellablePromise<apps$0.PortWarning[] | null> {
     return $Call.ByID(3134054305, id, ports);
@@ -177,6 +185,14 @@ export function KnownProjects(): $CancellablePromise<compose$0.Project[] | null>
 }
 
 /**
+ * OpenComposeFile shows the file dialog for a compose file only, for the
+ * scenario editor; a Dockerfile is refused with a short message.
+ */
+export function OpenComposeFile(): $CancellablePromise<scenarios$0.Opened> {
+    return $Call.ByID(1917298809);
+}
+
+/**
  * OpenContainer starts the stats stream of the container shown on the
  * details screen, replacing the previous one.
  */
@@ -188,7 +204,7 @@ export function OpenContainer(id: string): $CancellablePromise<void> {
  * OpenFile shows the file dialog for a compose file or a Dockerfile and
  * opens what was chosen, as OpenPath does.
  */
-export function OpenFile(): $CancellablePromise<$models.Opened> {
+export function OpenFile(): $CancellablePromise<scenarios$0.Opened> {
     return $Call.ByID(1958968983);
 }
 
@@ -201,11 +217,11 @@ export function OpenFolder(path: string): $CancellablePromise<void> {
 }
 
 /**
- * OpenPath tells a compose file from a Dockerfile. A compose file's
- * project is added to the opened projects; a Dockerfile gives a new app
- * with the run form's defaults, saved only when the form is.
+ * OpenPath opens a file dropped onto the window: a compose file's project
+ * is added to the opened projects, a Dockerfile gives a new app with the
+ * run form's defaults, saved only when the form is.
  */
-export function OpenPath(path: string): $CancellablePromise<$models.Opened> {
+export function OpenPath(path: string): $CancellablePromise<scenarios$0.Opened> {
     return $Call.ByID(1591734570, path);
 }
 
@@ -253,13 +269,12 @@ export function ProjectServices(project: compose$0.Project): $CancellablePromise
 }
 
 /**
- * RemoveApp removes app id's containers and network as compose down does,
- * with its image when removeImage is set, then exactly the volumes named,
- * and forgets the app when forget is set. The frontend confirms first and
- * passes what it showed. It returns the ID of the run, as RunApp does.
+ * RemoveApp removes exactly what the confirmation showed and the user kept,
+ * after checking that each item is app id's. It returns the ID of the run,
+ * as RunApp does.
  */
-export function RemoveApp(id: string, removeImage: boolean, volumeNames: string[] | null, forget: boolean): $CancellablePromise<string> {
-    return $Call.ByID(1359555852, id, removeImage, volumeNames, forget);
+export function RemoveApp(id: string, sel: scenarios$0.AppRemoval): $CancellablePromise<string> {
+    return $Call.ByID(1359555852, id, sel);
 }
 
 /**
@@ -335,8 +350,7 @@ export function RunScenario(id: string): $CancellablePromise<string> {
 
 /**
  * SaveApp adds a Dockerfile app when its ID is empty, or replaces the one
- * with its ID, and returns it as stored. A name a compose project on
- * Docker already has is refused.
+ * with its ID, and returns it as stored.
  */
 export function SaveApp(app: apps$0.App): $CancellablePromise<apps$0.App> {
     return $Call.ByID(3333204667, app);

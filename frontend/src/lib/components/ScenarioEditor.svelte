@@ -101,7 +101,7 @@
 
   // A project that never ran under this Docker comes from its compose file.
   async function openFile() {
-    const o = await projects.open()
+    const o = await projects.openCompose()
     if (o?.kind !== 'compose') return
     project = o.project
     checked.clear()

@@ -10,7 +10,6 @@ export type {
     DockerState,
     ImageView,
     LogBatch,
-    Opened,
     StreamEnded,
     StreamError
 } from "./models.js";

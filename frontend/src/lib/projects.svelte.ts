@@ -1,13 +1,14 @@
 import { Events } from '@wailsio/runtime'
 import { FilesDropped } from '../../bindings/events'
 import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
-import type { Opened } from '../../bindings/github.com/YahorSviarchkou/berth'
 import type { App as AppModel, Info } from '../../bindings/github.com/YahorSviarchkou/berth/internal/apps'
 import type { Project } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
-import type { Container, ProjectResources } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
+import type { Container } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
+import type { AppResources, AppView, Opened } from '../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
 import { docker } from './docker.svelte'
 import { href, router } from './router.svelte'
 import { scenarios, type AppAction } from './scenarios.svelte'
+import type { RemoveProjectChoice } from './components/RemoveProjectDialog.svelte'
 import { confirm, errorText, toasts } from './ui.svelte'
 
 // What the run form edits: a new app from Open…, or a saved one.
@@ -15,7 +16,7 @@ export type RunFormState = { app: AppModel; info: Info | null; isNew: boolean }
 
 // What the remove dialog of an app shows. forget also deletes the run
 // settings: Remove on the Projects screen does, the Containers menu not.
-export type RemoveAppState = { app: AppModel; res: ProjectResources; forget: boolean }
+export type RemoveAppState = { app: AppModel; res: AppResources; forget: boolean }
 
 // A compose project name as compose makes one: lowercase, a-z 0-9 _ -,
 // not starting with _ or -. Mirrors apps.NormalizeName in Go.
@@ -29,13 +30,15 @@ export function normalizeName(s: string): string {
 class Projects {
   // Compose projects opened with Open…; they stay while nothing of them runs.
   known: Project[] = $state.raw([])
-  apps: AppModel[] = $state.raw([])
+  apps: AppView[] = $state.raw([])
   loaded = $state(false)
   error = $state('')
   opening = $state(false)
 
   form: RunFormState | null = $state.raw(null)
   removing: RemoveAppState | null = $state.raw(null)
+  // The group Containers scrolls to once it is on screen; it clears it.
+  scrollTo: string | null = $state(null)
 
   private started = false
 
@@ -68,7 +71,7 @@ class Projects {
     }
   }
 
-  appById(id: string): AppModel | undefined {
+  appById(id: string): AppView | undefined {
     return this.apps.find((a) => a.id === id)
   }
 
@@ -96,16 +99,19 @@ class Projects {
     return docker.containers.filter((c) => c.labels?.['com.docker.compose.project'] === name)
   }
 
-  // Goes to Containers with the project's group in view.
+  // Goes to Containers, which brings the project's group into view.
   showInContainers(name: string) {
+    this.scrollTo = name
     router.go(href.containers)
-    setTimeout(() => {
-      document.querySelector(`[data-group="${CSS.escape(name)}"]`)?.scrollIntoView({ block: 'start' })
-    }, 100)
   }
 
   async open(): Promise<Opened | null> {
     return this.opened(() => App.OpenFile())
+  }
+
+  // Open… of the scenario editor: compose files only.
+  async openCompose(): Promise<Opened | null> {
+    return this.opened(() => App.OpenComposeFile())
   }
 
   async openPath(path: string): Promise<Opened | null> {
@@ -173,44 +179,56 @@ class Projects {
     await scenarios.launch(app.name, app.name, action, () => App.RunApp(app.id, action))
   }
 
-  // Opens the remove dialog, or for an app with nothing on Docker that is
-  // forgotten, a plain confirmation.
+  // Opens the remove dialog with what Docker has of the app. An app with
+  // nothing on Docker, not even its image, gets a plain confirmation that
+  // forgets it; from Containers there is nothing to remove then.
   async askRemove(app: AppModel, forget: boolean) {
-    let res: ProjectResources
+    let res: AppResources
     try {
-      res = await App.ProjectResources(app.name)
+      res = await App.AppResources(app.id)
     } catch (err) {
       toasts.error(err)
       return
     }
-    const nothing = (res.containers ?? []).length + (res.networks ?? []).length + (res.volumes ?? []).length === 0
-    if (forget && nothing) {
-      const ok = await confirm.ask({
-        title: 'Delete app?',
-        message: 'Its run settings are deleted from Berth. Nothing of it is on Docker; the Dockerfile stays.',
-        items: [app.name],
-        confirmLabel: 'Delete',
-      })
-      if (!ok) return
-      try {
-        await App.DeleteApp(app.id)
-      } catch (err) {
-        toasts.error(err)
-      }
-      await this.load()
+    const onDocker = (res.containers ?? []).length + (res.networks ?? []).length + (res.volumes ?? []).length > 0 || !!res.image
+    if (onDocker) {
+      this.removing = { app, res, forget }
       return
     }
-    this.removing = { app, res, forget }
+    if (!forget) {
+      toasts.show(`Nothing of ${app.name} is on Docker`)
+      return
+    }
+    const ok = await confirm.ask({
+      title: `Remove ${app.name}?`,
+      message: 'Its run settings are deleted from Berth. Nothing of it is on Docker; the Dockerfile stays.',
+      items: [app.dockerfile],
+      confirmLabel: 'Remove',
+    })
+    if (!ok) return
+    try {
+      await App.DeleteApp(app.id)
+    } catch (err) {
+      toasts.error(err)
+    }
+    await this.load()
   }
 
-  // Closes the remove dialog and removes what it confirmed, if anything.
-  async closeRemove(choice: { removeImage: boolean; volumeNames: string[] } | null) {
+  // Closes the remove dialog and removes exactly what it showed and the
+  // user kept, if anything.
+  async closeRemove(choice: RemoveProjectChoice | null) {
     const state = this.removing
     this.removing = null
     if (!state || !choice) return
     const { app, forget } = state
     await scenarios.launch(app.name, app.name, 'app-remove', () =>
-      App.RemoveApp(app.id, choice.removeImage, choice.volumeNames, forget),
+      App.RemoveApp(app.id, {
+        containerIds: choice.containerIds,
+        networkIds: choice.networkIds,
+        volumeNames: choice.volumeNames,
+        removeImage: choice.removeImage,
+        forget,
+      }),
     )
   }
 }

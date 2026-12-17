@@ -19,6 +19,13 @@ export interface App {
     "dockerfile": string;
     "context": string;
     "ports": Port[] | null;
+
+    /**
+     * PublishAll publishes the ports on every interface. Off, they are
+     * published on 127.0.0.1 only: on Ubuntu Docker's own iptables rules
+     * bypass ufw, so a port on 0.0.0.0 is open to the network.
+     */
+    "publishAll": boolean;
     "env": KeyValue[] | null;
 
     /**

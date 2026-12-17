@@ -38,6 +38,7 @@
   let name = $state(base.name)
   let context = $state(base.context)
   let ports = $state<Port[]>((base.ports ?? []).map((p) => ({ ...p })))
+  let publishAll = $state(base.publishAll)
   let env = $state<KeyValue[]>((base.env ?? []).map((kv) => ({ ...kv })))
   let envFile = $state(base.envFile)
   let volumes = $state<Volume[]>((base.volumes ?? []).map((v) => ({ ...v })))
@@ -54,6 +55,7 @@
   const advancedUsed =
     (base.env ?? []).length + (base.volumes ?? []).length + (base.buildArgs ?? []).length > 0 ||
     base.envFile ||
+    base.publishAll ||
     !!base.target ||
     (base.restart !== '' && base.restart !== 'no')
 
@@ -66,7 +68,8 @@
   })
 
   const busy = $derived(!isNew && scenarios.busy(base.name))
-  // A saved app with containers: saving offers to apply.
+  // A saved app with containers: saving offers to apply, and the name is
+  // fixed, since the containers would stay behind under the old name.
   const created = $derived(!isNew && projects.containersOf(base.name).length > 0)
 
   function draft(): AppModel {
@@ -75,6 +78,7 @@
       name: normalized,
       context,
       ports: $state.snapshot(ports),
+      publishAll,
       env: $state.snapshot(env),
       envFile,
       volumes: $state.snapshot(volumes),
@@ -218,6 +222,8 @@
         class:invalid={!!nameError}
         bind:value={name}
         oninput={() => (saveError = '')}
+        readonly={created}
+        title={created ? "Remove the app's containers to rename it" : undefined}
         autofocus={isNew}
         maxlength="63"
         spellcheck="false"
@@ -227,6 +233,8 @@
       <span id="run-name-hint" class:field-error={!!nameError} class:hint={!nameError}>
         {#if nameError}
           {nameError}
+        {:else if created}
+          Remove the app's containers to rename it.
         {:else if normalized !== name}
           Compose project name: <span class="mono">{normalized}</span>
         {:else}
@@ -254,7 +262,7 @@
       {#if ports.length === 0}
         <span class="hint">{stages.length > 0 ? 'The Dockerfile exposes no ports.' : 'No ports published.'}</span>
       {/if}
-      {#each warnings as w (w.port)}
+      {#each warnings as w, i (`${i}:${w.port}`)}
         <span class="port-warning">{w.text}: the app may not start.</span>
       {/each}
       <button type="button" class="btn small add" onclick={() => ports.push({ host: '', container: '', protocol: 'tcp' })}>
@@ -274,11 +282,26 @@
       <summary>Advanced</summary>
 
       <div class="field">
+        <span>Network</span>
+        <label class="check">
+          <input type="checkbox" bind:checked={publishAll} />Publish on all interfaces
+        </label>
+        <span class="hint">
+          {publishAll
+            ? 'Other machines on the network can reach the ports.'
+            : 'Off: the ports listen on 127.0.0.1 only, so only this machine reaches them.'}
+        </span>
+      </div>
+
+      <div class="field">
         <span>Environment</span>
-        {#if info?.envFile}
+        {#if info?.envFile || envFile}
           <label class="check">
             <input type="checkbox" bind:checked={envFile} />Use <span class="mono">.env</span> next to the Dockerfile
           </label>
+          {#if envFile}
+            <span class="hint">Compose reads it and fills in <span class="mono">$VAR</span> and <span class="mono">${'{'}VAR{'}'}</span> in its values.</span>
+          {/if}
         {/if}
         {#each env as kv, i (i)}
           <div class="row pairs">
@@ -347,7 +370,12 @@
       <div class="cols">
         <label class="field">
           <span>Target stage</span>
-          <select class="input" value={target} onchange={(e) => pickTarget(e.currentTarget.value)} disabled={named.length === 0}>
+          <select
+            class="input"
+            value={target}
+            onchange={(e) => pickTarget(e.currentTarget.value)}
+            disabled={named.length === 0 && !target}
+          >
             <option value="">Last stage{stages.at(-1)?.name ? ` (${stages.at(-1)?.name})` : ''}</option>
             {#each named.slice(0, stages.at(-1)?.name ? -1 : undefined) as st (st.name)}
               <option value={st.name}>{st.name}</option>
@@ -449,6 +477,11 @@
   .input:focus {
     outline: none;
     border-color: var(--accent);
+  }
+
+  .input[readonly] {
+    color: var(--text-muted);
+    cursor: default;
   }
 
   .input.invalid {

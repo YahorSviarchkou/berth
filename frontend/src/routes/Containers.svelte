@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
   import type { Group } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
@@ -29,6 +30,17 @@
   const busy = new SvelteSet<string>()
 
   // The list stats refresh runs only while this screen is visible.
+  // Show in Containers from the Projects screen: the group comes into view
+  // once the list has drawn it.
+  $effect(() => {
+    const name = projects.scrollTo
+    if (!name || groups.length === 0) return
+    void tick().then(() => {
+      document.querySelector(`[data-group="${CSS.escape(name)}"]`)?.scrollIntoView({ block: 'start' })
+      projects.scrollTo = null
+    })
+  })
+
   $effect(() => {
     void attempt(() => App.WatchListStats(true))
     const off = docker.onResume(() => void attempt(() => App.WatchListStats(true)))
@@ -220,7 +232,6 @@
                 {app}
                 created={true}
                 running={running.length}
-                {partial}
                 busy={busyIn(group)}
                 onrestart={() => act(running.map((c) => c.id), () => App.RestartContainers(running.map((c) => c.id)))}
                 onremove={() => askRemove(group)}

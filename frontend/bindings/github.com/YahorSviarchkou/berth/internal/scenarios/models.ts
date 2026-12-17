@@ -3,7 +3,109 @@
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as apps$0 from "../apps/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as compose$0 from "../compose/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import * as docker$0 from "../docker/models.js";
+
+/**
+ * AppRemoval is what the remove confirmation showed and the user kept.
+ */
+export interface AppRemoval {
+    "containerIds": string[] | null;
+    "networkIds": string[] | null;
+    "volumeNames": string[] | null;
+    "removeImage": boolean;
+
+    /**
+     * Forget also deletes the app's run settings from Berth.
+     */
+    "forget": boolean;
+}
+
+/**
+ * AppResources is what removing a Dockerfile app can delete: its
+ * containers, its project's networks, the volumes that are its own, and its
+ * image when Berth built it.
+ */
+export interface AppResources {
+    "project": string;
+    "containers": docker$0.ProjectContainer[] | null;
+    "networks": docker$0.ProjectNetwork[] | null;
+    "volumes": docker$0.ProjectVolume[] | null;
+
+    /**
+     * Image is the app's image name when the image is there and carries the
+     * app's label; empty otherwise.
+     */
+    "image": string;
+    "imageId": string;
+}
+
+/**
+ * AppView is an app as the Projects screen shows it.
+ */
+export interface AppView {
+    "id": string;
+
+    /**
+     * Name is the compose project name: lowercase letters, digits, "_"
+     * and "-".
+     */
+    "name": string;
+
+    /**
+     * Dockerfile and Context are absolute host paths.
+     */
+    "dockerfile": string;
+    "context": string;
+    "ports": apps$0.Port[] | null;
+
+    /**
+     * PublishAll publishes the ports on every interface. Off, they are
+     * published on 127.0.0.1 only: on Ubuntu Docker's own iptables rules
+     * bypass ufw, so a port on 0.0.0.0 is open to the network.
+     */
+    "publishAll": boolean;
+    "env": apps$0.KeyValue[] | null;
+
+    /**
+     * EnvFile passes the .env next to the Dockerfile to the container.
+     */
+    "envFile": boolean;
+    "volumes": apps$0.Volume[] | null;
+    "buildArgs": apps$0.KeyValue[] | null;
+
+    /**
+     * Target is the stage to build; empty builds the last one.
+     */
+    "target": string;
+
+    /**
+     * Restart is the restart policy: no, unless-stopped, always or
+     * on-failure.
+     */
+    "restart": string;
+
+    /**
+     * BuiltAt is when the last successful build started, in Unix
+     * milliseconds; 0 before the first.
+     */
+    "builtAt": number;
+
+    /**
+     * Image is the image Berth builds for it.
+     */
+    "image": string;
+
+    /**
+     * Stale says the Dockerfile changed after the last successful build.
+     */
+    "stale": boolean;
+}
 
 /**
  * Done is the payload of the scenario:done event: run RunID ended. Error is
@@ -12,6 +114,28 @@ import * as compose$0 from "../compose/models.js";
 export interface Done {
     "runId": string;
     "error": string;
+}
+
+/**
+ * Opened is what Open… found in a file. Kind is empty when the dialog was
+ * cancelled.
+ */
+export interface Opened {
+    "kind": string;
+    "path": string;
+
+    /**
+     * Project is the compose project of a compose file, as it was added to
+     * the opened projects.
+     */
+    "project": compose$0.Project;
+
+    /**
+     * App is a new Dockerfile app with the run form's defaults, not saved
+     * yet; Info is what the form shows about its Dockerfile.
+     */
+    "app": apps$0.App;
+    "info": apps$0.Info;
 }
 
 /**

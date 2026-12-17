@@ -19,7 +19,6 @@
     app,
     created,
     running,
-    partial = false,
     busy = false,
     onProjects = false,
     onrestart,
@@ -32,7 +31,6 @@
     // It has a container.
     created: boolean
     running: number
-    partial?: boolean
     // An action on its containers is under way.
     busy?: boolean
     // On Projects, Remove also forgets the run settings, and the menu leads
@@ -82,7 +80,7 @@
         title={running === 0 ? 'Nothing of this app runs' : busy ? 'An action is under way' : undefined}
         onclick={() => pick(running === 0 || busy, close, onrestart)}
       >
-        <span class="lead"><Icon name="restart" size={13} /></span>Restart all{partial && running > 0 ? ` ${running}` : ''}
+        <span class="lead"><Icon name="restart" size={13} /></span>Restart
       </button>
     {/if}
     {#if created}

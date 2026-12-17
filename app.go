@@ -110,6 +110,8 @@ type App struct {
 	compose   *compose.CLI
 	runner    *scenarios.Runner
 	scenarios *scenarios.Store
+	// launcher does what the Projects screen asks; nil without Docker.
+	launcher *scenarios.Launcher
 	// dockerErr is why the Docker client could not be created; the services
 	// are nil then.
 	dockerErr error
@@ -156,6 +158,7 @@ func NewApp(cli *client.Client, dockerErr error, d desktop.Desktop, store *scena
 			func(o scenarios.Output) { a.emit(eventScenarioOutput, o) },
 			func(d scenarios.Done) { a.emit(eventScenarioDone, d) },
 		)
+		a.launcher = scenarios.NewLauncher(store, a.runner, a.compose, a.docker)
 	}
 	return a
 }

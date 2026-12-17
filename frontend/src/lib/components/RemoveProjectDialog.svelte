@@ -10,8 +10,8 @@
     volumeNames: string[]
     removeImage: boolean
   }
-  // A Dockerfile app: the image compose built, and whether its run
-  // settings go too.
+  // A Dockerfile app: its image when Docker has it ("" when not), and
+  // whether its run settings go too.
   export type RemoveAppOptions = { image: string; forget: boolean }
 </script>
 
@@ -47,6 +47,16 @@
     return `${n} ${word}${n === 1 ? '' : 's'}`
   }
 
+  // "The container and the network are deleted", following what is listed.
+  const deleted = $derived.by(() => {
+    const parts: string[] = []
+    if (containers.length > 0) parts.push(containers.length === 1 ? 'the container' : `the ${containers.length} containers`)
+    if (networks.length > 0) parts.push(networks.length === 1 ? 'the network' : `the ${networks.length} networks`)
+    if (parts.length === 0) return ''
+    const text = `${parts.join(' and ')} ${containers.length + networks.length === 1 ? 'is' : 'are'} deleted, as docker compose down does.`
+    return text[0].toUpperCase() + text.slice(1)
+  })
+
   function volumeText(v: ProjectVolume): string {
     const name = v.anonymous ? v.name.slice(0, 12) : v.name
     const size = docker.volumeSizes.of(v.name)
@@ -63,7 +73,7 @@
             containerIds: containers.map((c) => c.id),
             networkIds: networks.map((n) => n.id),
             volumeNames: withVolumes ? removable.map((v) => v.name) : [],
-            removeImage: !!app && withImage,
+            removeImage: !!app?.image && withImage,
           }
         : null,
     )
@@ -71,16 +81,15 @@
 </script>
 
 <dialog class="confirm" bind:this={dialog} oncancel={() => close(false)} aria-labelledby="remove-project-title">
+  <h2 id="remove-project-title">Remove {res.project}?</h2>
   {#if app}
-    <h2 id="remove-project-title">Remove app {res.project}?</h2>
     <p>
-      The container and network are deleted, as docker compose down does.
+      {deleted}
       {app.forget ? 'Its run settings are deleted from Berth.' : 'Its run settings stay on the Projects screen.'}
       The Dockerfile stays.
     </p>
   {:else}
-    <h2 id="remove-project-title">Remove project {res.project}?</h2>
-    <p>The containers and networks are deleted, as docker compose down does. Images are kept.</p>
+    <p>{deleted} Images are kept.</p>
   {/if}
 
   {#if containers.length > 0}
@@ -103,7 +112,7 @@
     </ul>
   {/if}
 
-  {#if app}
+  {#if app?.image}
     <label class="ack"><input type="checkbox" bind:checked={withImage} />Also delete the image <span class="mono">{app.image}</span></label>
   {/if}
 
@@ -128,9 +137,7 @@
     <!-- svelte-ignore a11y_autofocus -->
     <button class="btn" autofocus onclick={() => close(false)}>Cancel</button>
     <button class="btn danger" onclick={() => close(true)}>
-      {withVolumes && removable.length > 0
-        ? `Remove ${app ? 'app' : 'project'} and ${plural(removable.length, 'volume')}`
-        : `Remove ${app ? 'app' : 'project'}`}
+      {withVolumes && removable.length > 0 ? `Remove and delete ${plural(removable.length, 'volume')}` : 'Remove'}
     </button>
   </div>
 </dialog>

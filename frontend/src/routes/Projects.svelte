@@ -5,8 +5,6 @@
 -->
 <script lang="ts">
   import type { Scenario } from '../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
-  import { SvelteMap } from 'svelte/reactivity'
-  import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
   import AppMenu from '../lib/components/AppMenu.svelte'
   import GroupHeader from '../lib/components/GroupHeader.svelte'
   import Icon from '../lib/components/Icon.svelte'
@@ -46,28 +44,14 @@
     return { known, up, missing: (sc.services ?? []).length - known }
   }
 
-  // "2 of 5 running", "stopped", "not created".
+  // "2 of 5 running", or "not created".
   function projectState(name: string): { text: string; up: number; total: number } {
     const cs = projects.containersOf(name)
     const up = cs.filter((c) => isRunning(c.state)).length
     if (cs.length === 0) return { text: 'not created', up, total: 0 }
-    if (up === 0) return { text: 'stopped', up, total: cs.length }
-    return { text: cs.length === 1 ? 'running' : `${up} of ${cs.length} running`, up, total: cs.length }
+    // As the group on Containers says it.
+    return { text: `${up} of ${cs.length} running`, up, total: cs.length }
   }
-
-  // Whether an app's Dockerfile changed since its last build: read once per
-  // build while the screen is open, nothing watches the file.
-  const stale = new SvelteMap<string, boolean>()
-  $effect(() => {
-    for (const app of projects.apps) {
-      const key = `${app.id}:${app.builtAt}`
-      if (!app.builtAt || stale.has(key)) continue
-      stale.set(key, false)
-      App.AppStale(app.id)
-        .then((v) => stale.set(key, v))
-        .catch(() => {})
-    }
-  })
 
   function appPorts(name: string) {
     return projects.containersOf(name).flatMap((c) => publishedPorts(c.ports))
@@ -205,7 +189,7 @@
 
       <div class="box">
         <div class="line">
-          <span class="mono" title="The image Berth builds">{app.name}-app</span>
+          <span class="mono" title="The image Berth builds">{app.image}</span>
           {#if ports.length > 0}
             <span class="sep">·</span><span class="mono"><PortLinks {ports} /></span>
           {/if}
@@ -215,7 +199,7 @@
           {:else}
             <span class="muted">Not built yet</span>
           {/if}
-          {#if stale.get(`${app.id}:${app.builtAt}`)}
+          {#if app.stale}
             <span class="stale">· The Dockerfile changed since the last build</span>
           {/if}
         </div>
