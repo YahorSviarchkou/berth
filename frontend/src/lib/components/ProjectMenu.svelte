@@ -4,6 +4,7 @@
 -->
 <script lang="ts">
   import type { Project } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
+  import { dependencyGraph } from '../depgraph.svelte'
   import { projects } from '../projects.svelte'
   import { scenarios } from '../scenarios.svelte'
   import Icon from './Icon.svelte'
@@ -32,7 +33,9 @@
     <button class="menu-item" onclick={() => pick(close, () => scenarios.create(project))}>
       <span class="lead"><Icon name="plus" size={13} /></span>New scenario…
     </button>
-    <!-- Project-wide views (such as a dependency graph) go here, after New scenario…. -->
+    <button class="menu-item" onclick={() => pick(close, () => dependencyGraph.open(project))}>
+      <span class="lead"><Icon name="graph" size={13} /></span>Dependencies
+    </button>
     {#if created}
       <button class="menu-item" onclick={() => pick(close, () => projects.showInContainers(project.name))}>
         <span class="lead"></span>Show in Containers
