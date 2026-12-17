@@ -1,7 +1,9 @@
 <!--
   The launchpad for everything Berth can start, also while nothing of it
   runs: compose projects with their scenarios, and Dockerfile apps. Open…
-  (or a file dropped onto the window) adds a compose file or a Dockerfile.
+  (or a file dropped onto the window) adds a compose file, then offers a
+  new scenario for it, or a Dockerfile. Projects without scenarios are not
+  listed: Up all for them is on Containers.
 -->
 <script lang="ts">
   import type { Scenario } from '../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
@@ -23,11 +25,9 @@
     void projects.load()
   })
 
-  const composeProjects = $derived(projects.compose)
+  const composeProjects = $derived(projects.listed)
   const loaded = $derived(scenarios.loaded && projects.loaded)
   const loadError = $derived(scenarios.error || projects.error)
-  // The explanation once, while nothing has a scenario; then a short line.
-  const anyScenario = $derived(composeProjects.some((p) => scenarios.of(p.name).length > 0))
 
   // How many of the scenario's services run, and how many have no
   // container at all (never created, or no longer in the compose files).
@@ -84,8 +84,20 @@
 
   {#if loaded && !loadError && composeProjects.length === 0 && projects.apps.length === 0}
     <div class="empty">
-      Nothing here yet. Open a compose file or a Dockerfile, or drop one onto the window.<br />
-      Compose projects that run on Docker show here too, with their scenarios.
+      <p>
+        <strong>Scenarios</strong> bring up a chosen set of a compose project's services, for a project that runs on
+        Docker or one you open from its compose file.
+      </p>
+      <p>
+        <strong>Dockerfile apps</strong> build and run a Dockerfile as a one-service compose project. Open one, or drop
+        it onto the window.
+      </p>
+      <div class="empty-actions">
+        <button class="btn" onclick={() => scenarios.create(null)}><Icon name="plus" size={14} />New scenario…</button>
+        <button class="btn" disabled={projects.opening} onclick={() => projects.open()}>
+          {#if projects.opening}<Spinner />{:else}<Icon name="file" size={14} />{/if}Open…
+        </button>
+      </div>
     </div>
   {/if}
 
@@ -148,15 +160,6 @@
                 <Icon name="trash" />
               </button>
             </span>
-          </div>
-        {:else}
-          <div class="line muted">
-            {#if anyScenario}
-              No scenarios yet ·
-            {:else}
-              No scenarios yet. Save a set of services to bring up only what you need.
-            {/if}
-            <button class="text-btn" onclick={() => scenarios.create(p)}>New scenario…</button>
           </div>
         {/each}
       </div>
@@ -227,7 +230,26 @@
   }
 
   .empty {
-    line-height: 1.7;
+    max-width: 560px;
+    margin: 40px auto 0;
+    line-height: 1.6;
+    color: var(--text-secondary);
+  }
+
+  .empty p {
+    margin: 0 0 10px;
+  }
+
+  .empty strong {
+    color: var(--text);
+    font-weight: 600;
+  }
+
+  .empty-actions {
+    display: flex;
+    justify-content: center;
+    gap: 8px;
+    margin-top: 16px;
   }
 
   h2.kind {
@@ -336,19 +358,5 @@
 
   .stale {
     color: var(--warn-text);
-  }
-
-  .text-btn {
-    padding: 0;
-    border: 0;
-    background: none;
-    color: var(--link);
-    font: inherit;
-    cursor: pointer;
-  }
-
-  .text-btn:hover {
-    color: var(--link-hover);
-    text-decoration: underline;
   }
 </style>

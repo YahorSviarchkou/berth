@@ -94,6 +94,17 @@ class Projects {
     return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))
   }
 
+  // The compose projects the Projects screen lists: those with scenarios.
+  // The rest are picked in the scenario editor; Up all for them is on
+  // Containers.
+  // TODO(discuss): a project opened with Open… that has no scenario (never
+  // had one, or its last was deleted) is not listed, so its ⋯ → Remove from
+  // Projects is out of reach and it stays in the editor's list. Offer
+  // forgetting it in the editor, or forget it with its last scenario?
+  get listed(): Project[] {
+    return this.compose.filter((p) => scenarios.of(p.name).length > 0)
+  }
+
   // The containers of a project, from the containers list.
   containersOf(name: string): Container[] {
     return docker.containers.filter((c) => c.labels?.['com.docker.compose.project'] === name)
@@ -106,27 +117,35 @@ class Projects {
   }
 
   async open(): Promise<Opened | null> {
-    return this.opened(() => App.OpenFile())
+    return this.opened(() => App.OpenFile(), true)
   }
 
-  // Open… of the scenario editor: compose files only.
+  // Open… of the scenario editor: compose files only, and the editor takes
+  // the project itself.
   async openCompose(): Promise<Opened | null> {
-    return this.opened(() => App.OpenComposeFile())
+    return this.opened(() => App.OpenComposeFile(), false)
   }
 
   async openPath(path: string): Promise<Opened | null> {
-    return this.opened(() => App.OpenPath(path))
+    return this.opened(() => App.OpenPath(path), true)
   }
 
-  private async opened(call: () => Promise<Opened>): Promise<Opened | null> {
+  private async opened(call: () => Promise<Opened>, start: boolean): Promise<Opened | null> {
     if (this.opening) return null
     this.opening = true
     try {
       const o = await call()
       if (o.kind === 'compose') {
         await this.load()
-        toasts.show(`${o.project.name} is on the Projects screen`)
+        if (!start) return o
         if (router.route.name !== 'projects') router.go(href.projects)
+        // A project without scenarios is not listed: New scenario… with it
+        // picked shows it. Cancelled, it stays among the editor's projects.
+        if (scenarios.of(o.project.name).length > 0 || scenarios.editing) {
+          toasts.show(`Opened ${o.project.name}`)
+        } else {
+          scenarios.create(o.project)
+        }
       } else if (o.kind === 'dockerfile') {
         this.form = { app: o.app, info: o.info, isNew: true }
       }
