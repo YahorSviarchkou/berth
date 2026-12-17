@@ -206,14 +206,14 @@ func TestCommand(t *testing.T) {
 		ID: "id1", Name: "web", Dockerfile: "/src/web/Dockerfile", Context: "/src/web",
 		Target: "prod", Restart: "always",
 		Ports:     []Port{{Host: "8080", Container: "80", Protocol: "tcp"}},
-		Env:       []KeyValue{{Key: "GREETING", Value: "hello world"}, {Key: "Q", Value: "it's"}},
+		Env:       []KeyValue{{Key: "GREETING", Value: "hello world"}, {Key: "Q", Value: "it's"}, {Key: "API_TOKEN", Value: "s3cret"}},
 		BuildArgs: []KeyValue{{Key: "V", Value: "1"}},
 		Volumes:   []Volume{{Kind: "bind", Source: "/src/web/data", Target: "/data", ReadOnly: true}},
 	}
 	build := "docker build -t web-app -f /src/web/Dockerfile --label berth.app=id1 --target prod --build-arg V=1 /src/web"
 	want := build + " && \\\n" +
 		"  docker run -d --name web-app-1 --label berth.app=id1 -p 127.0.0.1:8080:80/tcp -e 'GREETING=hello world' " +
-		`-e 'Q=it'\''s' -v /src/web/data:/data:ro --restart always web-app`
+		`-e 'Q=it'\''s' -e API_TOKEN -v /src/web/data:/data:ro --restart always web-app`
 	if got := Command(a); got != want {
 		t.Errorf("Command =\n%s\nwant\n%s", got, want)
 	}

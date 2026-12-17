@@ -3,6 +3,7 @@ package apps
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/YahorSviarchkou/berth/internal/docker"
 	"path/filepath"
 	"strings"
 )
@@ -141,7 +142,8 @@ const loopback = "127.0.0.1"
 // Berth's compose spec does, for the user to copy. Compose adds its own
 // labels and a network, so the two are equivalent, not identical; and
 // docker run reads an env file literally, without compose's quotes and
-// ${VAR}.
+// ${VAR}. Rows with a secret-looking name print as -e NAME, the value
+// left to the shell's environment.
 func Command(a App) string {
 	r := []string{"docker", "run", "-d", "--name", a.Name + "-" + Service + "-1"}
 	// A new app gets its ID when it is saved.
@@ -155,7 +157,13 @@ func Command(a App) string {
 		r = append(r, "--env-file", a.EnvFile)
 	}
 	for _, kv := range a.Env {
-		r = append(r, "-e", kv.Key+"="+kv.Value)
+		// A secret's value stays out of text meant to be copied and
+		// pasted: docker run takes it from the shell's environment.
+		if docker.IsSecretEnv(kv.Key) {
+			r = append(r, "-e", kv.Key)
+		} else {
+			r = append(r, "-e", kv.Key+"="+kv.Value)
+		}
 	}
 	for _, v := range a.Volumes {
 		m := v.Source + ":" + v.Target
