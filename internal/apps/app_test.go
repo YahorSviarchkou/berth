@@ -3,10 +3,12 @@ package apps
 import (
 	"context"
 	"encoding/json"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -448,5 +450,35 @@ func TestAnswersDialsBothAtOnce(t *testing.T) {
 	slices.Sort(addrs)
 	if want := []string{"127.0.0.1:8080", "[::1]:8080"}; !reflect.DeepEqual(addrs, want) {
 		t.Errorf("dialled %q, want %q", addrs, want)
+	}
+}
+
+// A huge folder is read no further than the entry budget, and the result
+// says it was cut short.
+func TestFindDockerfilesReadsWithinBudget(t *testing.T) {
+	dir := t.TempDir()
+	for i := range 30 {
+		if err := os.WriteFile(filepath.Join(dir, "f"+strconv.Itoa(i)), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := os.WriteFile(filepath.Join(dir, "Dockerfile"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for _, tt := range []struct {
+		budget    int
+		truncated bool
+	}{{10, true}, {31, false}, {40, false}} {
+		asked := 0
+		got, err := findDockerfiles(dir, "", tt.budget, func(d string, n int) ([]fs.DirEntry, error) {
+			if n <= 0 || n > tt.budget+1 {
+				t.Errorf("budget %d: read %d entries of %s", tt.budget, n, d)
+			}
+			asked += n
+			return readDirN(d, n)
+		})
+		if err != nil || got.Truncated != tt.truncated || asked > tt.budget+1 {
+			t.Errorf("budget %d: %+v, %v, asked for %d", tt.budget, got, err, asked)
+		}
 	}
 }

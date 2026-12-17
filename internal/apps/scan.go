@@ -2,7 +2,10 @@ package apps
 
 import (
 	"cmp"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
@@ -49,6 +52,25 @@ type DockerfileChoices struct {
 // Dockerfile when it has one, is always among them, marked Outside when it
 // is not under dir.
 func FindDockerfiles(dir, current string) (DockerfileChoices, error) {
+	return findDockerfiles(dir, current, scanEntries, readDirN)
+}
+
+// readDirN reads at most n entries of dir, in directory order: a folder of
+// millions of files costs no more than n.
+func readDirN(dir string, n int) ([]fs.DirEntry, error) {
+	f, err := os.Open(dir)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	entries, err := f.ReadDir(n)
+	if errors.Is(err, io.EOF) {
+		err = nil
+	}
+	return entries, err
+}
+
+func findDockerfiles(dir, current string, budget int, readDir func(string, int) ([]fs.DirEntry, error)) (DockerfileChoices, error) {
 	if !filepath.IsAbs(dir) {
 		return DockerfileChoices{}, fmt.Errorf("the build context %s is not an absolute path", dir)
 	}
@@ -66,14 +88,16 @@ func FindDockerfiles(dir, current string) (DockerfileChoices, error) {
 	for len(queue) > 0 && !out.Truncated {
 		l := queue[0]
 		queue = queue[1:]
-		entries, err := os.ReadDir(l.dir)
-		if err != nil {
+		// One more than the budget left tells a folder that ends right at
+		// the budget from one cut short.
+		entries, err := readDir(l.dir, budget-read+1)
+		if err != nil && len(entries) == 0 {
 			// An unreadable subfolder is skipped; the context itself was
 			// checked above.
 			continue
 		}
 		for _, e := range entries {
-			if read++; read > scanEntries || len(out.Files) >= scanResults {
+			if read++; read > budget || len(out.Files) >= scanResults {
 				out.Truncated = true
 				break
 			}
