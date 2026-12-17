@@ -38,7 +38,12 @@
   // Hints for an empty name or no services show once Save was tried.
   let tried = $state(false)
 
-  const choices = $derived(picking ? projects.compose : [])
+  // A project opened here is not among them until a scenario keeps it.
+  const choices = $derived.by(() => {
+    if (!picking) return []
+    const list = projects.compose
+    return project && !list.some((p) => p.name === project?.name) ? [...list, project] : list
+  })
 
   $effect(() => {
     if (dialog && !dialog.open) dialog.showModal()

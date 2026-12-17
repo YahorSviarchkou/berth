@@ -163,25 +163,10 @@ export function FollowLogs(id: string, tail: number): $CancellablePromise<number
 }
 
 /**
- * ForgetProject removes an opened project from the Projects screen; its
- * scenarios and containers stay.
- */
-export function ForgetProject(name: string): $CancellablePromise<void> {
-    return $Call.ByID(1105048745, name);
-}
-
-/**
  * Images returns all images with their sources.
  */
 export function Images(): $CancellablePromise<$models.ImageView[] | null> {
     return $Call.ByID(1208256211);
-}
-
-/**
- * KnownProjects returns the compose projects opened with Open…, by name.
- */
-export function KnownProjects(): $CancellablePromise<compose$0.Project[] | null> {
-    return $Call.ByID(236483054);
 }
 
 /**

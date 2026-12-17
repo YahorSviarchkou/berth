@@ -11,7 +11,6 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/YahorSviarchkou/berth/internal/apps"
-	"github.com/YahorSviarchkou/berth/internal/compose"
 	"github.com/YahorSviarchkou/berth/internal/scenarios"
 )
 
@@ -115,24 +114,6 @@ func (a *App) OpenPath(ctx context.Context, path string) (scenarios.Opened, erro
 		return scenarios.Opened{}, err
 	}
 	return a.launcher.OpenPath(ctx, path, false)
-}
-
-// KnownProjects returns the compose projects opened with Open…, by name.
-func (a *App) KnownProjects() ([]compose.Project, error) {
-	list, err := a.scenarios.Projects()
-	if list == nil {
-		list = []compose.Project{}
-	}
-	return list, err
-}
-
-// ForgetProject removes an opened project from the Projects screen; its
-// scenarios and containers stay.
-func (a *App) ForgetProject(name string) error {
-	if name == "" {
-		return errors.New("no project selected")
-	}
-	return a.scenarios.ForgetProject(name)
 }
 
 // Apps returns the Dockerfile apps by name, with their images and whether

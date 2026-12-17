@@ -125,8 +125,8 @@ export interface Opened {
     "path": string;
 
     /**
-     * Project is the compose project of a compose file, as it was added to
-     * the opened projects.
+     * Project is the compose project of a compose file. Nothing keeps it:
+     * the scenario editor takes it, and the first scenario saved keeps it.
      */
     "project": compose$0.Project;
 

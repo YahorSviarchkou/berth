@@ -28,8 +28,6 @@ export function normalizeName(s: string): string {
 }
 
 class Projects {
-  // Compose projects opened with Open…; they stay while nothing of them runs.
-  known: Project[] = $state.raw([])
   apps: AppView[] = $state.raw([])
   loaded = $state(false)
   error = $state('')
@@ -60,9 +58,7 @@ class Projects {
 
   async load() {
     try {
-      const [known, apps] = await Promise.all([App.KnownProjects(), App.Apps()])
-      this.known = known ?? []
-      this.apps = apps ?? []
+      this.apps = (await App.Apps()) ?? []
       this.error = ''
     } catch (err) {
       this.error = errorText(err)
@@ -75,32 +71,23 @@ class Projects {
     return this.apps.find((a) => a.id === id)
   }
 
-  isKnown(name: string): boolean {
-    return this.known.some((p) => p.name === name)
-  }
-
-  // Compose projects Berth can bring up: those with containers, those
-  // opened with Open… and those with scenarios. Dockerfile apps are not
-  // among them.
+  // Compose projects Berth can bring up: those with containers and those
+  // with scenarios. Dockerfile apps are not among them. A project opened
+  // with Open… is kept only by its scenarios.
   get compose(): Project[] {
     const apps = new Set(this.apps.map((a) => a.name))
     const byName = new Map<string, Project>()
     for (const g of docker.groups.items) {
       if (!g.standalone && !g.app && !apps.has(g.project.name)) byName.set(g.project.name, g.project)
     }
-    // An opened project names its files even while nothing of it runs.
-    for (const p of this.known) if (!byName.get(p.name)?.configFiles?.length) byName.set(p.name, p)
-    for (const s of scenarios.items) if (!byName.has(s.project.name)) byName.set(s.project.name, s.project)
+    // A scenario names its project's files even while nothing of it runs.
+    for (const s of scenarios.items) if (!byName.get(s.project.name)?.configFiles?.length) byName.set(s.project.name, s.project)
     return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))
   }
 
   // The compose projects the Projects screen lists: those with scenarios.
   // The rest are picked in the scenario editor; Up all for them is on
   // Containers.
-  // TODO(discuss): a project opened with Open… that has no scenario (never
-  // had one, or its last was deleted) is not listed, so its ⋯ → Remove from
-  // Projects is out of reach and it stays in the editor's list. Offer
-  // forgetting it in the editor, or forget it with its last scenario?
   get listed(): Project[] {
     return this.compose.filter((p) => scenarios.of(p.name).length > 0)
   }
@@ -140,7 +127,7 @@ class Projects {
         if (!start) return o
         if (router.route.name !== 'projects') router.go(href.projects)
         // A project without scenarios is not listed: New scenario… with it
-        // picked shows it. Cancelled, it stays among the editor's projects.
+        // picked shows it. Cancelled, nothing of it is kept.
         if (scenarios.of(o.project.name).length > 0 || scenarios.editing) {
           toasts.show(`Opened ${o.project.name}`)
         } else {
@@ -156,22 +143,6 @@ class Projects {
     } finally {
       this.opening = false
     }
-  }
-
-  async forget(p: Project) {
-    const ok = await confirm.ask({
-      title: 'Remove from Projects?',
-      message: `Berth forgets the compose file of ${p.name}. Nothing is deleted from Docker; its scenarios and files stay. Open the file again to bring it back.`,
-      items: p.configFiles?.length ? p.configFiles : [p.workingDir],
-      confirmLabel: 'Remove from Projects',
-    })
-    if (!ok) return
-    try {
-      await App.ForgetProject(p.name)
-    } catch (err) {
-      toasts.error(err)
-    }
-    await this.load()
   }
 
   async edit(app: AppModel) {

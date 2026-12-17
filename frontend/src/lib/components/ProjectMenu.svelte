@@ -14,7 +14,6 @@
 
   const runBusy = $derived(scenarios.busy(project.name))
   const active = $derived(scenarios.activeRun(project.name))
-  const known = $derived(projects.isKnown(project.name))
 
   function pick(close: () => void, fn: () => void) {
     close()
@@ -39,12 +38,6 @@
     {#if created}
       <button class="menu-item" onclick={() => pick(close, () => projects.showInContainers(project.name))}>
         <span class="lead"></span>Show in Containers
-      </button>
-    {/if}
-    {#if known}
-      <div class="menu-sep"></div>
-      <button class="menu-item" title="Forget the compose file; nothing is deleted from Docker" onclick={() => pick(close, () => projects.forget(project))}>
-        <span class="lead"><Icon name="close" size={13} /></span>Remove from Projects
       </button>
     {/if}
   {/snippet}
