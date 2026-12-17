@@ -186,8 +186,8 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
       running · Show output" and leads back to it; the run's end shows as a
       toast if the panel stays hidden.
 - [ ] Stop stops `worker` only; `cache` keeps running.
-- [ ] Up all from the ⋯ menu (and from the project on the Projects screen)
-      starts `app`, `cache`, `logger` and `web`, not `worker`, and stops
+- [ ] Up all from the ⋯ menu (and from the project on the Projects screen,
+      once it has a scenario) starts `app`, `cache`, `logger` and `web`, not `worker`, and stops
       nothing. With `COMPOSE_PROFILES=tools` in `testdata/compose/.env`
       (remove it afterwards) it starts `worker` too.
 - [ ] Reload the window (Ctrl+R in a dev build) while a run goes on: the
@@ -218,19 +218,23 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
 
 - [ ] Every project header on Projects looks like its group on Containers:
       name, `compose · N of M running`, the compose file with Copy and Open
-      folder, Up all and ⋯ on the right; a project without scenarios says
-      "No scenarios yet" with New scenario…. Same at the minimum window
+      folder, Up all and ⋯ on the right. Only projects with scenarios are
+      listed, and the heading counts them. Same at the minimum window
       size.
+- [ ] With no scenarios and no apps (rename `scenarios.json` away and
+      restart), the screen explains scenarios and Dockerfile apps and
+      offers New scenario… and Open….
 - [ ] Open… shows the GTK file dialog with the filter "Compose files and
       Dockerfiles"; `compose.yaml`, `docker-compose.yml`, `Dockerfile` and
       `api.Dockerfile` are listed. Cancel does nothing.
 - [ ] Copy `testdata/compose` to `/tmp/berth-dev-open`, set `name:
-      berth-dev-open` in its `compose.yaml` and Open it: a toast says it is
-      on the Projects screen, listed as `not created`. Up all starts it;
-      New scenario… from its ⋯ lists its services. ⋯ → Remove from Projects
-      asks first, says nothing is deleted from Docker, and the containers
-      stay. Remove them with `docker compose -p berth-dev-open down -v
-      --rmi local`.
+      berth-dev-open` in its `compose.yaml` and Open it: New scenario…
+      opens with `berth-dev-open` picked and lists its services. Cancel:
+      the project is not listed, but New scenario… still offers it. Save a
+      scenario: the project is listed as `not created`, and Up all starts
+      it. ⋯ → Remove from Projects asks first, says nothing is deleted from
+      Docker, and the containers stay. Remove them with `docker compose -p
+      berth-dev-open down -v --rmi local`.
 - [ ] Drag `testdata/compose/compose.yaml` from Files onto the window: the
       window shows the drop outline and the project opens as with Open….
 - [ ] Open `testdata/dockerfile/Dockerfile`: the run form shows the name

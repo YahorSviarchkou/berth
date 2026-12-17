@@ -71,13 +71,16 @@ the official Docker Go SDK.
 **Projects**
 
 - Everything Berth can start, also while nothing of it runs: the compose
-  projects with their scenarios, and the Dockerfile apps. Each has one
+  projects that have scenarios, and the Dockerfile apps. Each has one
   primary action (Up all; Build & Run, Start or Stop for an app) and a ⋯
-  menu.
+  menu. A project without scenarios is not listed: New scenario… picks it,
+  and Up all for it is in its group's ⋯ menu on Containers.
 - Open… (or a file dropped on the window) takes a compose file or a
-  Dockerfile. A compose file adds its project to the list, named as
-  `docker compose config` names it, so Up all and New scenario… work before
-  it ever ran; Remove from Projects forgets it again and deletes nothing.
+  Dockerfile. A compose file makes its project known, named as `docker
+  compose config` names it, and opens New scenario… for it, so a scenario
+  works before the project ever ran; cancelled, the project stays in the
+  editor's list. Remove from Projects forgets it again and deletes
+  nothing.
 - A Dockerfile opens the run form: name, ports from `EXPOSE` (with a warning
   when a host port is taken), build context; under Advanced the
   environment (and the `.env` next to the Dockerfile, which compose reads
