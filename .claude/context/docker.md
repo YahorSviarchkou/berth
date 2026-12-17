@@ -26,6 +26,7 @@ What Berth reads from the Docker Engine API and how. Check the SDK docs before u
 | `com.docker.compose.project.working_dir` | Folder of the compose project |
 | `com.docker.compose.project.config_files` | Compose files, comma-separated; `-` for a project run from a spec on stdin (Dockerfile apps), which Berth skips |
 | `berth.app` | Set by Berth on a Dockerfile app's container and image: the app's ID in `scenarios.json`. The group's actions go by it, not by the compose files |
+| `berth.app.settings` | Set by Berth on a Dockerfile app's container: a hash of the compose spec it was created from. Differs from the saved settings' hash after Build only with new settings; absent on containers from before 0.2.2, which count as current |
 | `com.docker.compose.service` | Service name; its `build.context` and `build.dockerfile` in the compose files give the Dockerfile path |
 | `com.docker.compose.depends_on` | The service's `depends_on` when compose created the container, for the dependency graph when `config` fails (below) |
 | `com.docker.compose.oneoff` | `True` on `docker compose run` containers; the dependency graph leaves them out |
