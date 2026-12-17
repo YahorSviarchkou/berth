@@ -3,6 +3,7 @@ package update
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -211,7 +212,7 @@ func TestCheckDisabled(t *testing.T) {
 				t.Errorf("Check = %+v, %v", n, err)
 			}
 			called := false
-			c.Run(context.Background(), 0, func(Notice) { called = true })
+			c.Run(context.Background(), 0, false, func(Notice) { called = true })
 			if called {
 				t.Error("Run reported a notice")
 			}
@@ -260,7 +261,7 @@ func TestCheckFailuresAreQuiet(t *testing.T) {
 			called := 0
 			*now = start.Add(Interval + time.Hour)
 			srv.hits.Store(0)
-			c.Run(context.Background(), 0, func(Notice) { called++ })
+			c.Run(context.Background(), 0, false, func(Notice) { called++ })
 			if called != 1 {
 				t.Errorf("Run reported %d notices, want 1", called)
 			}
@@ -295,7 +296,7 @@ func TestCheckOffline(t *testing.T) {
 		t.Errorf("update.json after an offline check: %s", data)
 	}
 	called := false
-	c.Run(context.Background(), 0, func(Notice) { called = true })
+	c.Run(context.Background(), 0, false, func(Notice) { called = true })
 	if called {
 		t.Error("Run reported a notice while offline")
 	}
@@ -424,13 +425,13 @@ func TestRunWaitsAndStopsOnCancel(t *testing.T) {
 	c, _ := newChecker(t, "0.2.0", srv.URL)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	c.Run(ctx, time.Hour, func(Notice) { t.Error("notice after cancel") })
+	c.Run(ctx, time.Hour, false, func(Notice) { t.Error("notice after cancel") })
 	if srv.hits.Load() != 0 {
 		t.Error("Run made a request after cancel")
 	}
 
 	var got Notice
-	c.Run(context.Background(), time.Millisecond, func(n Notice) { got = n })
+	c.Run(context.Background(), time.Millisecond, false, func(n Notice) { got = n })
 	if got.Version != "0.2.1" {
 		t.Errorf("Run found %+v", got)
 	}
@@ -449,7 +450,7 @@ func TestRunNoNoticeAfterCancelDuringCheck(t *testing.T) {
 	if err := c.save(state{LastCheck: start.Add(-2 * Interval), Latest: "0.2.1"}); err != nil {
 		t.Fatal(err)
 	}
-	c.Run(ctx, 0, func(n Notice) { t.Errorf("found %+v after cancel", n) })
+	c.Run(ctx, 0, false, func(n Notice) { t.Errorf("found %+v after cancel", n) })
 }
 
 func TestRunOneAtATime(t *testing.T) {
@@ -460,12 +461,12 @@ func TestRunOneAtATime(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		c.Run(ctx, time.Hour, func(Notice) {})
+		c.Run(ctx, time.Hour, false, func(Notice) {})
 	}()
 	for !c.busy.Load() {
 		time.Sleep(time.Millisecond)
 	}
-	c.Run(context.Background(), 0, func(n Notice) { t.Errorf("second Run found %+v", n) })
+	c.Run(context.Background(), 0, false, func(n Notice) { t.Errorf("second Run found %+v", n) })
 	cancel()
 	<-done
 	if srv.hits.Load() != 0 {
@@ -482,7 +483,7 @@ func TestRunReportsEachVersionOnce(t *testing.T) {
 	c, now := newChecker(t, "0.2.0", srv.URL)
 
 	var found []string
-	run := func() { c.Run(context.Background(), 0, func(n Notice) { found = append(found, n.Version) }) }
+	run := func() { c.Run(context.Background(), 0, false, func(n Notice) { found = append(found, n.Version) }) }
 	run()
 	run() // the window shown again within the day
 	*now = start.Add(Interval)
@@ -493,4 +494,223 @@ func TestRunReportsEachVersionOnce(t *testing.T) {
 	if want := []string{"0.2.1", "0.3.0"}; strings.Join(found, ",") != strings.Join(want, ",") {
 		t.Errorf("found %v, want %v", found, want)
 	}
+}
+
+func TestRunAtStartIgnoresInterval(t *testing.T) {
+	srv := newServer(t, http.StatusOK, releases(t, rel("v0.2.2", false, true)))
+	c, now := newChecker(t, "0.2.0", srv.URL)
+	// The last check an hour ago found 0.2.1; 0.2.2 came out since.
+	if err := c.save(state{LastCheck: start.Add(-time.Hour), Latest: "0.2.1"}); err != nil {
+		t.Fatal(err)
+	}
+
+	var found []string
+	c.Run(context.Background(), 0, true, func(n Notice) { found = append(found, n.Version) })
+	if srv.hits.Load() != 1 || strings.Join(found, ",") != "0.2.2" {
+		t.Fatalf("start: %d requests, found %v; want 1 request and 0.2.2", srv.hits.Load(), found)
+	}
+	if st, _ := c.load(); !st.LastCheck.Equal(*now) || st.Latest != "0.2.2" {
+		t.Errorf("state after the start check = %+v", st)
+	}
+
+	// The window shown again an hour later keeps to the day.
+	*now = start.Add(time.Hour)
+	c.Run(context.Background(), 0, false, func(n Notice) { found = append(found, n.Version) })
+	if srv.hits.Load() != 1 {
+		t.Errorf("%d requests after the window was shown, want 1", srv.hits.Load())
+	}
+	if len(found) != 1 {
+		t.Errorf("found %v, want 0.2.2 once", found)
+	}
+}
+
+func TestRunWhenShownKeepsInterval(t *testing.T) {
+	srv := newServer(t, http.StatusOK, releases(t, rel("v0.2.2", false, true)))
+	c, _ := newChecker(t, "0.2.0", srv.URL)
+	if err := c.save(state{LastCheck: start.Add(-time.Hour), Latest: "0.2.1"}); err != nil {
+		t.Fatal(err)
+	}
+	var got Notice
+	c.Run(context.Background(), 0, false, func(n Notice) { got = n })
+	if srv.hits.Load() != 0 {
+		t.Errorf("%d requests within the day, want 0", srv.hits.Load())
+	}
+	if got.Version != "0.2.1" {
+		t.Errorf("found %+v, want the stored 0.2.1", got)
+	}
+}
+
+func TestCheckNowIgnoresIntervalAndShowsDismissed(t *testing.T) {
+	srv := newServer(t, http.StatusOK, releases(t, rel("v0.2.1", false, true)))
+	c, now := newChecker(t, "0.2.0", srv.URL)
+	if _, err := c.Check(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := c.Dismiss("0.2.1"); err != nil {
+		t.Fatal(err)
+	}
+
+	*now = start.Add(time.Hour)
+	s, err := c.CheckNow(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if srv.hits.Load() != 2 {
+		t.Errorf("%d requests, want 2: a manual check within the day asks again", srv.hits.Load())
+	}
+	want := Status{Current: "0.2.0", LastCheck: now.Unix(), Available: &Notice{Version: "0.2.1", URL: HelpURL, Dismissed: true}}
+	if s.Current != want.Current || s.LastCheck != want.LastCheck || s.Disabled != "" ||
+		s.Available == nil || *s.Available != *want.Available {
+		t.Errorf("status = %+v (available %+v), want %+v", s, s.Available, want.Available)
+	}
+	if st, _ := c.load(); st.Dismissed != "0.2.1" {
+		t.Errorf("dismissed = %q, want the dismissal kept for the automatic notice", st.Dismissed)
+	}
+
+	// The automatic check does not report what the manual one showed.
+	*now = start.Add(Interval + time.Hour)
+	c.Run(context.Background(), 0, false, func(n Notice) { t.Errorf("Run found %+v again", n) })
+}
+
+func TestCheckNowUpToDate(t *testing.T) {
+	srv := newServer(t, http.StatusOK, releases(t, rel("v0.2.0", false, true)))
+	c, now := newChecker(t, "0.2.0", srv.URL)
+	if s := c.Status(); s.LastCheck != 0 || s.Available != nil || s.Disabled != "" {
+		t.Errorf("status before any check = %+v", s)
+	}
+	s, err := c.CheckNow(context.Background())
+	if err != nil || s.Available != nil || s.LastCheck != now.Unix() {
+		t.Errorf("CheckNow = %+v, %v", s, err)
+	}
+}
+
+func TestCheckNowOneRequestAtATime(t *testing.T) {
+	release := make(chan struct{})
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		<-release
+		_, _ = w.Write([]byte(releases(t, rel("v0.2.1", false, true))))
+	}))
+	defer srv.Close()
+	c, _ := newChecker(t, "0.2.0", srv.URL)
+
+	const callers = 4
+	results := make(chan Status, callers)
+	errs := make(chan error, callers)
+	for range callers {
+		go func() {
+			s, err := c.CheckNow(context.Background())
+			results <- s
+			errs <- err
+		}()
+	}
+	// Hold the request until every other caller waits for it.
+	for {
+		c.flightMu.Lock()
+		waiting := c.flight != nil && c.flight.followers == callers-1
+		c.flightMu.Unlock()
+		if waiting {
+			break
+		}
+		time.Sleep(time.Millisecond)
+	}
+	close(release)
+	for range callers {
+		s := <-results
+		if err := <-errs; err != nil {
+			t.Error(err)
+		}
+		if s.Available == nil || s.Available.Version != "0.2.1" {
+			t.Errorf("a caller got %+v", s)
+		}
+	}
+	if got := hits.Load(); got != 1 {
+		t.Errorf("%d requests for %d callers, want 1", got, callers)
+	}
+}
+
+func TestCheckNowDisabled(t *testing.T) {
+	srv := newServer(t, http.StatusOK, releases(t, rel("v9.0.0", false, true)))
+	for _, tc := range []struct {
+		name, version, env string
+		noConfig           bool
+		want               Disabled
+	}{
+		{"dev build", "dev", "", false, DisabledDev},
+		{"dev build with the opt-out", "dev", "1", false, DisabledDev},
+		{"opt-out", "0.2.0", "1", false, DisabledEnv},
+		{"no config folder", "0.2.0", "", true, DisabledNoConfig},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, _ := newChecker(t, tc.version, srv.URL)
+			t.Setenv(DisableEnv, tc.env)
+			if tc.noConfig {
+				c.path = ""
+			}
+			want := Status{Current: tc.version, Disabled: tc.want}
+			if s := c.Status(); s != want {
+				t.Errorf("Status = %+v, want %+v", s, want)
+			}
+			s, err := c.CheckNow(context.Background())
+			if s != want || err != nil {
+				t.Errorf("CheckNow = %+v, %v; want %+v", s, err, want)
+			}
+			called := false
+			c.Run(context.Background(), 0, true, func(Notice) { called = true })
+			if called {
+				t.Error("Run at start reported a notice")
+			}
+		})
+	}
+	if got := srv.hits.Load(); got != 0 {
+		t.Errorf("%d requests while disabled", got)
+	}
+}
+
+func TestCheckNowFailures(t *testing.T) {
+	closed := newServer(t, http.StatusOK, "[]")
+	offline := closed.URL
+	closed.Close()
+	limited := newServer(t, http.StatusForbidden, `{"message":"API rate limit exceeded"}`)
+	before := start.Add(-2 * time.Hour)
+
+	t.Run("offline keeps the last check", func(t *testing.T) {
+		c, _ := newChecker(t, "0.2.0", offline)
+		if err := c.save(state{LastCheck: before, Latest: "0.2.1"}); err != nil {
+			t.Fatal(err)
+		}
+		s, err := c.CheckNow(context.Background())
+		if !errors.Is(err, ErrUnreachable) {
+			t.Errorf("err = %v, want ErrUnreachable", err)
+		}
+		if s.LastCheck != before.Unix() || s.Available == nil || s.Available.Version != "0.2.1" {
+			t.Errorf("status = %+v, want the earlier check and its 0.2.1", s)
+		}
+	})
+	t.Run("an error status counts as the check", func(t *testing.T) {
+		c, now := newChecker(t, "0.2.0", limited.URL)
+		s, err := c.CheckNow(context.Background())
+		if !errors.Is(err, ErrBadAnswer) {
+			t.Errorf("err = %v, want ErrBadAnswer", err)
+		}
+		if s.LastCheck != now.Unix() {
+			t.Errorf("lastCheck = %d, want %d", s.LastCheck, now.Unix())
+		}
+	})
+	t.Run("no state file, no request", func(t *testing.T) {
+		c, _ := newChecker(t, "0.2.0", limited.URL)
+		blocker := filepath.Join(t.TempDir(), "blocker")
+		if err := os.WriteFile(blocker, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		c.path = filepath.Join(blocker, "berth", stateFile)
+		hits := limited.hits.Load()
+		if _, err := c.CheckNow(context.Background()); !errors.Is(err, ErrNotSaved) {
+			t.Errorf("err = %v, want ErrNotSaved", err)
+		}
+		if limited.hits.Load() != hits {
+			t.Error("a request without a state file")
+		}
+	})
 }

@@ -171,13 +171,15 @@ func (a *App) attach(emit func(name string, data any), tooltip func(text string)
 }
 
 // ServiceStartup starts the Docker events hub, the tray tooltip loop and
-// the one update check on the application context; Wails cancels it on
+// the startup update check on the application context; Wails cancels it on
 // shutdown.
 func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	a.streams = newStreams(ctx)
 	go a.tooltipLoop(ctx)
 	a.refreshTooltip()
-	go a.checkUpdate(ctx)
+	// Every start asks GitHub, so a release published since the last
+	// check is found without waiting for the day to pass.
+	go a.checkUpdate(ctx, true)
 	if a.events != nil {
 		hub := events.NewHub(a.events, eventsWindow, a.onChange, a.onState)
 		go hub.Run(ctx)
@@ -267,7 +269,7 @@ func (a *App) setVisible(visible bool) {
 		return
 	}
 	a.streams.resume()
-	go a.checkUpdate(a.streams.parent)
+	go a.checkUpdate(a.streams.parent, false)
 	a.emit(eventVisibility, true)
 	a.emit(eventDockerChanged, events.Change{Containers: true, Images: true, Volumes: true, Resync: true})
 }
@@ -306,9 +308,10 @@ func (a *App) Version() string {
 }
 
 // checkUpdate runs the update check after updateDelay and pushes a release
-// it has not pushed before. update.Checker runs one check at a time.
-func (a *App) checkUpdate(ctx context.Context) {
-	a.updates.Run(ctx, updateDelay, func(n update.Notice) { a.emit(eventUpdate, n) })
+// it has not pushed before; force asks GitHub even within the day.
+// update.Checker runs one check at a time.
+func (a *App) checkUpdate(ctx context.Context, force bool) {
+	a.updates.Run(ctx, updateDelay, force, func(n update.Notice) { a.emit(eventUpdate, n) })
 }
 
 // UpdateNotice returns the newer release the update check found, or nil
