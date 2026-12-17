@@ -27,7 +27,7 @@ export function toDate(t: number | string | Date): Date | null {
   return Number.isNaN(d.getTime()) ? null : d
 }
 
-function plural(n: number, word: string): string {
+export function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`
 }
 

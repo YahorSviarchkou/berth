@@ -20,7 +20,7 @@
     Stage,
     Volume,
   } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/apps'
-  import { abbreviateHome } from '../format'
+  import { abbreviateHome, plural } from '../format'
   import { normalizeName, projects, type RunFormState } from '../projects.svelte'
   import { scenarios, type AppAction } from '../scenarios.svelte'
   import { confirm, copyText, errorText } from '../ui.svelte'
@@ -254,18 +254,32 @@
   }
 
   // Copies the file's variables into rows, which win over the file. The
-  // link stays; rows are kept in Berth's settings, the file is not. A row
-  // holds one line, so a value over several lines stays in the file only.
+  // link stays; rows are kept in Berth's settings, the file is not, so
+  // secrets stay in the file unless the user includes them. A row holds
+  // one line, so a value over several lines stays in the file only.
+  let includeSecrets = $state(false)
   async function copyIntoRows() {
-    const entries = fileEntries.filter((e) => !e.inherited && !e.value.includes('\n'))
+    const copyable = fileEntries.filter((e) => !e.inherited && !e.value.includes('\n'))
+    const kept = includeSecrets ? [] : copyable.filter((e) => e.secret).map((e) => e.key)
+    const entries = copyable.filter((e) => includeSecrets || !e.secret)
     const multiline = fileEntries.filter((e) => !e.inherited && e.value.includes('\n')).map((e) => e.key)
     const taken = entries.filter((e) => rowKeys.has(e.key)).map((e) => e.key)
-    if (taken.length > 0) {
+    const secrets = entries.filter((e) => e.secret).length
+    if (entries.length === 0) {
+      copyNote = kept.length > 0 ? `Nothing copied: secrets stay in the file (${kept.join(', ')}).` : 'Nothing to copy.'
+      return
+    }
+    if (taken.length > 0 || kept.length > 0 || secrets > 0) {
+      const parts: string[] = []
+      if (taken.length > 0) parts.push(`Replaces the value of ${taken.join(', ')} in the rows.`)
+      if (kept.length > 0) parts.push(`Secrets stay in the file: ${kept.join(', ')} (${plural(kept.length, 'value')}).`)
       const ok = await confirm.ask({
-        title: taken.length === 1 ? 'Replace a variable?' : `Replace ${taken.length} variables?`,
-        message: 'These rows already set a value. The values from the env file replace them.',
-        items: taken,
-        confirmLabel: 'Replace',
+        title: `Copy ${plural(entries.length, 'variable')} into rows?`,
+        message: parts.join(' '),
+        items: entries.map((e) => e.key),
+        warning: secrets > 0 ? `Stored in Berth's settings in plain text: ${plural(secrets, 'secret value')}.` : undefined,
+        confirmLabel: 'Copy',
+        tone: secrets > 0 ? 'danger' : 'primary',
       })
       if (!ok) return
     }
@@ -275,6 +289,7 @@
       else env.push({ key: e.key, value: e.value })
     }
     const notes: string[] = []
+    if (kept.length > 0) notes.push(`Left in the file: ${kept.join(', ')}.`)
     if (multiline.length > 0) notes.push(`Not copied, a row holds one line: ${multiline.join(', ')}.`)
     const filled = entries.filter((e) => e.interpolated).map((e) => e.key)
     if (filled.length > 0) notes.push(`Rows take values as written: compose no longer fills in $ in ${filled.join(', ')}.`)
@@ -553,8 +568,14 @@
               >
                 <Icon name="copy" size={13} />Copy into rows
               </button>
+              {#if fileEntries.some((e) => e.secret && !e.inherited)}
+                <label class="check"><input type="checkbox" bind:checked={includeSecrets} />Include secret values</label>
+              {/if}
               <span class="hint">Linked, not copied: compose reads the file again at every build and run.</span>
             </div>
+            {#if includeSecrets}
+              <span class="port-warning">Copied secrets are stored in plain text in Berth's settings; left in the file, they are not.</span>
+            {/if}
             {#if copyNote}<span class="port-warning">{copyNote}</span>{/if}
           {/if}
         {:else}
