@@ -35,7 +35,8 @@ the official Docker Go SDK.
   Dockerfile path; its ⋯ menu has Rebuild & restart (marked when the
   Dockerfile changed since the last build), Build image (the container
   keeps running; the menu then offers Restart to use the new image until
-  it is recreated), Edit run settings… and Remove….
+  it is recreated, or Restart to apply the new settings after run
+  settings were saved without a run), Edit run settings… and Remove….
 - Start, stop, restart and remove each container; Remove stopped for the list.
 - Filter by state (all, running, stopped) and search by name, image or port.
 - CPU and memory per container while the list is on screen; published ports
@@ -99,8 +100,10 @@ the official Docker Go SDK.
   never applied unasked. The form previews its variables, secrets hidden
   as on the Environment tab, marks the ones a row overrides (rows win, as
   `environment` beats `env_file`), and Copy into rows copies them into
-  rows. A file that is gone stops the run with its path and leads to the
-  run settings.
+  rows, leaving secrets in the file unless Include secret values is
+  ticked. A file that is gone stops the run with its path and leads to the
+  run settings. Show the command prints a secret-looking row as
+  `-e NAME`, without its value.
 - Ports are published on the IPv4 loopback (`127.0.0.1`) unless Publish
   on all interfaces is ticked: on Ubuntu Docker's own firewall rules
   bypass `ufw`, so a port on `0.0.0.0` is open to the network.

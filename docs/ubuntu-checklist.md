@@ -282,7 +282,14 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
       is clicked; a row `GREETING=row` marks the file's `GREETING`
       overridden and the row "overrides", and the container gets `row`
       (`docker exec berth-dev-app-app-1 env`). Copy into rows asks before
-      replacing `GREETING`. `scenarios.json` holds the path, no value.
+      replacing `GREETING` and says `DB_PASSWORD` stays in the file; with
+      Include secret values ticked it warns that the value is stored in
+      Berth's settings. `scenarios.json` holds the path, no value from the
+      file. With a row `API_TOKEN=x`, Show the command prints
+      `-e API_TOKEN`, without `x`.
+- [ ] Break the `.env` with `B="unclosed s3cret` on a line: the preview
+      names the line, and Build & Run says compose cannot use the env file,
+      with the line and no `s3cret` anywhere.
 - [ ] Rename the `.env` away and Rebuild & restart: a dialog names the
       path and Edit run settings… opens the form, where the × removes the
       link. Delete the `.env` afterwards.
@@ -295,7 +302,11 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
 - [ ] Change that Dockerfile, then ⋯ → Build image: the container keeps
       running, the panel ends with "Restart to use the new image", and the
       ⋯ menu shows that item in amber until it is clicked, which recreates
-      the container (`docker ps`: a new ID, created just now). Afterwards
+      the container (`docker ps`: a new ID, created just now). Then add a
+      row in Edit run settings… and Build only: the menu offers Restart to
+      apply the new settings, and after it `docker exec … env` shows the
+      row. Change the Dockerfile again: the card's primary is Build & Run
+      while the app is built but not running. Afterwards
       Remove… the app with its image, and the untagged image of the first
       build with `docker rmi <ID>` (`docker images --filter
       label=berth.app`).
@@ -320,10 +331,12 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
       Start and Remove… (with the image) still work. Delete `/tmp/gone`
       afterwards.
 - [ ] `~/.config/berth/scenarios.json` has `"version": 3` with `scenarios`
-      and `apps` (no `projects`), each app's `envFile` a path or empty, and
-      nothing was written into `testdata/dockerfile` (`git status`). A
-      version 2 file whose app had `"envFile": true` reads as the `.env`
-      next to its Dockerfile.
+      and `apps` (no `projects`), each app's `envFilePath` a path or empty
+      and no `envFile` key, and nothing was written into
+      `testdata/dockerfile` (`git status`). A version 2 file whose app had
+      `"envFile": true` reads as the `.env` next to its Dockerfile. Berth
+      0.2.1 opened on that version 3 file says it is from a newer Berth,
+      not that it is damaged.
 
 ## Tray
 
