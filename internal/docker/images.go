@@ -225,3 +225,20 @@ func orEmpty(s []string) []string {
 	}
 	return s
 }
+
+// LabelledImage returns the ID of image ref when it carries the label
+// key=value, and "" when there is no such image or it lacks the label: an
+// image of the same name built by someone else is not ref's to remove.
+func (s *Service) LabelledImage(ctx context.Context, ref, key, value string) (string, error) {
+	res, err := s.api.ImageInspect(ctx, ref)
+	if cerrdefs.IsNotFound(err) {
+		return "", nil
+	}
+	if err != nil {
+		return "", fmt.Errorf("inspect image %s: %w", ref, err)
+	}
+	if res.Config == nil || res.Config.Labels[key] != value {
+		return "", nil
+	}
+	return res.ID, nil
+}
