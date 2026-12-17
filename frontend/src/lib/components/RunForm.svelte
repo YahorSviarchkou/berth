@@ -222,8 +222,8 @@
         class:invalid={!!nameError}
         bind:value={name}
         oninput={() => (saveError = '')}
-        readonly={created}
-        title={created ? "Remove the app's containers to rename it" : undefined}
+        readonly={created || busy}
+        title={busy ? 'A run of this app is going' : created ? "Remove the app's containers to rename it" : undefined}
         autofocus={isNew}
         maxlength="63"
         spellcheck="false"
@@ -233,6 +233,8 @@
       <span id="run-name-hint" class:field-error={!!nameError} class:hint={!nameError}>
         {#if nameError}
           {nameError}
+        {:else if busy}
+          A run of this app is going: wait for it to end to change its settings.
         {:else if created}
           Remove the app's containers to rename it.
         {:else if normalized !== name}
@@ -289,7 +291,7 @@
         <span class="hint">
           {publishAll
             ? 'Other machines on the network can reach the ports.'
-            : 'Off: the ports listen on 127.0.0.1 only, so only this machine reaches them.'}
+            : 'Off: the ports listen on the IPv4 loopback (127.0.0.1) only, so only this machine reaches them.'}
         </span>
       </div>
 
@@ -414,7 +416,15 @@
     <div class="actions">
       <button type="button" class="btn" disabled={saving} onclick={close}>Cancel</button>
       {#if !isNew}
-        <button type="button" class="btn" disabled={saving} onclick={() => save(null)}>Save</button>
+        <button
+          type="button"
+          class="btn"
+          disabled={saving || busy}
+          title={busy ? 'A run of this app is going' : undefined}
+          onclick={() => save(null)}
+        >
+          Save
+        </button>
       {/if}
       <button
         type="submit"
