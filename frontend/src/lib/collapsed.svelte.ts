@@ -1,8 +1,6 @@
 import { SvelteSet } from 'svelte/reactivity'
 
-const storageKey = 'berth.collapsedGroups'
-
-function load(): string[] {
+function load(storageKey: string): string[] {
   try {
     const v: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]')
     return Array.isArray(v) ? v.filter((k): k is string => typeof k === 'string') : []
@@ -11,12 +9,16 @@ function load(): string[] {
   }
 }
 
-// The groups of the Containers screen the user collapsed, by group key, kept
-// in localStorage so they stay collapsed after a restart.
+// The groups the user collapsed, by group key, kept in localStorage so they
+// stay collapsed after a restart.
 // TODO(linux): check that localStorage survives a restart in WebKitGTK, where
 // the page is served from the wails:// scheme.
 class Collapsed {
-  private keys = new SvelteSet<string>(load())
+  private keys: SvelteSet<string>
+
+  constructor(private storageKey: string) {
+    this.keys = new SvelteSet<string>(load(storageKey))
+  }
 
   has(key: string): boolean {
     return this.keys.has(key)
@@ -32,11 +34,14 @@ class Collapsed {
     const seen = new Set(present)
     for (const k of [...this.keys]) if (!seen.has(k)) this.keys.delete(k)
     try {
-      localStorage.setItem(storageKey, JSON.stringify([...this.keys]))
+      localStorage.setItem(this.storageKey, JSON.stringify([...this.keys]))
     } catch {
       // Storage full or unavailable: the state still holds until a restart.
     }
   }
 }
 
-export const collapsed = new Collapsed()
+// The project groups of the Containers screen.
+export const collapsed = new Collapsed('berth.collapsedGroups')
+// The folder groups of the Projects screen's folder view, by path.
+export const collapsedFolders = new Collapsed('berth.collapsedFolders')

@@ -6,7 +6,10 @@
   listed: Up all for them is on Containers.
 -->
 <script lang="ts">
-  import type { Scenario } from '../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
+  import { untrack } from 'svelte'
+  import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
+  import type { Project } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
+  import type { AppView, Placement, Scenario } from '../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
   import AppMenu from '../lib/components/AppMenu.svelte'
   import GroupHeader from '../lib/components/GroupHeader.svelte'
   import Icon from '../lib/components/Icon.svelte'
@@ -15,7 +18,8 @@
   import Spinner from '../lib/components/Spinner.svelte'
   import { isRunning, publishedPorts } from '../lib/containers'
   import { docker } from '../lib/docker.svelte'
-  import { relativeTime } from '../lib/format'
+  import { collapsedFolders } from '../lib/collapsed.svelte'
+  import { abbreviateHome, relativeTime } from '../lib/format'
   import { projects } from '../lib/projects.svelte'
   import { scenarios, serviceStates } from '../lib/scenarios.svelte'
 
@@ -70,11 +74,146 @@
   }
 
   const upAllTitle = 'docker compose up -d: the services without a profile, and COMPOSE_PROFILES; stops nothing'
+
+  // Group by: Type lists compose projects, then Dockerfile apps; Folder
+  // puts both under the folder that holds their repository, then the
+  // repository. Remembered across restarts.
+  const groupByKey = 'berth.projectsGroupBy'
+  let groupBy = $state<'type' | 'folder'>(readGroupBy())
+  function readGroupBy(): 'type' | 'folder' {
+    try {
+      return localStorage.getItem(groupByKey) === 'folder' ? 'folder' : 'type'
+    } catch {
+      return 'type'
+    }
+  }
+  function setGroupBy(v: 'type' | 'folder') {
+    groupBy = v
+    try {
+      localStorage.setItem(groupByKey, v)
+    } catch {
+      // Unavailable storage: the choice holds until a restart.
+    }
+  }
+
+  type Item = { key: string; name: string; dir: string } & (
+    | { kind: 'compose'; project: Project }
+    | { kind: 'app'; app: AppView }
+  )
+
+  function parentOf(path: string): string {
+    const i = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
+    return i > 0 ? path.slice(0, i) : ''
+  }
+  function baseOf(path: string): string {
+    return path.slice(Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\')) + 1)
+  }
+
+  // A compose project's folder is its working dir, else its first file's;
+  // an app's is its build context.
+  const items = $derived<Item[]>([
+    ...composeProjects.map((p): Item => ({
+      kind: 'compose',
+      key: `c:${p.name}`,
+      name: p.name,
+      dir: p.workingDir || parentOf(p.configFiles?.[0] ?? ''),
+      project: p,
+    })),
+    ...projects.apps.map((a): Item => ({ kind: 'app', key: `a:${a.id}`, name: a.name, dir: a.context, app: a })),
+  ])
+
+  // Where Go placed each folder; asked for folders it has not placed yet,
+  // when the folder view shows and when the list changes.
+  let placements = $state<Record<string, Placement>>({})
+  $effect(() => {
+    if (groupBy !== 'folder') return
+    const known = untrack(() => placements)
+    const missing = [...new Set(items.map((i) => i.dir))].filter((d) => d && !(d in known))
+    if (missing.length === 0) return
+    App.ProjectFolders(missing)
+      .then((list) => {
+        const next = { ...placements }
+        for (const p of list ?? []) next[p.dir] = p
+        placements = next
+      })
+      .catch(() => {
+        // Unplaced folders go to Other rather than vanish.
+        const next = { ...placements }
+        for (const d of missing) next[d] = { dir: d, repo: '', parent: '', inRepo: false }
+        placements = next
+      })
+  })
+
+  type RepoGroup = { key: string; label: string; title: string; inRepo: boolean; items: Item[] }
+  type TopGroup = { key: string; label: string; title: string; repos: RepoGroup[]; items: Item[] }
+  const otherKey = 'other'
+
+  const tree = $derived.by((): TopGroup[] => {
+    const tops = new Map<string, TopGroup>()
+    const other: Item[] = []
+    for (const it of items) {
+      const pl = it.dir ? placements[it.dir] : undefined
+      if (it.dir && !pl) continue
+      if (!pl?.repo) {
+        other.push(it)
+        continue
+      }
+      const topKey = `p:${pl.parent}`
+      let top = tops.get(topKey)
+      if (!top) {
+        top = { key: topKey, label: abbreviateHome(pl.parent), title: pl.parent, repos: [], items: [] }
+        tops.set(topKey, top)
+      }
+      const repoKey = `r:${pl.repo}`
+      let repo = top.repos.find((r) => r.key === repoKey)
+      if (!repo) {
+        repo = { key: repoKey, label: baseOf(pl.repo), title: pl.repo, inRepo: pl.inRepo, items: [] }
+        top.repos.push(repo)
+      }
+      repo.items.push(it)
+      top.items.push(it)
+    }
+    const byName = (a: { name: string }, b: { name: string }) => a.name.localeCompare(b.name)
+    const out = [...tops.values()].sort((a, b) => a.title.localeCompare(b.title))
+    for (const top of out) {
+      top.repos.sort((a, b) => a.label.localeCompare(b.label))
+      for (const r of top.repos) r.items.sort(byName)
+    }
+    if (other.length > 0) {
+      other.sort(byName)
+      out.push({
+        key: otherKey,
+        label: 'Other',
+        title: 'Projects whose folder Berth does not know',
+        repos: [{ key: 'r:other', label: '', title: '', inRepo: false, items: other }],
+        items: other,
+      })
+    }
+    return out
+  })
+
+  function toggleFolder(key: string) {
+    const present = tree.flatMap((t) => [t.key, ...t.repos.map((r) => r.key)])
+    collapsedFolders.set([key], !collapsedFolders.has(key), present)
+  }
+
+  // "3 projects · 1 running"; how many run is unknown while Docker is down.
+  function countText(list: Item[]): string {
+    const n = `${list.length} ${list.length === 1 ? 'project' : 'projects'}`
+    if (offline) return n
+    const up = list.filter((it) => projectState(it.name).up > 0).length
+    return `${n} · ${up} running`
+  }
 </script>
 
 <div class="toolbar">
   <span class="muted lead">Everything Berth can start, also while nothing of it runs.</span>
   <div class="grow"></div>
+  <div class="segmented" role="group" aria-label="Group by">
+    <span class="seg-label">Group by</span>
+    <button class:on={groupBy === 'type'} aria-pressed={groupBy === 'type'} onclick={() => setGroupBy('type')}>Type</button>
+    <button class:on={groupBy === 'folder'} aria-pressed={groupBy === 'folder'} onclick={() => setGroupBy('folder')}>Folder</button>
+  </div>
   <button
     class="btn"
     disabled={offline || projects.opening}
@@ -124,10 +263,7 @@
     </div>
   {/if}
 
-  {#if composeProjects.length > 0}
-    <h2 class="kind">Compose projects · {composeProjects.length}</h2>
-  {/if}
-  {#each composeProjects as p (p.name)}
+  {#snippet composeCard(p: Project)}
     {@const busy = scenarios.busy(p.name)}
     {@const items = scenarios.of(p.name)}
     {@const st = projectState(p.name)}
@@ -200,12 +336,9 @@
         {/each}
       </div>
     </section>
-  {/each}
+  {/snippet}
 
-  {#if projects.apps.length > 0}
-    <h2 class="kind">Dockerfile apps · {projects.apps.length}</h2>
-  {/if}
-  {#each projects.apps as app (app.id)}
+  {#snippet appCard(app: AppView)}
     {@const st = projectState(app.name)}
     {@const busy = scenarios.busy(app.name)}
     {@const ports = appPorts(app.name)}
@@ -261,7 +394,66 @@
         </div>
       </div>
     </section>
-  {/each}
+  {/snippet}
+
+  {#if groupBy === 'type'}
+    {#if composeProjects.length > 0}
+      <h2 class="kind">Compose projects · {composeProjects.length}</h2>
+    {/if}
+    {#each composeProjects as p (p.name)}
+      {@render composeCard(p)}
+    {/each}
+
+    {#if projects.apps.length > 0}
+      <h2 class="kind">Dockerfile apps · {projects.apps.length}</h2>
+    {/if}
+    {#each projects.apps as app (app.id)}
+      {@render appCard(app)}
+    {/each}
+  {:else}
+    {#each tree as top (top.key)}
+      {@const topFolded = collapsedFolders.has(top.key)}
+      <div class="folder top">
+        <button class="folder-toggle" aria-expanded={!topFolded} onclick={() => toggleFolder(top.key)} title={top.title}>
+          <span class="chevron"><Icon name="chevron" size={14} /></span>
+          {#if top.key === otherKey}
+            <span class="folder-name">{top.label}</span>
+          {:else}
+            <span class="mono folder-path"><span class="ltr">{top.label}</span></span>
+          {/if}
+        </button>
+        <span class="muted small count-line">{countText(top.items)}</span>
+      </div>
+      {#if !topFolded}
+        {#each top.repos as repo (repo.key)}
+          {@const repoFolded = collapsedFolders.has(repo.key)}
+          <div class="repo">
+            {#if repo.label}
+              <div class="folder">
+                <button class="folder-toggle" aria-expanded={!repoFolded} onclick={() => toggleFolder(repo.key)} title={repo.title}>
+                  <span class="chevron"><Icon name="chevron" size={14} /></span>
+                  <span class="folder-name">{repo.label}</span>
+                </button>
+                {#if !repo.inRepo}<span class="badge grey tag" title="No .git above it: grouped by its folder">folder</span>{/if}
+                <span class="muted small count-line">{countText(repo.items)}</span>
+              </div>
+            {/if}
+            {#if !repoFolded || !repo.label}
+              <div class="items">
+                {#each repo.items as it (it.key)}
+                  {#if it.kind === 'compose'}
+                    {@render composeCard(it.project)}
+                  {:else}
+                    {@render appCard(it.app)}
+                  {/if}
+                {/each}
+              </div>
+            {/if}
+          </div>
+        {/each}
+      {/if}
+    {/each}
+  {/if}
 </main>
 
 <style>
@@ -419,5 +611,131 @@
 
   .stale {
     color: var(--warn-text);
+  }
+
+  .segmented {
+    display: inline-flex;
+    align-items: center;
+    height: 32px;
+    border: 1px solid var(--border-control);
+    border-radius: var(--radius-control);
+    overflow: hidden;
+    font-size: 12px;
+  }
+
+  .seg-label {
+    padding: 0 8px 0 10px;
+    color: var(--text-muted);
+  }
+
+  .segmented button {
+    height: 100%;
+    padding: 0 10px;
+    border: 0;
+    border-left: 1px solid var(--border-control);
+    background: transparent;
+    color: var(--text-secondary);
+    font: 500 12px var(--font-sans);
+    cursor: pointer;
+  }
+
+  .segmented button.on {
+    background: var(--bg-button-hover);
+    color: var(--text-strong);
+  }
+
+  .folder {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+
+  .folder.top {
+    margin-top: 4px;
+    padding-bottom: 6px;
+    border-bottom: 1px solid var(--border);
+  }
+
+  .folder-toggle {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    min-width: 0;
+    margin-left: -4px;
+    padding: 2px 6px 2px 2px;
+    border: 0;
+    border-radius: var(--radius-small);
+    background: transparent;
+    color: var(--text);
+    font: 600 13px var(--font-sans);
+    cursor: pointer;
+  }
+
+  .folder-toggle:hover {
+    background: var(--bg-hover);
+    color: var(--text-strong);
+  }
+
+  .chevron {
+    display: inline-flex;
+    flex: none;
+    color: var(--text-muted);
+    transition: transform 120ms ease;
+  }
+
+  .folder-toggle[aria-expanded='true'] .chevron {
+    transform: rotate(90deg);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .chevron {
+      transition: none;
+    }
+  }
+
+  /* Cut at the start, so the innermost folders stay in view. */
+  .folder-path {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    direction: rtl;
+    text-align: left;
+    font-weight: 500;
+    font-size: 12px;
+  }
+
+  .ltr {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+
+  .folder-name {
+    white-space: nowrap;
+  }
+
+  .count-line {
+    flex: none;
+    white-space: nowrap;
+  }
+
+  .small {
+    font-size: 12px;
+  }
+
+  .repo {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+    padding-left: 16px;
+  }
+
+  .items {
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+    padding-left: 18px;
+    border-left: 1px solid var(--border);
   }
 </style>
