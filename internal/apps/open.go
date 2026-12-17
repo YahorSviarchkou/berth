@@ -120,11 +120,16 @@ func SuggestEnvFile(path, home string) string {
 		home = filepath.Clean(home)
 	}
 	for dir := filepath.Dir(filepath.Clean(path)); ; {
+		// Home is never looked in, not even for a Dockerfile kept there:
+		// a .env in home holds the user's own secrets, not a project's.
+		if dir == home {
+			return ""
+		}
 		env := filepath.Join(dir, ".env")
 		if fi, err := os.Stat(env); err == nil && fi.Mode().IsRegular() {
 			return env
 		}
-		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil || dir == home {
+		if _, err := os.Stat(filepath.Join(dir, ".git")); err == nil {
 			return ""
 		}
 		parent := filepath.Dir(dir)

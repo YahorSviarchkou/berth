@@ -140,6 +140,10 @@ func TestSuggestEnvFile(t *testing.T) {
 	if got := SuggestEnvFile(df, home); got != want {
 		t.Errorf("beside the Dockerfile: %q, want %q", got, want)
 	}
+	// Not even for a Dockerfile in home itself.
+	if got := SuggestEnvFile(filepath.Join(home, "Dockerfile"), home); got != "" {
+		t.Errorf("Dockerfile in home: %q", got)
+	}
 	// A folder named .env is no env file.
 	other := filepath.Join(home, "other", "Dockerfile")
 	mkfile(t, other)
@@ -148,10 +152,6 @@ func TestSuggestEnvFile(t *testing.T) {
 	}
 	if got := SuggestEnvFile(other, home); got != "" {
 		t.Errorf("a .env folder: %q", got)
-	}
-	// A Dockerfile in home itself: its own folder is looked in.
-	if got := SuggestEnvFile(filepath.Join(home, "Dockerfile"), home); got != filepath.Join(home, ".env") {
-		t.Errorf("in home: %q", got)
 	}
 }
 
