@@ -1,11 +1,14 @@
 package apps
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -136,8 +139,8 @@ func TestSpec(t *testing.T) {
 	if svc["labels"].(map[string]any)[Label] != "id1" || b["labels"].(map[string]any)[Label] != "id1" {
 		t.Errorf("labels = %v, %v", svc["labels"], b["labels"])
 	}
-	if !reflect.DeepEqual(svc["ports"], []any{"8080:80/tcp", "53/udp"}) {
-		t.Errorf("ports = %v", svc["ports"])
+	if !reflect.DeepEqual(svc["ports"], []any{"127.0.0.1:8080:80/tcp", "127.0.0.1::53/udp"}) {
+		t.Errorf("ports = %v, want them on 127.0.0.1", svc["ports"])
 	}
 	if svc["environment"].(map[string]any)["PASS"] != "a$$b" {
 		t.Errorf("environment = %v", svc["environment"])
@@ -196,7 +199,7 @@ func TestCommand(t *testing.T) {
 		Volumes:   []Volume{{Kind: "bind", Source: "/src/web/data", Target: "/data", ReadOnly: true}},
 	}
 	want := "docker build -t web-app -f /src/web/Dockerfile --target prod --build-arg V=1 /src/web && \\\n" +
-		"  docker run -d --name web-app-1 --label berth.app=id1 -p 8080:80/tcp -e 'GREETING=hello world' " +
+		"  docker run -d --name web-app-1 --label berth.app=id1 -p 127.0.0.1:8080:80/tcp -e 'GREETING=hello world' " +
 		`-e 'Q=it'\''s' -v /src/web/data:/data:ro --restart always web-app`
 	if got := Command(a); got != want {
 		t.Errorf("Command =\n%s\nwant\n%s", got, want)
@@ -204,6 +207,27 @@ func TestCommand(t *testing.T) {
 	a.ID = ""
 	if got := Command(a); strings.Contains(got, "--label") {
 		t.Errorf("Command of an app without an ID labels it: %s", got)
+	}
+	a.PublishAll = true
+	if got := Command(a); !strings.Contains(got, " -p 8080:80/tcp ") {
+		t.Errorf("Command with PublishAll binds an address: %s", got)
+	}
+}
+
+func TestPortSpec(t *testing.T) {
+	for _, tt := range []struct {
+		p    Port
+		all  bool
+		want string
+	}{
+		{Port{Host: "8080", Container: "80", Protocol: "tcp"}, false, "127.0.0.1:8080:80/tcp"},
+		{Port{Container: "53", Protocol: "udp"}, false, "127.0.0.1::53/udp"},
+		{Port{Host: "8080", Container: "80", Protocol: "tcp"}, true, "8080:80/tcp"},
+		{Port{Container: "53", Protocol: "udp"}, true, "53/udp"},
+	} {
+		if got := portSpec(tt.p, tt.all); got != tt.want {
+			t.Errorf("portSpec(%+v, %v) = %s, want %s", tt.p, tt.all, got, tt.want)
+		}
 	}
 }
 
@@ -263,12 +287,20 @@ func TestPortWarnings(t *testing.T) {
 		{Host: "7000-7001", Container: "7000-7001", Protocol: "tcp"},
 	}
 	published := map[string]string{"8080/tcp": "web-1", "53/udp": "dns"}
-	var dialed []int
-	answers := func(p int) bool {
+	var (
+		mu     sync.Mutex
+		dialed []int
+	)
+	answers := func(_ context.Context, p int) bool {
+		mu.Lock()
+		defer mu.Unlock()
 		dialed = append(dialed, p)
-		return p == 5432 || p == 7001
+		return p == 5432 || p == 7001 || p == 3000
 	}
-	got := PortWarnings(ports, published, answers)
+	// The same port twice gives one warning; the app's own port, which its
+	// running container answers on, gives none.
+	ports = append(ports, Port{Host: "5432", Container: "5433", Protocol: "tcp"}, Port{Host: "3000", Container: "3000", Protocol: "tcp"})
+	got := PortWarnings(context.Background(), ports, published, map[string]bool{"3000/tcp": true}, answers)
 	want := []PortWarning{
 		{Port: "8080/tcp", Text: "Port 8080 is published by web-1"},
 		{Port: "5432/tcp", Text: "Something answers on port 5432"},
@@ -278,10 +310,12 @@ func TestPortWarnings(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("PortWarnings = %+v, want %+v", got, want)
 	}
+	slices.Sort(dialed)
 	if !reflect.DeepEqual(dialed, []int{5432, 7000, 7001}) {
-		t.Errorf("dialed %v; published ports and udp need no dial", dialed)
+		t.Errorf("dialed %v; published ports, udp and the app's own ports need no dial", dialed)
 	}
-	wide := PortWarnings([]Port{{Host: "1000-2000", Container: "1000-2000", Protocol: "tcp"}}, nil, func(int) bool { return true })
+	wide := PortWarnings(context.Background(), []Port{{Host: "1000-2000", Container: "1000-2000", Protocol: "tcp"}}, nil, nil,
+		func(context.Context, int) bool { return true })
 	if len(wide) != maxChecked {
 		t.Errorf("a wide range checked %d ports, want %d", len(wide), maxChecked)
 	}
@@ -336,5 +370,15 @@ func TestInspect(t *testing.T) {
 	}
 	if _, err := Inspect(dir); err == nil {
 		t.Error("Inspect read a folder")
+	}
+}
+
+func TestReadFileRefuses(t *testing.T) {
+	if _, err := ReadFile(t.TempDir()); err == nil || !strings.Contains(err.Error(), "is a folder") {
+		t.Errorf("a folder: err = %v", err)
+	}
+	// A device is no regular file; opening a FIFO would block.
+	if _, err := ReadFile(os.DevNull); err == nil || !strings.Contains(err.Error(), "not a regular file") {
+		t.Errorf("%s: err = %v", os.DevNull, err)
 	}
 }

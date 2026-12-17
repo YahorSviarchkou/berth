@@ -67,7 +67,7 @@ func Spec(a App) ([]byte, error) {
 		svc.Build.Args = pairs(a.BuildArgs)
 	}
 	for _, p := range a.Ports {
-		svc.Ports = append(svc.Ports, portSpec(p))
+		svc.Ports = append(svc.Ports, portSpec(p, a.PublishAll))
 	}
 	if len(a.Env) > 0 {
 		svc.Environment = pairs(a.Env)
@@ -120,13 +120,22 @@ func dockerfileRef(context, dockerfile string) string {
 	return filepath.ToSlash(rel)
 }
 
-func portSpec(p Port) string {
+// portSpec is the short syntax both compose and docker run -p read:
+// 127.0.0.1:8080:80/tcp, or 127.0.0.1::80/tcp to let Docker pick the host
+// port; without the address when the app publishes on every interface.
+func portSpec(p Port, all bool) string {
 	s := p.Container + "/" + p.Protocol
-	if p.Host != "" {
+	switch {
+	case !all:
+		s = loopback + ":" + p.Host + ":" + s
+	case p.Host != "":
 		s = p.Host + ":" + s
 	}
 	return s
 }
+
+// loopback is where an app publishes its ports unless PublishAll is set.
+const loopback = "127.0.0.1"
 
 // Command returns the docker build and docker run commands that do what
 // Berth's compose spec does, for the user to copy. Compose adds its own
@@ -147,7 +156,7 @@ func Command(a App) string {
 		r = append(r, "--label", Label+"="+a.ID)
 	}
 	for _, p := range a.Ports {
-		r = append(r, "-p", portSpec(p))
+		r = append(r, "-p", portSpec(p, a.PublishAll))
 	}
 	if a.EnvFile {
 		r = append(r, "--env-file", a.EnvFilePath())

@@ -36,9 +36,13 @@ type App struct {
 	// and "-".
 	Name string `json:"name"`
 	// Dockerfile and Context are absolute host paths.
-	Dockerfile string     `json:"dockerfile"`
-	Context    string     `json:"context"`
-	Ports      []Port     `json:"ports"`
+	Dockerfile string `json:"dockerfile"`
+	Context    string `json:"context"`
+	Ports      []Port `json:"ports"`
+	// PublishAll publishes the ports on every interface. Off, they are
+	// published on 127.0.0.1 only: on Ubuntu Docker's own iptables rules
+	// bypass ufw, so a port on 0.0.0.0 is open to the network.
+	PublishAll bool       `json:"publishAll"`
 	Env        []KeyValue `json:"env"`
 	// EnvFile passes the .env next to the Dockerfile to the container.
 	EnvFile   bool       `json:"envFile"`

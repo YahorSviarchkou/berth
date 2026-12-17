@@ -1,14 +1,17 @@
 package apps
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -46,21 +49,25 @@ func LooksLikeDockerfile(data []byte) bool {
 	return false
 }
 
-// ReadFile reads a file that may be a Dockerfile, refusing folders and
-// files too big to be one.
+// ReadFile reads a file that may be a Dockerfile, refusing folders, other
+// files that are not regular (a FIFO would block the open) and files too
+// big to be one.
 func ReadFile(path string) ([]byte, error) {
-	f, err := os.Open(path)
-	if err != nil {
-		return nil, fmt.Errorf("open %s: %w", path, err)
-	}
-	defer f.Close()
-	fi, err := f.Stat()
+	fi, err := os.Stat(path)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", path, err)
 	}
 	if fi.IsDir() {
 		return nil, fmt.Errorf("%s is a folder: choose a compose file or a Dockerfile", path)
 	}
+	if !fi.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s is not a regular file: choose a compose file or a Dockerfile", path)
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	defer f.Close()
 	data, err := io.ReadAll(io.LimitReader(f, maxDockerfile+1))
 	if err != nil {
 		return nil, fmt.Errorf("read %s: %w", path, err)
@@ -149,14 +156,21 @@ type PortWarning struct {
 }
 
 // maxChecked bounds the ports checked per call, so a wide range does not
-// make the form wait.
-const maxChecked = 64
+// make the form wait; maxDials bounds the dials in flight.
+const (
+	maxChecked = 64
+	maxDials   = 8
+)
 
-// PortWarnings checks the host ports of ports: published lists the host
-// ports running containers publish ("8080/tcp") with the container's name;
-// answers says whether something accepts a TCP connection on a port.
-func PortWarnings(ports []Port, published map[string]string, answers func(port int) bool) []PortWarning {
+// PortWarnings checks the host ports of ports, each port and protocol once:
+// published maps the host ports running containers publish ("8080/tcp") to
+// the container's name; own holds the ports the app's own containers
+// publish, which are neither reported nor dialled; answers says whether
+// something accepts a TCP connection on a port, and is called in parallel.
+func PortWarnings(ctx context.Context, ports []Port, published map[string]string, own map[string]bool, answers func(ctx context.Context, port int) bool) []PortWarning {
 	out := []PortWarning{}
+	seen := map[string]bool{}
+	var dial []int // indexes into out of the warnings answers decides
 	checked := 0
 	for _, p := range ports {
 		if p.Host == "" {
@@ -167,29 +181,56 @@ func PortWarnings(ports []Port, published map[string]string, answers func(port i
 			continue
 		}
 		for n := from; n <= to && checked < maxChecked; n++ {
-			checked++
 			key := strconv.Itoa(n) + "/" + p.Protocol
+			if seen[key] || own[key] {
+				continue
+			}
+			seen[key] = true
+			checked++
 			if c, ok := published[key]; ok {
 				out = append(out, PortWarning{Port: key, Text: fmt.Sprintf("Port %d is published by %s", n, c)})
 				continue
 			}
-			if p.Protocol == "tcp" && answers(n) {
-				out = append(out, PortWarning{Port: key, Text: fmt.Sprintf("Something answers on port %d", n)})
+			if p.Protocol == "tcp" {
+				dial = append(dial, len(out))
+				out = append(out, PortWarning{Port: key})
 			}
 		}
 	}
-	return out
+
+	var wg sync.WaitGroup
+	sem := make(chan struct{}, maxDials)
+	for _, i := range dial {
+		n, _ := strconv.Atoi(strings.TrimSuffix(out[i].Port, "/tcp"))
+		wg.Add(1)
+		sem <- struct{}{}
+		go func() {
+			defer wg.Done()
+			defer func() { <-sem }()
+			if answers(ctx, n) {
+				out[i].Text = fmt.Sprintf("Something answers on port %d", n)
+			}
+		}()
+	}
+	wg.Wait()
+	return slices.DeleteFunc(out, func(w PortWarning) bool { return w.Text == "" })
 }
 
 // Answers reports whether something on this machine accepts a TCP
-// connection on port. It only dials 127.0.0.1, briefly, and never listens.
-func Answers(port int) bool {
-	conn, err := net.DialTimeout("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)), 300*time.Millisecond)
-	if err != nil {
-		return false
+// connection on port, on 127.0.0.1 or [::1]. It only dials, briefly, and
+// never listens.
+func Answers(ctx context.Context, port int) bool {
+	ctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+	defer cancel()
+	var d net.Dialer
+	for _, host := range []string{"127.0.0.1", "::1"} {
+		conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+		if err == nil {
+			_ = conn.Close()
+			return true
+		}
 	}
-	_ = conn.Close()
-	return true
+	return false
 }
 
 // ErrNotFound means no app has the given ID.
