@@ -131,8 +131,20 @@ func TestRunAppIntegration(t *testing.T) {
 		}
 		return compose.Group{}, docker.Container{}, false
 	}
+	// The list can trail a stop or start that has already returned (seen on
+	// Docker 28 on CI), so wait briefly for the state instead of reading once.
+	waitState := func(want string) string {
+		t.Helper()
+		_, c, _ := find()
+		for deadline := time.Now().Add(10 * time.Second); c.State != want && time.Now().Before(deadline); {
+			time.Sleep(100 * time.Millisecond)
+			_, c, _ = find()
+		}
+		return c.State
+	}
 
 	run(AppUp)
+	waitState("running")
 	g, c, ok := find()
 	if !ok || c.State != "running" {
 		t.Fatalf("no running container after Build & Run: %+v", c)
@@ -167,6 +179,7 @@ func TestRunAppIntegration(t *testing.T) {
 	}
 
 	run(AppRebuild)
+	waitState("running")
 	if _, c2, ok := find(); !ok || c2.ID == c.ID || c2.State != "running" {
 		t.Errorf("Rebuild & restart did not recreate the container: %+v", c2)
 	}
@@ -176,12 +189,12 @@ func TestRunAppIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	run(AppStop)
-	if _, c, _ := find(); c.State != "exited" {
-		t.Errorf("after Stop: %s", c.State)
+	if st := waitState("exited"); st != "exited" {
+		t.Errorf("after Stop: %s", st)
 	}
 	run(AppStart)
-	if _, c, _ := find(); c.State != "running" {
-		t.Errorf("after Start: %s", c.State)
+	if st := waitState("running"); st != "running" {
+		t.Errorf("after Start: %s", st)
 	}
 
 	res, err := l.AppResources(ctx, a.ID)
