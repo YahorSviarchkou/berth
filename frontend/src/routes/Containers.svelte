@@ -29,7 +29,6 @@
   let query = $state('')
   const busy = new SvelteSet<string>()
 
-  // The list stats refresh runs only while this screen is visible.
   // Show in Containers from the Projects screen: the group comes into view
   // once the list has drawn it.
   $effect(() => {
@@ -41,6 +40,7 @@
     })
   })
 
+  // The list stats refresh runs only while this screen is visible.
   $effect(() => {
     void attempt(() => App.WatchListStats(true))
     const off = docker.onResume(() => void attempt(() => App.WatchListStats(true)))
