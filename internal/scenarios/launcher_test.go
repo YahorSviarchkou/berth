@@ -589,6 +589,37 @@ func TestLauncherBuildOnlyThenRun(t *testing.T) {
 		t.Errorf("AppImage after recreating = %+v", img)
 	}
 
+	// New settings saved and built while the container runs: same image,
+	// but the container carries the old settings stamp.
+	old, err := apps.SettingsStamp(web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	d.containers[0].Labels[apps.SettingsLabel] = old
+	if img, _ := l.AppImage(context.Background(), web.ID); img.SettingsChanged {
+		t.Errorf("AppImage with current settings = %+v", img)
+	}
+	changed := web
+	changed.Env = []apps.KeyValue{{Key: "MODE", Value: "prod"}}
+	if _, err := l.SaveApp(context.Background(), changed); err != nil {
+		t.Fatal(err)
+	}
+	rec.lines = nil
+	if _, err := l.RunApp(context.Background(), web.ID, AppBuild); err != nil {
+		t.Fatal(err)
+	}
+	if done := rec.wait(t); done.Error != "" || !slices.ContainsFunc(rec.lines, func(l string) bool { return strings.Contains(l, "Restart to apply them") }) {
+		t.Errorf("build with new settings: %+v, lines %q", done, rec.lines)
+	}
+	if img, _ := l.AppImage(context.Background(), web.ID); !img.SettingsChanged || img.Outdated {
+		t.Errorf("AppImage after new settings = %+v, want settings changed", img)
+	}
+	// A container from before the label is taken as current.
+	delete(d.containers[0].Labels, apps.SettingsLabel)
+	if img, _ := l.AppImage(context.Background(), web.ID); img.SettingsChanged {
+		t.Errorf("AppImage without the label = %+v", img)
+	}
+
 	// Remove… of the container and the image, keeping the settings.
 	d.res = docker.ProjectResources{Containers: []docker.ProjectContainer{{ID: "c1", Name: "web-app-1"}}}
 	if _, err := l.RemoveApp(context.Background(), web.ID, AppRemoval{ContainerIDs: []string{"c1"}, RemoveImage: true}); err != nil {

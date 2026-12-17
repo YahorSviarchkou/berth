@@ -396,6 +396,8 @@ func (l *Launcher) RunApp(ctx context.Context, id, action string) (Run, error) {
 			if action == AppBuild {
 				if img, err := l.appImage(ctx, a); err == nil && img.Outdated {
 					line("The container still runs the previous image: Restart to use the new image, in the ⋯ menu")
+				} else if err == nil && img.SettingsChanged {
+					line("The container still runs with the previous settings: Restart to apply them, in the ⋯ menu")
 				}
 			}
 			return nil
@@ -425,6 +427,11 @@ type AppImage struct {
 	// build replaced the image after the container was created, and the
 	// container needs recreating to use it.
 	Outdated bool `json:"outdated"`
+	// SettingsChanged says a container of the app was created with other
+	// run settings than the saved ones (apps.SettingsLabel), as after
+	// Build only with new settings. A container from before Berth set the
+	// label counts as current.
+	SettingsChanged bool `json:"settingsChanged"`
 }
 
 // AppImage looks up the image of app id and whether its containers run it.
@@ -445,10 +452,17 @@ func (l *Launcher) appImage(ctx context.Context, a apps.App) (AppImage, error) {
 	if err != nil {
 		return AppImage{}, err
 	}
+	stamp, err := apps.SettingsStamp(a)
+	if err != nil {
+		return AppImage{}, err
+	}
 	out := AppImage{ID: id}
 	for _, c := range appContainers(cs, a) {
 		if c.ImageID != "" && strings.TrimPrefix(c.ImageID, "sha256:") != strings.TrimPrefix(id, "sha256:") {
 			out.Outdated = true
+		}
+		if s := c.Labels[apps.SettingsLabel]; s != "" && s != stamp {
+			out.SettingsChanged = true
 		}
 	}
 	return out, nil
