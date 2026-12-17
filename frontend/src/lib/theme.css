@@ -17,6 +17,12 @@
   --bg-code: #101214;
   --bg-selected: #1d2633;
   --bg-danger: #3a1f22;
+  /* The selected segment of a switch: the border keeps 3.5:1 against the
+     track (--bg-input), so the choice does not rest on the fill alone. */
+  --bg-segment-on: #30363d;
+  --border-segment-on: #6b727c;
+  /* Hover on the other segments stays well below the selected fill. */
+  --bg-segment-hover: #212429;
 
   --border: #23272c;
   --border-table: #262a30;
@@ -311,6 +317,60 @@ button {
 .sib:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text-strong);
+}
+
+/* Segmented switch: one choice out of a few, as toggle buttons on a track
+   (the state filters, Group by, Build & Run | Build only). Its caption, if
+   any, sits outside the frame, so the frame holds only what can be chosen. */
+
+.segmented {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+  height: 32px;
+  box-sizing: border-box;
+  padding: 2px;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-control);
+  background: var(--bg-input);
+}
+
+.segmented.large {
+  height: 34px;
+}
+
+.segmented.small {
+  height: 28px;
+}
+
+.segmented button {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0 10px;
+  border: 1px solid transparent;
+  border-radius: var(--radius-badge);
+  background: transparent;
+  color: var(--text-muted);
+  font: 500 12px var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.segmented button:hover:not(.on) {
+  background: var(--bg-segment-hover);
+  color: var(--text);
+}
+
+.segmented button.on {
+  background: var(--bg-segment-on);
+  border-color: var(--border-segment-on);
+  color: var(--text-strong);
+}
+
+.segmented button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 /* Toolbar of a list screen */

@@ -699,7 +699,7 @@
 
     <details class="command" bind:open={showCommand}>
       <summary>Show the command</summary>
-      <div class="segmented" role="group" aria-label="Which command">
+      <div class="segmented small" role="group" aria-label="Which command">
         <button type="button" class:on={!buildOnlyCommand} aria-pressed={!buildOnlyCommand} onclick={() => (buildOnlyCommand = false)}>
           Build & Run
         </button>
@@ -1045,25 +1045,6 @@
   }
 
   .segmented {
-    display: inline-flex;
     margin-bottom: 8px;
-    border: 1px solid var(--border-control);
-    border-radius: var(--radius-control);
-    overflow: hidden;
-  }
-
-  .segmented button {
-    height: 26px;
-    padding: 0 10px;
-    border: 0;
-    background: transparent;
-    color: var(--text-secondary);
-    font: 12px var(--font-sans);
-    cursor: pointer;
-  }
-
-  .segmented button.on {
-    background: var(--bg-button-hover);
-    color: var(--text-strong);
   }
 </style>
