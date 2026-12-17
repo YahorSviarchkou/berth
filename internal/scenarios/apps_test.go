@@ -132,6 +132,32 @@ func TestRunAppSharesTheProjectLock(t *testing.T) {
 	rec.wait(t)
 }
 
+// A build of an app blocks a run of the same app under another name: a
+// rename must not build beside the old build.
+func TestRunAppKeyedByID(t *testing.T) {
+	f := &fakeCompose{block: true, started: make(chan struct{})}
+	r, rec := newRunner(t, f)
+	web := dockerApp(t, "web")
+	run, err := r.RunApp(web, AppRun{Action: AppUp})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-f.started
+	if !r.AppBusy(web.ID) || r.AppBusy("other") || r.AppBusy("") {
+		t.Errorf("AppBusy: %v for the app, %v for another", r.AppBusy(web.ID), r.AppBusy("other"))
+	}
+	renamed := web
+	renamed.Name = "shop"
+	if _, err := r.RunApp(renamed, AppRun{Action: AppUp}); err == nil || !strings.Contains(err.Error(), "web is busy") {
+		t.Errorf("a run under the new name: err = %v", err)
+	}
+	r.Cancel(run.ID)
+	rec.wait(t)
+	if r.AppBusy(web.ID) {
+		t.Error("the app is busy after its run ended")
+	}
+}
+
 // An early version 2 file kept compose projects opened with Open…; they
 // are ignored, and the next write drops them.
 func TestStoreDropsOpenedProjects(t *testing.T) {

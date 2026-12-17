@@ -179,8 +179,29 @@ func (r *Runner) Shutdown() {
 	}
 }
 
+// AppBusy reports whether a run of Dockerfile app id is going, under
+// whatever name it started.
+func (r *Runner) AppBusy(id string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.appRun(id) != nil
+}
+
+func (r *Runner) appRun(id string) *active {
+	if id == "" {
+		return nil
+	}
+	for _, a := range r.byProject {
+		if a.run.AppID == id {
+			return a
+		}
+	}
+	return nil
+}
+
 // start starts run, whose ID it fills in, unless its project has a run
-// going.
+// going, or for an app run, the app has one under another name: a renamed
+// app must not build beside the build of its old name.
 func (r *Runner) start(run Run, steps func(ctx context.Context, line func(string)) error) (Run, error) {
 	project := run.Project
 	r.mu.Lock()
@@ -191,6 +212,10 @@ func (r *Runner) start(run Run, steps func(ctx context.Context, line func(string
 	if a := r.byProject[project]; a != nil {
 		r.mu.Unlock()
 		return Run{}, fmt.Errorf("%s is busy with another run: wait for it or cancel it", project)
+	}
+	if a := r.appRun(run.AppID); a != nil {
+		r.mu.Unlock()
+		return Run{}, fmt.Errorf("%s is busy with another run: wait for it or cancel it", a.run.Project)
 	}
 	r.next++
 	ctx, cancel := context.WithCancel(r.ctx)
