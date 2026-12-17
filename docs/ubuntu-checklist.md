@@ -56,7 +56,9 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
 - [ ] Stop Docker with its socket, so nothing restarts it behind Berth's
       back: `sudo systemctl stop docker.socket docker.service`. Berth shows
       the "Docker is not running" screen, without a crash or a spinner
-      that never ends.
+      that never ends. Projects still lists the scenarios and apps, says
+      Docker is not connected, and its runs, menus, Open… and New
+      scenario… are disabled with that reason.
 - [ ] `sudo systemctl start docker`, then Try again (or wait): Berth
       recovers and lists the containers again, and live updates work
       (start or stop a container from a terminal).
@@ -255,7 +257,13 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
       `0.0.0.0:18081`.
 - [ ] Edit run settings… of the running app: no warning for its own port
       `18081`; the name is read-only and says to remove the containers to
-      rename it.
+      rename it. During a Rebuild & restart the name and Save are disabled
+      and say a run is going.
+- [ ] Add the volume `berth-dev-data` → `/data` under Advanced, Save &
+      rebuild, then Remove… from Containers without ticking the volumes.
+      Edit run settings… refuses a new name and names `volume
+      berth-dev-data`; after `docker volume rm berth-dev-data` the rename
+      saves.
 - [ ] `touch testdata/dockerfile/Dockerfile`, then open the app's ⋯:
       Rebuild & restart says the Dockerfile changed; run it, the container
       is recreated and the hint is gone on the next open.
@@ -268,6 +276,10 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
       network, and offers "Also delete the image" only while the image is
       there; ticked, `berth-dev-app-app` goes too. From Projects the app is
       gone from the list; from Containers its settings stay on Projects.
+      With `docker run -d --name berth-dev-user berth-dev-app-app` beside
+      it, the dialog says the image stays because berth-dev-user uses it,
+      and the app is still removed (remove berth-dev-user and the image
+      afterwards).
 - [ ] Copy `testdata/dockerfile` to `/tmp/berth-dev-moved`, Build & Run it
       as `berth-dev-moved`, then `mv /tmp/berth-dev-moved /tmp/gone`: Stop,
       Start and Remove… (with the image) still work. Delete `/tmp/gone`

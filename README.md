@@ -87,16 +87,21 @@ the official Docker Go SDK.
   and interpolates), volumes, build args, the target stage, the restart
   policy and Publish on all interfaces. Show the command gives the matching
   `docker build … && docker run …` to copy.
-- Ports are published on `127.0.0.1` unless Publish on all interfaces is
-  ticked: on Ubuntu Docker's own firewall rules bypass `ufw`, so a port on
-  `0.0.0.0` is open to the network.
+- Ports are published on the IPv4 loopback (`127.0.0.1`) unless Publish
+  on all interfaces is ticked: on Ubuntu Docker's own firewall rules
+  bypass `ufw`, so a port on `0.0.0.0` is open to the network.
 - Build & Run builds the image and starts the container as a one-service
   compose project: Berth passes the spec to `docker compose` on stdin and
   writes no file into your project. The run settings live in
   `~/.config/berth/scenarios.json`. Start, Stop and Remove… go through the
   Docker API, so they work after the build folder moved; Remove… deletes
-  exactly what it lists, and the image when ticked. An app is renamed only
-  while it has no containers.
+  exactly what it lists, and the image's name when ticked (`docker rmi
+  <name>-app`, without force). An image another container uses stays, and
+  the dialog says so first. Settings wait while a run of the app goes on,
+  and an app is renamed only once its old name has no containers,
+  networks, named volumes or image left.
+- With Docker down the Projects screen still lists the scenarios and apps;
+  runs and Open… wait for Docker.
 
 **Scenarios**
 
