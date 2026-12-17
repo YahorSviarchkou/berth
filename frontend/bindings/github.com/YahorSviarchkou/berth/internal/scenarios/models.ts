@@ -27,6 +27,14 @@ export interface AppImage {
      * container needs recreating to use it.
      */
     "outdated": boolean;
+
+    /**
+     * SettingsChanged says a container of the app was created with other
+     * run settings than the saved ones (apps.SettingsLabel), as after
+     * Build only with new settings. A container from before Berth set the
+     * label counts as current.
+     */
+    "settingsChanged": boolean;
 }
 
 /**

@@ -211,8 +211,9 @@
     {@const ports = appPorts(app.name)}
     <!-- Built with Build only, or its container removed: the image waits to run. -->
     {@const builtOnly = !offline && st.total === 0 && !!app.builtAt}
-    <!-- One primary action that follows the state, as on Containers; the rest is in the menu. -->
-    {@const primary = builtOnly
+    <!-- One primary action that follows the state, as on Containers; the rest is in the menu.
+         A Dockerfile changed since the build is built again rather than run as it was. -->
+    {@const primary = builtOnly && !app.stale
       ? { label: 'Run', icon: 'play' as const, action: 'app-run' as const, title: 'Create and start the container from the built image, without building' }
       : st.total === 0
         ? { label: 'Build & Run', icon: 'build' as const, action: 'app-up' as const, title: 'Build the image and start the container' }

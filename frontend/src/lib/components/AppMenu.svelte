@@ -46,8 +46,10 @@
   const runBusy = $derived(scenarios.busy(name))
   const active = $derived(scenarios.activeRun(name))
   let stale = $state(false)
-  // Build image made a new image the container does not run yet.
+  // Build image made a new image the container does not run yet, or the
+  // saved run settings differ from the container's.
   let outdated = $state(false)
+  let settingsChanged = $state(false)
 
   function pick(disabled: boolean, close: () => void, fn: () => void) {
     if (disabled) return
@@ -58,13 +60,17 @@
   async function onopen() {
     stale = false
     outdated = false
+    settingsChanged = false
     if (!app || !created) return
     const id = app.id
     const [s, img] = await Promise.allSettled([App.AppStale(id), App.AppImage(id)])
     // A missing Dockerfile shows when the rebuild runs; an image that
     // cannot be read, when the run does.
     if (s.status === 'fulfilled') stale = s.value
-    if (img.status === 'fulfilled') outdated = img.value.outdated
+    if (img.status === 'fulfilled') {
+      outdated = img.value.outdated
+      settingsChanged = img.value.settingsChanged
+    }
   }
 
   const missing = 'Berth has no run settings for this app any more'
@@ -95,17 +101,17 @@
         <span class="lead"><Icon name="restart" size={13} /></span>Restart
       </button>
     {/if}
-    {#if created && outdated}
+    {#if created && (outdated || settingsChanged)}
       <button
         class="menu-item stale"
         aria-disabled={!app || runBusy}
-        title={!app ? missing : runBusy ? 'A run of this app is going' : 'Recreate the container from the newest image, without building'}
+        title={!app ? missing : runBusy ? 'A run of this app is going' : 'Recreate the container from the newest image and the saved settings, without building'}
         onclick={() => pick(!app || runBusy, close, () => app && projects.run(app, 'app-run'))}
       >
         <span class="lead"><Icon name="restart" size={13} /></span>
         <span class="text">
-          Restart to use the new image
-          <span class="hint">The container runs an older build</span>
+          {outdated ? 'Restart to use the new image' : 'Restart to apply the new settings'}
+          <span class="hint">{outdated ? 'The container runs an older build' : 'The container runs with the previous run settings'}</span>
         </span>
       </button>
     {/if}
