@@ -1,6 +1,8 @@
 package apps
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"github.com/YahorSviarchkou/berth/internal/docker"
@@ -8,9 +10,9 @@ import (
 	"strings"
 )
 
-// spec is the compose file of an app. JSON is YAML, so compose reads it
+// composeFile is the compose file of an app. JSON is YAML, so compose reads it
 // as it is; the json package quotes every value.
-type spec struct {
+type composeFile struct {
 	Name     string                 `json:"name"`
 	Services map[string]service     `json:"services"`
 	Volumes  map[string]namedVolume `json:"volumes,omitempty"`
@@ -48,9 +50,35 @@ type namedVolume struct {
 }
 
 // Spec returns the compose file that builds and runs a: one service, the
-// berth.app label on its container and image, every value escaped so
-// compose interpolates nothing. a must be normalized.
+// berth.app label on its container and image and the settings stamp on
+// its container, every value escaped so compose interpolates nothing. a
+// must be normalized.
 func Spec(a App) ([]byte, error) {
+	data, err := spec(a, "")
+	if err != nil {
+		return nil, err
+	}
+	return spec(a, stamp(data))
+}
+
+// SettingsStamp is a short hash of everything Berth passes compose for a:
+// a container whose SettingsLabel differs was created with other settings.
+func SettingsStamp(a App) (string, error) {
+	data, err := spec(a, "")
+	if err != nil {
+		return "", err
+	}
+	return stamp(data), nil
+}
+
+func stamp(spec []byte) string {
+	sum := sha256.Sum256(spec)
+	return hex.EncodeToString(sum[:8])
+}
+
+// spec writes the compose file, with the settings stamp on the container
+// when settings is set.
+func spec(a App, settings string) ([]byte, error) {
 	labels := map[string]string{Label: esc(a.ID)}
 	svc := service{
 		Build: build{
@@ -60,6 +88,9 @@ func Spec(a App) ([]byte, error) {
 			Labels:     labels,
 		},
 		Labels: labels,
+	}
+	if settings != "" {
+		svc.Labels = map[string]string{Label: esc(a.ID), SettingsLabel: settings}
 	}
 	if a.Restart != "no" {
 		svc.Restart = a.Restart
@@ -87,7 +118,7 @@ func Spec(a App) ([]byte, error) {
 		}
 		svc.Volumes = append(svc.Volumes, m)
 	}
-	data, err := json.MarshalIndent(spec{
+	data, err := json.MarshalIndent(composeFile{
 		Name:     a.Name,
 		Services: map[string]service{Service: svc},
 		Volumes:  named,

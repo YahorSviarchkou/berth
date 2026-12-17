@@ -482,3 +482,36 @@ func TestFindDockerfilesReadsWithinBudget(t *testing.T) {
 		}
 	}
 }
+
+// The container carries a stamp of the settings, which follows any change
+// of them and not the stamp's own presence.
+func TestSettingsStamp(t *testing.T) {
+	a := App{ID: "id1", Name: "web", Dockerfile: "/src/web/Dockerfile", Context: "/src/web", Restart: "no"}
+	first, err := SettingsStamp(a)
+	if err != nil || len(first) != 16 {
+		t.Fatalf("stamp = %q, %v", first, err)
+	}
+	data, err := Spec(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct {
+		Services map[string]struct {
+			Labels map[string]string `json:"labels"`
+			Build  struct {
+				Labels map[string]string `json:"labels"`
+			} `json:"build"`
+		} `json:"services"`
+	}
+	if err := json.Unmarshal(data, &f); err != nil {
+		t.Fatal(err)
+	}
+	svc := f.Services[Service]
+	if svc.Labels[SettingsLabel] != first || svc.Build.Labels[SettingsLabel] != "" {
+		t.Errorf("labels = %v, build labels = %v, want the stamp %s on the container only", svc.Labels, svc.Build.Labels, first)
+	}
+	a.Env = []KeyValue{{Key: "MODE", Value: "prod"}}
+	if again, _ := SettingsStamp(a); again == first {
+		t.Error("the stamp did not change with the environment")
+	}
+}

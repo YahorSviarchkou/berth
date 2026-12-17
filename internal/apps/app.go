@@ -22,6 +22,11 @@ import (
 // ID, so Berth tells its apps from compose projects.
 const Label = "berth.app"
 
+// SettingsLabel carries, on an app's container, the stamp of the settings
+// it was created with (SettingsStamp), so Berth can tell a container that
+// a restart would change.
+const SettingsLabel = "berth.app.settings"
+
 // Service is the name of the app's one service in its compose spec; its
 // container is <name>-app-1 and its image <name>-app.
 const Service = "app"
