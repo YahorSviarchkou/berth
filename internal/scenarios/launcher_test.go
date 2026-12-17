@@ -3,6 +3,7 @@ package scenarios
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -10,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	cerrdefs "github.com/containerd/errdefs"
 
 	"github.com/YahorSviarchkou/berth/internal/apps"
 	"github.com/YahorSviarchkou/berth/internal/compose"
@@ -23,6 +26,9 @@ type fakeDocker struct {
 	res        docker.ProjectResources
 	// images maps an image ref to its ID and berth.app label.
 	images map[string][2]string
+	// gone are containers that vanish before a start or stop reaches them.
+	gone   map[string]bool
+	rmiErr error
 	calls  []string
 }
 
@@ -33,7 +39,9 @@ func (f *fakeDocker) record(s string) {
 }
 
 func (f *fakeDocker) Containers(context.Context) ([]docker.Container, error) {
-	return f.containers, nil
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return slices.Clone(f.containers), nil
 }
 
 func (f *fakeDocker) ProjectResources(_ context.Context, project string) (docker.ProjectResources, error) {
@@ -46,6 +54,9 @@ func (f *fakeDocker) ProjectResources(_ context.Context, project string) (docker
 
 func (f *fakeDocker) RemoveProject(_ context.Context, cs, ns, vs []string) error {
 	f.record("remove " + strings.Join(cs, ",") + " | " + strings.Join(ns, ",") + " | " + strings.Join(vs, ","))
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.containers = slices.DeleteFunc(f.containers, func(c docker.Container) bool { return slices.Contains(cs, c.ID) })
 	return nil
 }
 
@@ -57,18 +68,27 @@ func (f *fakeDocker) LabelledImage(_ context.Context, ref, key, value string) (s
 	return img[0], nil
 }
 
-func (f *fakeDocker) RemoveImage(_ context.Context, id string) error {
-	f.record("rmi " + id)
-	return nil
+func (f *fakeDocker) RemoveImageRef(_ context.Context, ref, id string) error {
+	f.record("rmi " + ref + " " + id)
+	return f.rmiErr
 }
 
 func (f *fakeDocker) Start(_ context.Context, id string) error {
-	f.record("start " + id)
-	return nil
+	return f.act("start", id)
 }
 
 func (f *fakeDocker) Stop(_ context.Context, id string) error {
-	f.record("stop " + id)
+	return f.act("stop", id)
+}
+
+func (f *fakeDocker) act(verb, id string) error {
+	if f.gone[id] {
+		return fmt.Errorf("%s %s: %w", verb, id, cerrdefs.ErrNotFound)
+	}
+	f.record(verb + " " + id)
+	if id == "broken" {
+		return fmt.Errorf("%s %s: boom", verb, id)
+	}
 	return nil
 }
 
@@ -99,8 +119,13 @@ func appContainer(id, name, app, project, state string, ports ...docker.Port) do
 
 func newLauncher(t *testing.T, d *fakeDocker, files *fakeFiles) (*Launcher, *Store, *recorder) {
 	t.Helper()
+	return newLauncherWith(t, d, files, &fakeCompose{})
+}
+
+func newLauncherWith(t *testing.T, d *fakeDocker, files *fakeFiles, c *fakeCompose) (*Launcher, *Store, *recorder) {
+	t.Helper()
 	s, _ := newTestStore(t)
-	r, rec := newRunner(t, &fakeCompose{})
+	r, rec := newRunner(t, c)
 	l := NewLauncher(s, r, files, d)
 	l.answers = func(context.Context, int) bool { return false }
 	return l, s, rec
@@ -134,9 +159,49 @@ func TestLauncherRenameNeedsNoContainers(t *testing.T) {
 	if _, err := l.SaveApp(context.Background(), edited); err != nil {
 		t.Errorf("edit with a container: %v", err)
 	}
+	// The old project's network, named volume and image would be orphaned.
 	d.containers = nil
+	d.res = docker.ProjectResources{
+		Networks: []docker.ProjectNetwork{{ID: "n1", Name: "web_default"}},
+		Volumes:  []docker.ProjectVolume{{Name: "web-data"}, {Name: strings.Repeat("a", 64), Anonymous: true}},
+	}
+	d.images = map[string][2]string{"web-app": {"sha256:img", web.ID}}
+	_, err := l.SaveApp(context.Background(), renamed)
+	if err == nil || !strings.Contains(err.Error(), "network web_default, volume web-data, image web-app") {
+		t.Errorf("rename with leftovers: err = %v", err)
+	}
+	d.res = docker.ProjectResources{}
+	d.images = nil
 	if got, err := l.SaveApp(context.Background(), renamed); err != nil || got.Name != "shop" {
 		t.Errorf("rename without containers = %+v, %v", got, err)
+	}
+}
+
+// Nothing of an app saves while a run of it is going: a rename would let a
+// second build run beside the first, and the run uses the old settings.
+func TestLauncherSaveWaitsForTheRun(t *testing.T) {
+	c := &fakeCompose{block: true, started: make(chan struct{})}
+	l, s, rec := newLauncherWith(t, &fakeDocker{}, &fakeFiles{}, c)
+	web := savedApp(t, s, "web")
+	run, err := l.RunApp(context.Background(), web.ID, AppUp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-c.started
+	for _, change := range []func(*apps.App){
+		func(a *apps.App) { a.Name = "shop" },
+		func(a *apps.App) { a.Restart = "always" },
+	} {
+		a := web
+		change(&a)
+		if _, err := l.SaveApp(context.Background(), a); err == nil || !strings.Contains(err.Error(), "a run of web is going") {
+			t.Errorf("save during a build: err = %v", err)
+		}
+	}
+	l.runner.Cancel(run.ID)
+	rec.wait(t)
+	if _, err := l.SaveApp(context.Background(), web); err != nil {
+		t.Errorf("save after the run: %v", err)
 	}
 }
 
@@ -176,6 +241,8 @@ func TestLauncherCheckPorts(t *testing.T) {
 		appContainer("c1", "web-app-1", web.ID, "web", "running", docker.Port{PublicPort: 8080, Type: "tcp"}),
 		appContainer("c2", "db-1", "", "db", "running", docker.Port{PublicPort: 5432, Type: "tcp"}, docker.Port{PublicPort: 5432, Type: "tcp"}),
 		appContainer("c3", "old-1", "", "old", "exited", docker.Port{PublicPort: 9000, Type: "tcp"}),
+		// The app's label in another project: not the app's container.
+		appContainer("c4", "copy-app-1", web.ID, "copy", "running", docker.Port{PublicPort: 7000, Type: "tcp"}),
 	}
 	var dialed []int
 	var mu sync.Mutex
@@ -189,12 +256,16 @@ func TestLauncherCheckPorts(t *testing.T) {
 		{Host: "8080", Container: "80", Protocol: "tcp"},
 		{Host: "5432", Container: "5432", Protocol: "tcp"},
 		{Host: "5432", Container: "5433", Protocol: "tcp"},
+		{Host: "7000", Container: "70", Protocol: "tcp"},
 	}
 	got, err := l.CheckPorts(context.Background(), web.ID, ports)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []apps.PortWarning{{Port: "5432/tcp", Text: "Port 5432 is published by db-1"}}
+	want := []apps.PortWarning{
+		{Port: "5432/tcp", Text: "Port 5432 is published by db-1"},
+		{Port: "7000/tcp", Text: "Port 7000 is published by copy-app-1"},
+	}
 	if !reflect.DeepEqual(got, want) || len(dialed) != 0 {
 		t.Errorf("CheckPorts = %+v, dialed %v; want %+v and no dial of the app's own 8080", got, dialed, want)
 	}
@@ -228,6 +299,28 @@ func TestLauncherStartStopNeedNoFolder(t *testing.T) {
 	}
 }
 
+// A container removed between the list and the call is skipped; a failure
+// names the container.
+func TestLauncherStartStopGoneOrFailing(t *testing.T) {
+	d := &fakeDocker{gone: map[string]bool{"c1": true}}
+	l, s, rec := newLauncher(t, d, &fakeFiles{})
+	web := savedApp(t, s, "web")
+	d.containers = []docker.Container{appContainer("c1", "web-app-1", web.ID, "web", "exited")}
+	if _, err := l.RunApp(context.Background(), web.ID, AppStart); err != nil {
+		t.Fatal(err)
+	}
+	if done := rec.wait(t); done.Error != "" || !slices.Contains(rec.lines, "web-app-1 is gone") {
+		t.Errorf("gone: %+v, lines %q", done, rec.lines)
+	}
+	d.containers = []docker.Container{appContainer("broken", "web-app-2", web.ID, "web", "exited")}
+	if _, err := l.RunApp(context.Background(), web.ID, AppStart); err != nil {
+		t.Fatal(err)
+	}
+	if done := rec.wait(t); !strings.HasPrefix(done.Error, "web-app-2: ") {
+		t.Errorf("failing: %+v, want the container's name", done)
+	}
+}
+
 func TestLauncherRemoveApp(t *testing.T) {
 	d := &fakeDocker{}
 	l, s, rec := newLauncher(t, d, &fakeFiles{})
@@ -242,10 +335,17 @@ func TestLauncherRemoveApp(t *testing.T) {
 		appContainer("c1", "web-app-1", web.ID, "web", "running"),
 		appContainer("c9", "web-stranger-1", "", "web", "running"),
 	}
+	mine, theirs := strings.Repeat("a", 64), strings.Repeat("b", 64)
 	d.res = docker.ProjectResources{
-		Containers: []docker.ProjectContainer{{ID: "c1", Name: "web-app-1"}, {ID: "c9", Name: "web-stranger-1"}},
-		Networks:   []docker.ProjectNetwork{{ID: "n1", Name: "web_default"}},
-		Volumes:    []docker.ProjectVolume{{Name: "web-data"}, {Name: "web_cache"}, {Name: strings.Repeat("a", 64), Anonymous: true}},
+		Containers: []docker.ProjectContainer{
+			{ID: "c1", Name: "web-app-1", Volumes: []string{"web-data", mine}},
+			{ID: "c9", Name: "web-stranger-1", Volumes: []string{theirs}},
+		},
+		Networks: []docker.ProjectNetwork{{ID: "n1", Name: "web_default"}},
+		Volumes: []docker.ProjectVolume{
+			{Name: "web-data"}, {Name: "web_cache"},
+			{Name: mine, Anonymous: true}, {Name: theirs, Anonymous: true},
+		},
 	}
 	d.images = map[string][2]string{"web-app": {"sha256:img", web.ID}}
 
@@ -256,15 +356,19 @@ func TestLauncherRemoveApp(t *testing.T) {
 	if len(res.Containers) != 1 || res.Containers[0].ID != "c1" || res.Image != "web-app" || res.ImageID != "sha256:img" {
 		t.Errorf("AppResources = %+v", res)
 	}
-	if names := []string{res.Volumes[0].Name, res.Volumes[1].Name}; len(res.Volumes) != 2 || !slices.Contains(names, "web-data") {
-		t.Errorf("volumes = %+v, want web-data and the anonymous one", res.Volumes)
+	var names []string
+	for _, v := range res.Volumes {
+		names = append(names, v.Name)
+	}
+	if want := []string{"web-data", "web_cache", mine}; !reflect.DeepEqual(names, want) {
+		t.Errorf("volumes = %q, want the labelled ones and the one the app mounts", names)
 	}
 
 	// Anything the app does not own is refused before anything is removed.
 	for _, sel := range []AppRemoval{
 		{ContainerIDs: []string{"c9"}},
 		{NetworkIDs: []string{"n2"}},
-		{VolumeNames: []string{"web_cache"}},
+		{VolumeNames: []string{theirs}},
 	} {
 		if _, err := l.RemoveApp(context.Background(), web.ID, sel); err == nil || !strings.Contains(err.Error(), "is not part of web") {
 			t.Errorf("RemoveApp(%+v) = %v", sel, err)
@@ -285,11 +389,58 @@ func TestLauncherRemoveApp(t *testing.T) {
 	if done := rec.wait(t); done.Error != "" {
 		t.Fatalf("remove: %+v", done)
 	}
-	if want := []string{"remove c1 | n1 | web-data", "rmi sha256:img"}; !reflect.DeepEqual(d.calls, want) {
+	if want := []string{"remove c1 | n1 | web-data", "rmi web-app sha256:img"}; !reflect.DeepEqual(d.calls, want) {
 		t.Errorf("calls = %q, want %q", d.calls, want)
 	}
 	if _, err := s.App(web.ID); !errors.Is(err, apps.ErrNotFound) {
 		t.Errorf("the app was not forgotten: %v", err)
+	}
+}
+
+// An image another container uses is said in the dialog and stays; the
+// rest goes, and the app is forgotten. So is it when removing the image
+// fails.
+func TestLauncherRemoveAppImageInUse(t *testing.T) {
+	d := &fakeDocker{}
+	l, s, rec := newLauncher(t, d, &fakeFiles{})
+	web := savedApp(t, s, "web")
+	app := appContainer("c1", "web-app-1", web.ID, "web", "exited")
+	app.ImageID = "sha256:img"
+	user := appContainer("c5", "debug-1", "", "debug", "exited")
+	user.ImageID = "sha256:img"
+	d.containers = []docker.Container{app, user}
+	d.res = docker.ProjectResources{Containers: []docker.ProjectContainer{{ID: "c1", Name: "web-app-1"}}}
+	d.images = map[string][2]string{"web-app": {"sha256:img", web.ID}}
+
+	res, err := l.AppResources(context.Background(), web.ID)
+	if err != nil || !reflect.DeepEqual(res.ImageUsers, []string{"debug-1"}) {
+		t.Fatalf("AppResources = %+v, %v; want debug-1 using the image", res, err)
+	}
+	if _, err := l.RemoveApp(context.Background(), web.ID, AppRemoval{ContainerIDs: []string{"c1"}, RemoveImage: true, Forget: true}); err != nil {
+		t.Fatal(err)
+	}
+	if done := rec.wait(t); done.Error != "" || !slices.Contains(rec.lines, "Kept the image web-app: debug-1 uses it") {
+		t.Errorf("done %+v, lines %q", done, rec.lines)
+	}
+	if want := []string{"remove c1 |  | "}; !reflect.DeepEqual(d.calls, want) {
+		t.Errorf("calls = %q, want no rmi", d.calls)
+	}
+	if _, err := s.App(web.ID); !errors.Is(err, apps.ErrNotFound) {
+		t.Errorf("the app was not forgotten: %v", err)
+	}
+
+	shop := savedApp(t, s, "shop")
+	d.containers, d.res, d.calls = nil, docker.ProjectResources{}, nil
+	d.images = map[string][2]string{"shop-app": {"sha256:img2", shop.ID}}
+	d.rmiErr = errors.New("remove image shop-app: boom")
+	if _, err := l.RemoveApp(context.Background(), shop.ID, AppRemoval{RemoveImage: true, Forget: true}); err != nil {
+		t.Fatal(err)
+	}
+	if done := rec.wait(t); !strings.Contains(done.Error, "boom") {
+		t.Errorf("done %+v, want the image error", done)
+	}
+	if _, err := s.App(shop.ID); !errors.Is(err, apps.ErrNotFound) {
+		t.Errorf("a failed image removal kept the app: %v", err)
 	}
 }
 

@@ -33,7 +33,7 @@ type AppRun struct {
 	// AppRebuild run compose with the app's spec instead.
 	Steps func(ctx context.Context, line func(string)) error
 	// After runs once the work has succeeded, to finish the run: record the
-	// build, forget the app. Its error fails the run.
+	// build. Its error fails the run.
 	After func(ctx context.Context, line func(string)) error
 }
 

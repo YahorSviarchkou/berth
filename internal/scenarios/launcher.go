@@ -21,7 +21,7 @@ type Docker interface {
 	ProjectResources(ctx context.Context, project string) (docker.ProjectResources, error)
 	RemoveProject(ctx context.Context, containerIDs, networkIDs, volumeNames []string) error
 	LabelledImage(ctx context.Context, ref, key, value string) (string, error)
-	RemoveImage(ctx context.Context, id string) error
+	RemoveImageRef(ctx context.Context, ref, id string) error
 	Start(ctx context.Context, id string) error
 	Stop(ctx context.Context, id string) error
 }
@@ -174,10 +174,11 @@ type AppView struct {
 	Stale bool `json:"stale"`
 }
 
-// Apps returns the Dockerfile apps by name, each with its image and
-// whether its Dockerfile changed since the last build.
-func (l *Launcher) Apps() ([]AppView, error) {
-	list, err := l.store.Apps()
+// AppViews returns the Dockerfile apps of s by name, each with its image
+// and whether its Dockerfile changed since the last build. It needs no
+// Docker, so the Projects screen lists the apps while Docker is down.
+func AppViews(s *Store) ([]AppView, error) {
+	list, err := s.Apps()
 	if err != nil {
 		return nil, err
 	}
@@ -190,17 +191,34 @@ func (l *Launcher) Apps() ([]AppView, error) {
 	return out, nil
 }
 
+// Apps is AppViews of the launcher's store.
+func (l *Launcher) Apps() ([]AppView, error) {
+	return AppViews(l.store)
+}
+
 // ErrRenameWithContainers refuses to rename an app that has containers:
 // they would stay behind under the old project name.
 var ErrRenameWithContainers = errors.New("remove the app's containers to rename it")
 
 // SaveApp adds a Dockerfile app when its ID is empty, or replaces the one
-// with its ID, and returns it as stored. It refuses a name a compose
-// project on Docker already has, a rename while the app has containers,
-// and an .env file compose cannot read.
+// with its ID, and returns it as stored. It refuses any change while a run
+// of the app is going (the run uses the settings it started with), a name
+// a compose project on Docker already has, a rename while the old name
+// still has containers, networks, named volumes or the image, and an .env
+// file compose cannot read.
 func (l *Launcher) SaveApp(ctx context.Context, a apps.App) (apps.App, error) {
 	if err := a.Normalize(); err != nil {
 		return apps.App{}, err
+	}
+	var old apps.App
+	if a.ID != "" {
+		var err error
+		if old, err = l.store.App(a.ID); err != nil {
+			return apps.App{}, err
+		}
+		if l.runner.AppBusy(a.ID) {
+			return apps.App{}, fmt.Errorf("a run of %s is going: wait for it to end, then save", old.Name)
+		}
 	}
 	cs, err := l.docker.Containers(ctx)
 	if err != nil {
@@ -209,19 +227,48 @@ func (l *Launcher) SaveApp(ctx context.Context, a apps.App) (apps.App, error) {
 	if err := apps.NameConflict(a.Name, a.ID, labelsOf(cs)); err != nil {
 		return apps.App{}, err
 	}
-	if a.ID != "" {
-		old, err := l.store.App(a.ID)
-		if err != nil {
-			return apps.App{}, err
-		}
-		if old.Name != a.Name && len(appContainers(cs, old)) > 0 {
+	if a.ID != "" && old.Name != a.Name {
+		if len(appContainers(cs, old)) > 0 {
 			return apps.App{}, ErrRenameWithContainers
+		}
+		if err := l.renameLeftovers(ctx, old); err != nil {
+			return apps.App{}, err
 		}
 	}
 	if err := l.checkEnvFile(ctx, a); err != nil {
 		return apps.App{}, err
 	}
 	return l.store.SaveApp(a)
+}
+
+// renameLeftovers refuses to rename app a while its old project still has
+// networks, named volumes or the image: under the new name nothing would
+// find them again.
+func (l *Launcher) renameLeftovers(ctx context.Context, a apps.App) error {
+	res, err := l.docker.ProjectResources(ctx, a.Name)
+	if err != nil {
+		return err
+	}
+	var left []string
+	for _, n := range res.Networks {
+		left = append(left, "network "+n.Name)
+	}
+	for _, v := range res.Volumes {
+		if !v.Anonymous {
+			left = append(left, "volume "+v.Name)
+		}
+	}
+	id, err := l.docker.LabelledImage(ctx, a.Image(), apps.Label, a.ID)
+	if err != nil {
+		return err
+	}
+	if id != "" {
+		left = append(left, "image "+a.Image())
+	}
+	if len(left) == 0 {
+		return nil
+	}
+	return fmt.Errorf("%s still has %s: remove them with Remove… to rename it", a.Name, strings.Join(left, ", "))
 }
 
 // checkEnvFile has compose read the app's spec when it passes the .env
@@ -256,10 +303,22 @@ func (l *Launcher) CheckPorts(ctx context.Context, id string, ports []apps.Port)
 	if err != nil {
 		return nil, err
 	}
+	mine := map[string]bool{}
+	if id != "" {
+		a, err := l.store.App(id)
+		if err != nil && !errors.Is(err, apps.ErrNotFound) {
+			return nil, err
+		}
+		if err == nil {
+			for _, c := range appContainers(cs, a) {
+				mine[c.ID] = true
+			}
+		}
+	}
 	published := map[string]string{}
 	own := map[string]bool{}
 	for _, c := range cs {
-		mine := id != "" && c.Labels[apps.Label] == id
+		mine := mine[c.ID]
 		if c.State != "running" {
 			continue
 		}
@@ -334,8 +393,13 @@ func (l *Launcher) startStop(ctx context.Context, a apps.App, start bool, line f
 			line("Stopping " + c.Name)
 			err = l.docker.Stop(ctx, c.ID)
 		}
+		if docker.IsNotFound(err) {
+			// Removed between the list and the call.
+			line(c.Name + " is gone")
+			continue
+		}
 		if err != nil {
-			errs = append(errs, err)
+			errs = append(errs, fmt.Errorf("%s: %w", c.Name, err))
 			continue
 		}
 		if start {
@@ -356,12 +420,15 @@ type AppResources struct {
 	// app's label; empty otherwise.
 	Image   string `json:"image"`
 	ImageID string `json:"imageId"`
+	// ImageUsers are the containers outside the app that use the image: it
+	// stays while they are there.
+	ImageUsers []string `json:"imageUsers"`
 }
 
 // AppResources finds what removing app id can delete, for the confirmation
 // before RemoveApp: the containers labelled with the app, the networks of
-// its project, its anonymous volumes and the named volumes of its settings,
-// and its image.
+// its project, the volumes those containers mount or that carry its project
+// label, and its image with the containers outside the app that use it.
 func (l *Launcher) AppResources(ctx context.Context, id string) (AppResources, error) {
 	a, err := l.store.App(id)
 	if err != nil {
@@ -380,21 +447,38 @@ func (l *Launcher) AppResources(ctx context.Context, id string) (AppResources, e
 		mine[c.ID] = true
 	}
 	res.Containers = slices.DeleteFunc(res.Containers, func(c docker.ProjectContainer) bool { return !mine[c.ID] })
-	named := map[string]bool{}
-	for _, v := range a.Volumes {
-		if v.Kind == "volume" {
-			named[v.Source] = true
+	mounted := map[string]bool{}
+	for _, c := range res.Containers {
+		for _, v := range c.Volumes {
+			mounted[v] = true
 		}
 	}
-	res.Volumes = slices.DeleteFunc(res.Volumes, func(v docker.ProjectVolume) bool { return !v.Anonymous && !named[v.Name] })
-	out := AppResources{ProjectResources: res}
+	// A named volume is among the project's resources only by its project
+	// label; an anonymous one counts only when the app's containers mount it.
+	res.Volumes = slices.DeleteFunc(res.Volumes, func(v docker.ProjectVolume) bool { return v.Anonymous && !mounted[v.Name] })
+	out := AppResources{ProjectResources: res, ImageUsers: []string{}}
 	if out.ImageID, err = l.docker.LabelledImage(ctx, a.Image(), apps.Label, a.ID); err != nil {
 		return AppResources{}, err
 	}
 	if out.ImageID != "" {
 		out.Image = a.Image()
+		out.ImageUsers = imageUsers(cs, out.ImageID, mine)
 	}
 	return out, nil
+}
+
+// imageUsers are the names of the containers in cs, other than skip, that
+// use image id.
+func imageUsers(cs []docker.Container, id string, skip map[string]bool) []string {
+	id = strings.TrimPrefix(id, "sha256:")
+	users := []string{}
+	for _, c := range cs {
+		if !skip[c.ID] && strings.TrimPrefix(c.ImageID, "sha256:") == id {
+			users = append(users, c.Name)
+		}
+	}
+	slices.Sort(users)
+	return users
 }
 
 // AppRemoval is what the remove confirmation showed and the user kept.
@@ -409,9 +493,11 @@ type AppRemoval struct {
 
 // RemoveApp removes exactly what sel names, after checking that each item
 // is app id's, through the Docker API in the order RemoveProject uses
-// (containers, networks, volumes), then the image, then forgets the app
-// when sel says so. It needs no compose file and no build folder, and
-// cannot touch another project of the same name.
+// (containers, networks, volumes), then the image's name, then forgets the
+// app when sel says so. It needs no compose file and no build folder, and
+// cannot touch another project of the same name. An image another
+// container uses stays, and a failure to remove the image still forgets
+// the app; the run then ends with that error.
 func (l *Launcher) RemoveApp(ctx context.Context, id string, sel AppRemoval) (Run, error) {
 	a, err := l.store.App(id)
 	if err != nil {
@@ -436,24 +522,38 @@ func (l *Launcher) RemoveApp(ctx context.Context, id string, sel AppRemoval) (Ru
 				return err
 			}
 		}
+		var imageErr error
 		if removeImage {
-			line("Removing image " + res.Image)
-			if err := l.docker.RemoveImage(ctx, res.ImageID); err != nil {
-				return err
+			imageErr = l.removeImage(ctx, res, line)
+		}
+		if sel.Forget {
+			if err := l.store.DeleteApp(id); err != nil && !errors.Is(err, apps.ErrNotFound) {
+				return errors.Join(imageErr, err)
 			}
+			line("Deleted the run settings of " + a.Name)
+		}
+		if imageErr != nil {
+			return imageErr
 		}
 		line("Removed")
 		return nil
 	}
-	if sel.Forget {
-		run.After = func(context.Context, func(string)) error {
-			if err := l.store.DeleteApp(id); err != nil && !errors.Is(err, apps.ErrNotFound) {
-				return err
-			}
-			return nil
-		}
-	}
 	return l.runner.RunApp(a, run)
+}
+
+// removeImage removes the app's image by its name, unless a container still
+// uses it: those the run did not remove, looked up again now.
+func (l *Launcher) removeImage(ctx context.Context, res AppResources, line func(string)) error {
+	cs, err := l.docker.Containers(ctx)
+	if err != nil {
+		return err
+	}
+	if users := imageUsers(cs, res.ImageID, nil); len(users) > 0 {
+		line(fmt.Sprintf("Kept the image %s: %s uses it", res.Image, strings.Join(users, ", ")))
+		return nil
+	}
+	line("Removing image " + res.Image)
+	return l.docker.RemoveImageRef(ctx, res.Image, res.ImageID)
 }
 
 // checkSelection refuses anything in sel that is not among res: an ID the
