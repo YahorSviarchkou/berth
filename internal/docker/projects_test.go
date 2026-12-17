@@ -62,8 +62,8 @@ func TestProjectResources(t *testing.T) {
 	want := ProjectResources{
 		Project: "shop",
 		Containers: []ProjectContainer{
-			{ID: "o1", Name: "shop-old-1", State: "exited"},
-			{ID: "w1", Name: "shop-web-1", State: "running"},
+			{ID: "o1", Name: "shop-old-1", State: "exited", Volumes: []string{"external"}},
+			{ID: "w1", Name: "shop-web-1", State: "running", Volumes: []string{"shop_data", anon}},
 		},
 		Networks: []ProjectNetwork{
 			{ID: "n2", Name: "shop_back"},

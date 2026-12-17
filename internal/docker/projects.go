@@ -23,6 +23,8 @@ type ProjectContainer struct {
 	ID    string `json:"id"`
 	Name  string `json:"name"`
 	State string `json:"state"`
+	// Volumes are the names of the volumes it mounts.
+	Volumes []string `json:"volumes"`
 }
 
 // ProjectNetwork is a network created for a compose project.
@@ -81,19 +83,21 @@ func (s *Service) ProjectResources(ctx context.Context, project string) (Project
 	for _, c := range cs {
 		name := containerName(c.Names)
 		mine := c.Labels[projectLabel] == project
-		if mine {
-			res.Containers = append(res.Containers, ProjectContainer{ID: c.ID, Name: name, State: string(c.State)})
-		}
+		var mounted []string
 		for _, m := range c.Mounts {
 			if m.Type != mount.TypeVolume || m.Name == "" {
 				continue
 			}
+			mounted = append(mounted, m.Name)
 			switch {
 			case !mine:
 				others[m.Name] = append(others[m.Name], name)
 			case IsAnonymousVolume(m.Name):
 				candidates[m.Name] = true
 			}
+		}
+		if mine {
+			res.Containers = append(res.Containers, ProjectContainer{ID: c.ID, Name: name, State: string(c.State), Volumes: orEmpty(mounted)})
 		}
 	}
 	// The filters already match the label; checking it again keeps an
