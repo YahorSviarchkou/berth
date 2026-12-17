@@ -88,7 +88,11 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
       and on Tab focus; while a row is busy, or Docker is stopped, those
       buttons are grey like any disabled control. A green icon never sits
       on a running row: a running container shows Restart and Stop, a
-      running group Stop all.
+      running group Stop all. On Projects, the berth-dev card with every
+      container up shows a neutral Stop all and offers Up all (applies
+      changes) in ⋯; a scenario whose services all run has a grey ▷ titled
+      Up again (applies changes); in the Containers ⋯ menu, Up all and a
+      scenario are green only while something of theirs is stopped.
 - [ ] Filter chips (All, Running, Stopped) and search by name, image and
       port (`18080`) work.
 - [ ] CPU and memory fill in for running containers; the port link for
