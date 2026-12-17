@@ -10,5 +10,5 @@ paths:
 - Data comes from stores fed by Wails events; components do not call Go on mount in loops or on timers.
 - Lists that can grow past a few hundred rows render virtually.
 - Every destructive button opens a confirmation that names what will be removed.
-- Action icons are coloured by what the action does, never by state, through the classes in `theme.css`: `start` (green icon at rest), `stop` (amber on hover and focus), `del` (red on hover and focus), on `.ib`, `.btn` and, as `lead start`, menu items. Disabled buttons stay uncoloured. State is shown only by the status dot and text, and a start action is never offered next to something that already runs.
+- Action icons are coloured by what the action does, never by state, through the classes in `theme.css`: `start` (green icon at rest), `stop` (amber on hover and focus), `del` (red on hover and focus), on `.ib`, `.btn` and, as `lead start`, menu items. Disabled buttons stay uncoloured. State is shown only by the status dot and text, and a start action is never green next to something that already runs: a group or project that runs whole offers a neutral Stop all, and an Up that would only apply changes is neutral (`scenarioRunning`, `projectRunning` in `scenarios.svelte.ts`).
 - No UI framework or component library without asking; plain Svelte and CSS first, to keep the bundle small.
