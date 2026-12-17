@@ -209,21 +209,30 @@
     {@const st = projectState(app.name)}
     {@const busy = scenarios.busy(app.name)}
     {@const ports = appPorts(app.name)}
+    <!-- Built with Build only, or its container removed: the image waits to run. -->
+    {@const builtOnly = !offline && st.total === 0 && !!app.builtAt}
     <!-- One primary action that follows the state, as on Containers; the rest is in the menu. -->
-    {@const primary =
-      st.total === 0
+    {@const primary = builtOnly
+      ? { label: 'Run', icon: 'play' as const, action: 'app-run' as const, title: 'Create and start the container from the built image, without building' }
+      : st.total === 0
         ? { label: 'Build & Run', icon: 'build' as const, action: 'app-up' as const, title: 'Build the image and start the container' }
         : st.up === 0
           ? { label: 'Start', icon: 'play' as const, action: 'app-start' as const, title: 'Start without building' }
           : { label: 'Stop', icon: 'stop' as const, action: 'app-stop' as const, title: 'Stop the container' }}
     <section>
-      <GroupHeader name={app.name} kind="dockerfile" state={st.text} files={[app.dockerfile]} workingDir={app.context}>
+      <GroupHeader
+        name={app.name}
+        kind="dockerfile"
+        state={builtOnly ? `Built ${relativeTime(new Date(app.builtAt))} · not running` : st.text}
+        files={[app.dockerfile]}
+        workingDir={app.context}
+      >
         {#snippet actions()}
           <button
             class="btn"
             disabled={offline || busy}
             title={offline ? offlineTitle : busy ? 'A run of this app is going' : primary.title}
-            onclick={() => projects.run(app, primary.action)}
+            onclick={() => (primary.action === 'app-run' ? projects.runImage(app) : projects.run(app, primary.action))}
           >
             <Icon name={primary.icon} size={14} />{primary.label}
           </button>
@@ -237,11 +246,13 @@
           {#if ports.length > 0}
             <span class="sep">·</span><span class="mono"><PortLinks {ports} /></span>
           {/if}
-          <span class="sep">·</span>
-          {#if app.builtAt}
-            <span class="muted">Built {relativeTime(new Date(app.builtAt))}</span>
-          {:else}
-            <span class="muted">Not built yet</span>
+          {#if !builtOnly}
+            <span class="sep">·</span>
+            {#if app.builtAt}
+              <span class="muted">Built {relativeTime(new Date(app.builtAt))}</span>
+            {:else}
+              <span class="muted">Not built yet</span>
+            {/if}
           {/if}
           {#if app.stale}
             <span class="stale">· The Dockerfile changed since the last build</span>

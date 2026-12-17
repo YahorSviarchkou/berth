@@ -2,8 +2,9 @@
   The "more" menu of a Dockerfile app, on its group on Containers and its
   header on Projects. Compose-file items (Up all, scenarios) do not apply:
   the app has no compose file, Berth writes its spec. Opening the menu
-  checks whether the Dockerfile changed since the last build; nothing
-  watches the file.
+  checks whether the Dockerfile changed since the last build, and whether
+  the container runs an older image than the newest build; nothing watches
+  the file or the image.
 -->
 <script lang="ts">
   import { App } from '../../../bindings/github.com/YahorSviarchkou/berth'
@@ -45,6 +46,8 @@
   const runBusy = $derived(scenarios.busy(name))
   const active = $derived(scenarios.activeRun(name))
   let stale = $state(false)
+  // Build image made a new image the container does not run yet.
+  let outdated = $state(false)
 
   function pick(disabled: boolean, close: () => void, fn: () => void) {
     if (disabled) return
@@ -54,12 +57,14 @@
 
   async function onopen() {
     stale = false
+    outdated = false
     if (!app || !created) return
-    try {
-      stale = await App.AppStale(app.id)
-    } catch {
-      // A missing Dockerfile shows when the rebuild runs.
-    }
+    const id = app.id
+    const [s, img] = await Promise.allSettled([App.AppStale(id), App.AppImage(id)])
+    // A missing Dockerfile shows when the rebuild runs; an image that
+    // cannot be read, when the run does.
+    if (s.status === 'fulfilled') stale = s.value
+    if (img.status === 'fulfilled') outdated = img.value.outdated
   }
 
   const missing = 'Berth has no run settings for this app any more'
@@ -90,6 +95,20 @@
         <span class="lead"><Icon name="restart" size={13} /></span>Restart
       </button>
     {/if}
+    {#if created && outdated}
+      <button
+        class="menu-item stale"
+        aria-disabled={!app || runBusy}
+        title={!app ? missing : runBusy ? 'A run of this app is going' : 'Recreate the container from the newest image, without building'}
+        onclick={() => pick(!app || runBusy, close, () => app && projects.run(app, 'app-run'))}
+      >
+        <span class="lead"><Icon name="restart" size={13} /></span>
+        <span class="text">
+          Restart to use the new image
+          <span class="hint">The container runs an older build</span>
+        </span>
+      </button>
+    {/if}
     {#if created}
       <button
         class="menu-item"
@@ -105,6 +124,20 @@
         </span>
       </button>
     {/if}
+    <button
+      class="menu-item"
+      aria-disabled={!app || runBusy}
+      title={!app
+        ? missing
+        : runBusy
+          ? 'A run of this app is going'
+          : created
+            ? 'Build the image again; the container keeps running until you restart it'
+            : 'Build the image without creating a container'}
+      onclick={() => pick(!app || runBusy, close, () => app && projects.run(app, 'app-build'))}
+    >
+      <span class="lead"><Icon name="build" size={13} /></span>Build image
+    </button>
     <button
       class="menu-item"
       aria-disabled={!app}

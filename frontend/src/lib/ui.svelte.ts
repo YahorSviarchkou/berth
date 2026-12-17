@@ -58,6 +58,9 @@ export type ConfirmRequest = {
   // When set, the confirm button stays disabled until this checkbox is ticked.
   acknowledge?: string
   confirmLabel: string
+  // The confirm button's look: red for what deletes, the default, or the
+  // primary colour for what only runs.
+  tone?: 'danger' | 'primary'
 }
 
 type Pending = ConfirmRequest & { resolve: (ok: boolean) => void }

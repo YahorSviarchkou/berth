@@ -173,7 +173,49 @@ class Projects {
   }
 
   async run(app: AppModel, action: AppAction) {
-    await scenarios.launch(app.name, app.name, action, () => App.RunApp(app.id, action))
+    await scenarios.launch(app.name, app.name, action, () => App.RunApp(app.id, action), (err) => {
+      const text = errorText(err)
+      if (!text.startsWith('env file not found')) return false
+      // The linked file moved or was deleted: the run settings change or
+      // remove it.
+      void this.askEnvFile(app, text)
+      return true
+    })
+  }
+
+  private async askEnvFile(app: AppModel, text: string) {
+    const ok = await confirm.ask({
+      title: `${app.name} cannot run`,
+      message: 'Its env file is not there any more. Choose another one or remove it in the run settings.',
+      items: [app.envFile],
+      warning: text,
+      confirmLabel: 'Edit run settings…',
+      tone: 'primary',
+    })
+    if (ok) await this.edit(app)
+  }
+
+  // Run: the container from the image that is there, without building. An
+  // image that is gone offers Build & Run instead.
+  async runImage(app: AppModel) {
+    let built = true
+    try {
+      built = !!(await App.AppImage(app.id)).id
+    } catch {
+      // RunApp checks again and says what is wrong.
+    }
+    if (built) {
+      await this.run(app, 'app-run')
+      return
+    }
+    const ok = await confirm.ask({
+      title: `${app.name} is not built`,
+      message: `The image ${app.name}-app is not there any more. Build it and run the container?`,
+      items: [],
+      confirmLabel: 'Build & Run',
+      tone: 'primary',
+    })
+    if (ok) await this.run(app, 'app-up')
   }
 
   // Opens the remove dialog with what Docker has of the app. An app with

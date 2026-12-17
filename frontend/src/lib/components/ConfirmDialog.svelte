@@ -21,11 +21,13 @@
   {#if req}
     <h2 id="confirm-title">{req.title}</h2>
     {#if req.message}<p>{req.message}</p>{/if}
-    <ul class="mono">
-      {#each req.items as item, i (i)}
-        <li>{item}</li>
-      {/each}
-    </ul>
+    {#if req.items.length > 0}
+      <ul class="mono">
+        {#each req.items as item, i (i)}
+          <li>{item}</li>
+        {/each}
+      </ul>
+    {/if}
     {#if req.warning}<p class="warning">{req.warning}</p>{/if}
     {#if req.acknowledge}
       <label class="ack"><input type="checkbox" bind:checked={acknowledged} />{req.acknowledge}</label>
@@ -33,7 +35,7 @@
     <div class="actions">
       <!-- svelte-ignore a11y_autofocus -->
       <button class="btn" autofocus onclick={() => confirm.close(false)}>Cancel</button>
-      <button class="btn danger" disabled={!!req.acknowledge && !acknowledged} onclick={() => confirm.close(true)}>
+      <button class="btn {req.tone ?? 'danger'}" disabled={!!req.acknowledge && !acknowledged} onclick={() => confirm.close(true)}>
         {req.confirmLabel}
       </button>
     </div>

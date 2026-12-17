@@ -12,7 +12,7 @@ const maxLines = 5000
 const maxToastName = 40
 
 export type RunAction = 'up' | 'stop' | 'up-all' | AppAction
-export type AppAction = 'app-up' | 'app-rebuild' | 'app-start' | 'app-stop' | 'app-remove'
+export type AppAction = 'app-up' | 'app-rebuild' | 'app-build' | 'app-run' | 'app-start' | 'app-stop' | 'app-remove'
 
 export type RunState = {
   id: string
@@ -82,6 +82,8 @@ const verbs: Record<RunAction, string> = {
   'up-all': 'Up all',
   'app-up': 'Build & Run',
   'app-rebuild': 'Rebuild & restart',
+  'app-build': 'Build image',
+  'app-run': 'Run',
   'app-start': 'Start',
   'app-stop': 'Stop',
   'app-remove': 'Remove',
@@ -247,8 +249,15 @@ class Scenarios {
   }
 
   // Starts a run of the project through call, which returns its ID, and
-  // shows it in the panel. It reports whether the run started.
-  async launch(project: string, name: string, action: RunAction, call: () => Promise<string>): Promise<boolean> {
+  // shows it in the panel. It reports whether the run started. onError
+  // takes a refusal first; when it returns false, a toast shows it.
+  async launch(
+    project: string,
+    name: string,
+    action: RunAction,
+    call: () => Promise<string>,
+    onError?: (err: unknown) => boolean,
+  ): Promise<boolean> {
     if (this.busy(project)) return false
     this.starting.add(project)
     try {
@@ -262,7 +271,7 @@ class Scenarios {
       if (run.done) this.settle(run)
       return true
     } catch (err) {
-      toasts.error(err)
+      if (!onError?.(err)) toasts.error(err)
       return false
     } finally {
       this.starting.delete(project)
