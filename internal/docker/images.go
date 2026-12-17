@@ -158,6 +158,31 @@ func (s *Service) RemoveImage(ctx context.Context, id string) error {
 	}
 }
 
+// RemoveImageRef removes the name ref of image id, as `docker rmi ref`
+// does without force: an image with other names only loses this one, and
+// goes with its last name. It first checks that ref still names id, since
+// a build may have moved the name to another image since the user
+// confirmed. An image a container uses keeps its last name, and the error
+// says so.
+func (s *Service) RemoveImageRef(ctx context.Context, ref, id string) error {
+	if err := s.checkTag(ctx, ref, id); err != nil {
+		return fmt.Errorf("remove image %s: %w", ref, err)
+	}
+	if _, err := s.api.ImageRemove(ctx, ref, client.ImageRemoveOptions{}); err != nil {
+		if cerrdefs.IsConflict(err) {
+			err = imageConflict(err)
+		}
+		return fmt.Errorf("remove image %s: %w", ref, err)
+	}
+	return nil
+}
+
+// IsNotFound reports whether err says a container, image, network or
+// volume is gone.
+func IsNotFound(err error) bool {
+	return cerrdefs.IsNotFound(err)
+}
+
 // checkTag fails unless tag still names image id.
 func (s *Service) checkTag(ctx context.Context, tag, id string) error {
 	res, err := s.api.ImageInspect(ctx, tag)

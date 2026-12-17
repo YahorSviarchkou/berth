@@ -270,3 +270,37 @@ func containersUsing(imageIDs []string) client.ContainerListResult {
 	}
 	return res
 }
+
+func TestServiceRemoveImageRef(t *testing.T) {
+	const id = "sha256:aaa"
+	t.Run("removes only the name", func(t *testing.T) {
+		api := &listAPI{imageRefs: map[string]string{"web-app": id, "web-app:old": id, id: id}}
+		if err := NewService(api).RemoveImageRef(context.Background(), "web-app", id); err != nil {
+			t.Fatal(err)
+		}
+		want := []any{"remove image web-app", client.ImageRemoveOptions{}}
+		if !reflect.DeepEqual(api.calls, want) {
+			t.Errorf("calls = %v, want %v", api.calls, want)
+		}
+		if _, ok := api.imageRefs[id]; !ok {
+			t.Error("the image went with a name left")
+		}
+	})
+	t.Run("the name moved to another image", func(t *testing.T) {
+		api := &listAPI{imageRefs: map[string]string{"web-app": "sha256:bbb"}}
+		err := NewService(api).RemoveImageRef(context.Background(), "web-app", id)
+		if err == nil || !strings.Contains(err.Error(), "now names another image") || len(api.calls) != 0 {
+			t.Errorf("err = %v, calls = %v", err, api.calls)
+		}
+	})
+	t.Run("in use", func(t *testing.T) {
+		api := &listAPI{
+			imageRefs:  map[string]string{"web-app": id},
+			removeErrs: map[string]error{"web-app": cerrdefs.ErrConflict.WithMessage("conflict: unable to remove repository reference \"web-app\" (must force) - container 5f2c is using its referenced image")},
+		}
+		err := NewService(api).RemoveImageRef(context.Background(), "web-app", id)
+		if !errors.Is(err, errImageInUse) {
+			t.Errorf("err = %v, want the image in use", err)
+		}
+	})
+}
