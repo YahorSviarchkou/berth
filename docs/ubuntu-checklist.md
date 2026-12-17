@@ -215,6 +215,16 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
       the same Engine as the footer shows, also with a rootless Docker
       context.
 - [ ] Delete asks first and names the scenario; the containers stay.
+- [ ] Delete all scenarios… in berth-dev's ⋯ menu on Projects names every
+      scenario; Delete removes them all in one go, the containers stay
+      (`docker ps`), and berth-dev leaves Projects with a toast. During a
+      run of the project the item is dimmed. Recreate the scenarios after.
+- [ ] Group by Folder on Projects: berth-dev sits under `berth` (the
+      repository) under the folder that holds the clone, `~/…` for home;
+      a Dockerfile app from `testdata/dockerfile` lands in the same
+      repository. A project in a folder with no `.git` above it shows its
+      parent folder with a `folder` tag. Collapse a folder, restart Berth:
+      it stays collapsed and Folder stays chosen.
 
 ## Projects: Open… and Dockerfile apps
 
