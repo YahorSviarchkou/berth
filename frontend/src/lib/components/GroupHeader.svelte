@@ -59,7 +59,7 @@
       {/if}
       <span class="muted small">
         {#if kind === 'dockerfile'}<span class="badge blue kind" title="Built from a Dockerfile by Berth">Dockerfile</span
-          >{:else if kind === 'compose'}compose ·{/if}
+          >{:else if kind === 'compose'}<span class="badge teal kind" title="A docker compose project">compose</span>{/if}
         {state}
       </span>
       {@render extra?.()}

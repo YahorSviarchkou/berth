@@ -51,6 +51,10 @@
   --badge-grey: #c9ced5;
   --badge-amber-bg: #3a2d14;
   --badge-amber: #e3b341;
+  /* The compose kind of a group: 7.9:1 on its background, hue 173 between
+     the running green and the Dockerfile blue. */
+  --badge-teal-bg: #13302d;
+  --badge-teal: #5fd4c6;
 
   --radius-card: 8px;
   --radius-control: 6px;
@@ -362,6 +366,11 @@ button {
 .badge.amber {
   background: var(--badge-amber-bg);
   color: var(--badge-amber);
+}
+
+.badge.teal {
+  background: var(--badge-teal-bg);
+  color: var(--badge-teal);
 }
 
 .note {
