@@ -67,8 +67,8 @@ const (
 type Opened struct {
 	Kind string `json:"kind"`
 	Path string `json:"path"`
-	// Project is the compose project of a compose file, as it was added to
-	// the opened projects.
+	// Project is the compose project of a compose file. Nothing keeps it:
+	// the scenario editor takes it, and the first scenario saved keeps it.
 	Project compose.Project `json:"project"`
 	// App is a new Dockerfile app with the run form's defaults, not saved
 	// yet; Info is what the form shows about its Dockerfile.
@@ -76,10 +76,10 @@ type Opened struct {
 	Info apps.Info `json:"info"`
 }
 
-// OpenPath tells a compose file from a Dockerfile. A compose file's project
-// is added to the opened projects; a Dockerfile gives a new app with the
-// run form's defaults, saved only when the form is. composeOnly refuses a
-// Dockerfile, for the scenario editor.
+// OpenPath tells a compose file from a Dockerfile. A compose file gives its
+// project, stored only with a scenario; a Dockerfile gives a new app with
+// the run form's defaults, saved only when the form is. composeOnly
+// refuses a Dockerfile, for the scenario editor.
 func (l *Launcher) OpenPath(ctx context.Context, path string, composeOnly bool) (Opened, error) {
 	if !filepath.IsAbs(path) {
 		return Opened{}, fmt.Errorf("%s is not an absolute path", path)
@@ -100,8 +100,19 @@ func (l *Launcher) OpenPath(ctx context.Context, path string, composeOnly bool) 
 	}
 	p, cerr := l.files.ProjectFromFile(ctx, path)
 	if cerr == nil {
-		if p, err = l.store.AddProject(p); err != nil {
+		if err := p.Validate(); err != nil {
 			return Opened{}, err
+		}
+		if p.ConfigFiles == nil {
+			p.ConfigFiles = []string{}
+		}
+		l.store.mu.Lock()
+		defer l.store.mu.Unlock()
+		if err := l.store.load(); err != nil {
+			return Opened{}, err
+		}
+		if l.store.appNamed(p.Name) {
+			return Opened{}, fmt.Errorf("a Dockerfile app is named %s: rename or remove it first", p.Name)
 		}
 		return Opened{Kind: KindCompose, Path: path, Project: p}, nil
 	}
@@ -128,7 +139,7 @@ func (l *Launcher) openDockerfile(ctx context.Context, path string) (Opened, err
 }
 
 // takenNames are the project names a new app must not take: compose
-// projects on Docker, opened projects, projects of scenarios and apps.
+// projects on Docker, projects of scenarios and apps.
 func (l *Launcher) takenNames(ctx context.Context) (map[string]bool, error) {
 	names := map[string]bool{}
 	cs, err := l.docker.Containers(ctx)
@@ -144,9 +155,6 @@ func (l *Launcher) takenNames(ctx context.Context) (map[string]bool, error) {
 	defer l.store.mu.Unlock()
 	if err := l.store.load(); err != nil {
 		return nil, err
-	}
-	for _, p := range l.store.data.Projects {
-		names[p.Name] = true
 	}
 	for _, sc := range l.store.data.Scenarios {
 		names[sc.Project.Name] = true

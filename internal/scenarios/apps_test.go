@@ -132,37 +132,38 @@ func TestRunAppSharesTheProjectLock(t *testing.T) {
 	rec.wait(t)
 }
 
-func TestStoreProjects(t *testing.T) {
+// An early version 2 file kept compose projects opened with Open…; they
+// are ignored, and the next write drops them.
+func TestStoreDropsOpenedProjects(t *testing.T) {
 	s, path := newTestStore(t)
-	shop := project(t, "shop")
-	if _, err := s.AddProject(shop); err != nil {
+	old, _ := json.Marshal(map[string]any{
+		"version":   2,
+		"scenarios": []Scenario{},
+		"projects":  []compose.Project{project(t, "shop")},
+		"apps":      []apps.App{},
+	})
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.AddProject(project(t, "blog")); err != nil {
+	if err := os.WriteFile(path, old, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	moved := project(t, "shop")
-	if _, err := s.AddProject(moved); err != nil {
+	if list, err := s.List(); err != nil || len(list) != 0 {
+		t.Fatalf("List = %+v, %v", list, err)
+	}
+	if _, err := s.Save(Scenario{Name: "a", Project: project(t, "blog"), Services: []string{"x"}}); err != nil {
 		t.Fatal(err)
 	}
-	list, err := NewStore(path).Projects()
+	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(list) != 2 || list[0].Name != "blog" || !reflect.DeepEqual(list[1], moved) {
-		t.Errorf("Projects = %+v; want blog and the moved shop", list)
-	}
-	if _, err := s.AddProject(compose.Project{Name: "Bad", WorkingDir: shop.WorkingDir}); err == nil {
-		t.Error("an invalid project was added")
-	}
-	if err := s.ForgetProject("blog"); err != nil {
+	var f map[string]json.RawMessage
+	if err := json.Unmarshal(data, &f); err != nil {
 		t.Fatal(err)
 	}
-	if err := s.ForgetProject("never"); err != nil {
-		t.Errorf("forgetting an unknown project: %v", err)
-	}
-	if list, _ := s.Projects(); len(list) != 1 || list[0].Name != "shop" {
-		t.Errorf("after forget: %+v", list)
+	if _, ok := f["projects"]; ok || string(f["version"]) != "2" {
+		t.Errorf("written file = %s", data)
 	}
 }
 
@@ -236,9 +237,6 @@ func TestStoreApps(t *testing.T) {
 
 func TestStoreAppNames(t *testing.T) {
 	s, _ := newTestStore(t)
-	if _, err := s.AddProject(project(t, "shop")); err != nil {
-		t.Fatal(err)
-	}
 	if _, err := s.Save(Scenario{Name: "a", Project: project(t, "blog"), Services: []string{"x"}}); err != nil {
 		t.Fatal(err)
 	}
@@ -247,20 +245,20 @@ func TestStoreAppNames(t *testing.T) {
 	if _, err := s.SaveApp(web); err != nil {
 		t.Fatal(err)
 	}
-	for _, name := range []string{"shop", "blog", "web"} {
+	for _, name := range []string{"blog", "web"} {
 		a := dockerApp(t, name)
 		a.ID = ""
 		if _, err := s.SaveApp(a); err == nil {
 			t.Errorf("an app took the name %s", name)
 		}
 	}
-	if _, err := s.AddProject(project(t, "web")); err == nil {
-		t.Error("an opened project took an app's name")
+	if _, err := s.Save(Scenario{Name: "b", Project: project(t, "web"), Services: []string{"x"}}); err == nil {
+		t.Error("a scenario took an app's name for its project")
 	}
 }
 
-// A version 1 file has no projects or apps; it is read as it is and
-// written as version 2 on the next change.
+// A version 1 file has no apps; it is read as it is and written as
+// version 2 on the next change.
 func TestStoreMigratesVersion1(t *testing.T) {
 	s, path := newTestStore(t)
 	shop := project(t, "shop")
@@ -277,7 +275,7 @@ func TestStoreMigratesVersion1(t *testing.T) {
 	if list, err := s.Apps(); err != nil || len(list) != 0 {
 		t.Fatalf("Apps = %+v, %v", list, err)
 	}
-	if _, err := s.AddProject(shop); err != nil {
+	if _, err := s.Save(Scenario{Name: "b", Project: shop, Services: []string{"db"}}); err != nil {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(path)
@@ -288,7 +286,7 @@ func TestStoreMigratesVersion1(t *testing.T) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		t.Fatal(err)
 	}
-	if f.Version != 2 || len(f.Scenarios) != 1 || len(f.Projects) != 1 || f.Apps == nil {
+	if f.Version != 2 || len(f.Scenarios) != 2 || f.Apps == nil {
 		t.Errorf("written file = %s", data)
 	}
 }

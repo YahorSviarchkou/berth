@@ -340,7 +340,16 @@ func TestLauncherOpenPath(t *testing.T) {
 	if err != nil || got.Kind != KindCompose || got.Project.Name != "shop" {
 		t.Errorf("a compose file = %+v, %v", got, err)
 	}
-	if list, _ := s.Projects(); len(list) != 1 {
-		t.Errorf("opened projects = %+v", list)
+	// Nothing is stored until a scenario is.
+	if list, err := s.List(); err != nil || len(list) != 0 {
+		t.Errorf("scenarios after open = %+v, %v", list, err)
+	}
+	if _, err := os.Stat(s.path); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("the store was written: %v", err)
+	}
+
+	savedApp(t, s, "shop")
+	if _, err := l.OpenPath(context.Background(), cf, true); err == nil || !strings.Contains(err.Error(), "Dockerfile app is named shop") {
+		t.Errorf("a compose project named as an app: err = %v", err)
 	}
 }

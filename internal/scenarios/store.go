@@ -16,13 +16,14 @@ import (
 	"time"
 
 	"github.com/YahorSviarchkou/berth/internal/apps"
-	"github.com/YahorSviarchkou/berth/internal/compose"
 )
 
 // fileVersion is the format of the scenarios file this Berth writes.
-// Version 2 added projects and apps; a version 1 file reads as one without
-// them and is written as version 2 on the next change, which an older
-// Berth then refuses instead of dropping them.
+// Version 2 added apps; a version 1 file reads as one without them and is
+// written as version 2 on the next change, which an older Berth then
+// refuses instead of dropping them. Early version 2 files also kept a
+// "projects" list of compose projects opened with Open…: it is ignored
+// and goes with the next write, since a scenario carries its project.
 const fileVersion = 2
 
 // ErrNotFound means no scenario has the given ID.
@@ -31,14 +32,10 @@ var ErrNotFound = errors.New("scenario not found")
 type file struct {
 	Version   int        `json:"version"`
 	Scenarios []Scenario `json:"scenarios"`
-	// Projects are compose projects opened with Open…, so they can be
-	// brought up while nothing of them runs.
-	Projects []compose.Project `json:"projects"`
-	Apps     []apps.App        `json:"apps"`
+	Apps      []apps.App `json:"apps"`
 }
 
-// DefaultPath is where scenarios, opened projects and Dockerfile apps
-// live: berth/scenarios.json in the user's config folder (~/.config on
+// DefaultPath is where scenarios and Dockerfile apps live: berth/scenarios.json in the user's config folder (~/.config on
 // Linux). They are personal, so never in the project's own files.
 func DefaultPath() (string, error) {
 	dir, err := os.UserConfigDir()
@@ -48,8 +45,7 @@ func DefaultPath() (string, error) {
 	return filepath.Join(dir, "berth", "scenarios.json"), nil
 }
 
-// Store keeps scenarios, opened projects and Dockerfile apps in one JSON
-// file. Every call reads the file again
+// Store keeps scenarios and Dockerfile apps in one JSON file. Every call reads the file again
 // when its time or size changed, so edits made by hand while Berth runs are
 // kept; every change writes it whole, through a temporary file and a
 // rename, so a crash never leaves half a file. A file it cannot read stays
@@ -150,6 +146,9 @@ func (s *Store) Save(sc Scenario) (Scenario, error) {
 		sc.ID = s.newID()
 	} else if i = s.index(sc.ID); i < 0 {
 		return Scenario{}, ErrNotFound
+	}
+	if s.appNamed(sc.Project.Name) {
+		return Scenario{}, fmt.Errorf("a Dockerfile app is named %s: rename or remove it first", sc.Project.Name)
 	}
 	for _, other := range items {
 		if err := sc.conflicts(other); err != nil {
@@ -254,9 +253,6 @@ func (s *Store) write(f file) error {
 	f.Version = fileVersion
 	if f.Scenarios == nil {
 		f.Scenarios = []Scenario{}
-	}
-	if f.Projects == nil {
-		f.Projects = []compose.Project{}
 	}
 	if f.Apps == nil {
 		f.Apps = []apps.App{}
