@@ -109,8 +109,10 @@ func (f *fakeFiles) CheckSpec(context.Context, compose.Project, []byte) error {
 	return f.checkErr
 }
 
+// appContainer is a container compose created in project, of app when
+// app is set.
 func appContainer(id, name, app, project, state string, ports ...docker.Port) docker.Container {
-	labels := map[string]string{compose.LabelProject: project}
+	labels := map[string]string{compose.LabelProject: project, compose.LabelOneoff: "False"}
 	if app != "" {
 		labels[apps.Label] = app
 	}
@@ -408,18 +410,20 @@ func TestLauncherRemoveAppImageInUse(t *testing.T) {
 	app.ImageID = "sha256:img"
 	user := appContainer("c5", "debug-1", "", "debug", "exited")
 	user.ImageID = "sha256:img"
-	d.containers = []docker.Container{app, user}
-	d.res = docker.ProjectResources{Containers: []docker.ProjectContainer{{ID: "c1", Name: "web-app-1"}}}
+	// docker run of the app's image: the image's labels, not compose's.
+	run := docker.Container{ID: "c6", Name: "by-hand", State: "exited", ImageID: "sha256:img", Labels: map[string]string{apps.Label: web.ID, compose.LabelProject: "web"}}
+	d.containers = []docker.Container{app, user, run}
+	d.res = docker.ProjectResources{Containers: []docker.ProjectContainer{{ID: "c1", Name: "web-app-1"}, {ID: "c6", Name: "by-hand"}}}
 	d.images = map[string][2]string{"web-app": {"sha256:img", web.ID}}
 
 	res, err := l.AppResources(context.Background(), web.ID)
-	if err != nil || !reflect.DeepEqual(res.ImageUsers, []string{"debug-1"}) {
-		t.Fatalf("AppResources = %+v, %v; want debug-1 using the image", res, err)
+	if err != nil || !reflect.DeepEqual(res.ImageUsers, []string{"by-hand", "debug-1"}) || len(res.Containers) != 1 {
+		t.Fatalf("AppResources = %+v, %v; want only c1 as the app's and by-hand and debug-1 using the image", res, err)
 	}
 	if _, err := l.RemoveApp(context.Background(), web.ID, AppRemoval{ContainerIDs: []string{"c1"}, RemoveImage: true, Forget: true}); err != nil {
 		t.Fatal(err)
 	}
-	if done := rec.wait(t); done.Error != "" || !slices.Contains(rec.lines, "Kept the image web-app: debug-1 uses it") {
+	if done := rec.wait(t); done.Error != "" || !slices.Contains(rec.lines, "Kept the image web-app: by-hand, debug-1 use it") {
 		t.Errorf("done %+v, lines %q", done, rec.lines)
 	}
 	if want := []string{"remove c1 |  | "}; !reflect.DeepEqual(d.calls, want) {

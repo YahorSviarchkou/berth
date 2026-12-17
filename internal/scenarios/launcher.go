@@ -544,7 +544,11 @@ func (l *Launcher) removeImage(ctx context.Context, res AppResources, line func(
 		return err
 	}
 	if users := imageUsers(cs, res.ImageID, nil); len(users) > 0 {
-		line(fmt.Sprintf("Kept the image %s: %s uses it", res.Image, strings.Join(users, ", ")))
+		verb := "uses"
+		if len(users) > 1 {
+			verb = "use"
+		}
+		line(fmt.Sprintf("Kept the image %s: %s %s it", res.Image, strings.Join(users, ", "), verb))
 		return nil
 	}
 	line("Removing image " + res.Image)
@@ -572,10 +576,15 @@ func checkSelection(name string, sel AppRemoval, res AppResources) error {
 	return nil
 }
 
-// appContainers are the containers of app a: its label and its project.
+// appContainers are the containers of app a: its label and its project, on
+// a container compose created. The image carries both labels too, so a
+// container someone ran from it has them without being the app's.
 func appContainers(cs []docker.Container, a apps.App) []docker.Container {
 	var out []docker.Container
 	for _, c := range cs {
+		if _, ok := c.Labels[compose.LabelOneoff]; !ok {
+			continue
+		}
 		if c.Labels[apps.Label] == a.ID && c.Labels[compose.LabelProject] == a.Name {
 			out = append(out, c)
 		}
