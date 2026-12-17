@@ -20,7 +20,7 @@
   <meta property="og:image" content="https://yahorsviarchkou.github.io/berth/screenshots/containers.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="800">
-  <meta property="og:image:alt" content="Berth's Containers screen: the containers of a compose project with status, ports, CPU and memory">
+  <meta property="og:image:alt" content="Berth's Containers screen: containers grouped by compose project and Dockerfile app, with status, ports, CPU and memory">
   <meta name="twitter:card" content="summary_large_image">
 
   <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
@@ -72,7 +72,7 @@
         </p>
         <figure class="shot hero-shot">
           <img src="screenshots/containers.png" width="1280" height="800" fetchpriority="high"
-               alt="The Containers screen: the berth-dev compose project with four running containers, their images, status, published ports, CPU and memory, and Restart all and Stop all buttons.">
+               alt="The Containers screen: the berth-dev compose project with four running containers and one exited, their images, status, published ports, CPU and memory, then a Dockerfile app and a second compose project.">
         </figure>
       </div>
     </section>
@@ -106,18 +106,55 @@
           <figure class="shot">
             <a href="screenshots/containers.png">
               <img src="screenshots/containers.png" width="1280" height="800" loading="lazy"
-                 alt="Containers grouped under the berth-dev compose project, with the compose file path, a state filter and a search field.">
+                 alt="Containers grouped under compose projects and a Dockerfile app, each group with its file path, Stop all and a ⋯ menu; an exited container offers Start.">
             </a>
           </figure>
           <div class="feature-text">
             <h3>Containers</h3>
             <ul>
               <li>Grouped by compose project, with standalone containers apart.</li>
-              <li>Per project: running count, Restart all, Stop all, open the project folder, copy the compose file path.</li>
+              <li>Per project: running count, Stop all or Start all, open the project folder, copy the compose file path; the rest in its ⋯ menu.</li>
+              <li>A Dockerfile app is a group of its own, with Rebuild &amp; restart and Edit run settings… in its menu.</li>
               <li>Start, stop, restart and remove each container; Remove stopped for the list.</li>
               <li>Filter by state and search by name, image or port.</li>
               <li>CPU and memory while the list is on screen; published ports as links.</li>
               <li>Live updates from Docker events, no polling.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="feature">
+          <figure class="shot">
+            <a href="screenshots/group-menu.png">
+              <img src="screenshots/group-menu.png" width="1280" height="800" loading="lazy"
+                 alt="The ⋯ menu of the berth-dev compose project open on the Containers screen: Restart all, Up all, Dependencies, three scenarios, New scenario…, Manage scenarios and Remove….">
+            </a>
+          </figure>
+          <div class="feature-text">
+            <h3>Scenarios</h3>
+            <ul>
+              <li>A scenario is a saved set of a project's services that comes up with one click, its dependencies included.</li>
+              <li>Listed in the project's ⋯ menu next to Restart all, Up all and Dependencies.</li>
+              <li>Stops others: bring up one part of a project and stop the rest.</li>
+              <li>Runs through the <code>docker compose</code> CLI, also after <code>down</code>, when no container is left.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="feature">
+          <figure class="shot">
+            <a href="screenshots/dependencies.png">
+              <img src="screenshots/dependencies.png" width="1280" height="800" loading="lazy"
+                 alt="The Dependencies graph of berth-dev while it starts: seed has completed, cache is waiting for health, app and web are created and wait for them.">
+            </a>
+          </figure>
+          <div class="feature-text">
+            <h3>Dependencies</h3>
+            <ul>
+              <li>A project's services in start order, and which waits for which.</li>
+              <li>Conditions on the arrows: started, healthy or completed; optional ones dashed.</li>
+              <li>Each container's state live as the project comes up, and what it still waits for.</li>
+              <li>Zoom and pan for large projects.</li>
             </ul>
           </div>
         </article>
@@ -137,6 +174,43 @@
               <li>Mounts: bind mounts with Open folder, volumes and tmpfs.</li>
               <li>Shell &amp; files: <code>docker exec</code> in your terminal, and a ready <code>docker cp</code> command.</li>
               <li>Live CPU, memory, network and block I/O.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="feature">
+          <figure class="shot">
+            <a href="screenshots/projects.png">
+              <img src="screenshots/projects.png" width="1280" height="800" loading="lazy"
+                 alt="The Projects screen grouped by folder: two repositories, each with a compose project and its scenarios and a Dockerfile app, one running and one not built yet.">
+            </a>
+          </figure>
+          <div class="feature-text">
+            <h3>Projects</h3>
+            <ul>
+              <li>Everything Berth can start, also while nothing of it runs: compose projects with scenarios, and Dockerfile apps.</li>
+              <li>One primary action each, the rest in a ⋯ menu.</li>
+              <li>Group by type, or by folder under the repository that holds them.</li>
+              <li>Open… or drop a compose file or a Dockerfile on the window.</li>
+            </ul>
+          </div>
+        </article>
+
+        <article class="feature">
+          <figure class="shot">
+            <a href="screenshots/build-run.png">
+              <img src="screenshots/build-run.png" width="1280" height="800" loading="lazy"
+                 alt="The run form of a Dockerfile: name, Dockerfile and build context, ports from EXPOSE, and the variables of a linked env file with secrets hidden.">
+            </a>
+          </figure>
+          <div class="feature-text">
+            <h3>Dockerfile apps</h3>
+            <ul>
+              <li>Build &amp; Run a Dockerfile without writing a compose file.</li>
+              <li>Ports from <code>EXPOSE</code>, published on <code>127.0.0.1</code> unless you choose all interfaces.</li>
+              <li>An env file linked, not copied, with its variables previewed and secrets hidden.</li>
+              <li>Environment, volumes, build args, target stage and restart policy under Advanced.</li>
+              <li>Show the command gives the matching <code>docker build</code> and <code>docker run</code>.</li>
             </ul>
           </div>
         </article>
