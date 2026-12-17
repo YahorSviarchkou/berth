@@ -238,12 +238,20 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
       context, and under Advanced the build args `ALPINE` and `GREETING`
       and the stages `base` and `final`. Set the name to `berth-dev-app`,
       host port `18080`: a warning names `berth-dev-web-1`. Change it to
-      `18081`; the warning goes.
+      `18081`; the warning goes. Advanced has Publish on all interfaces,
+      off.
 - [ ] Show the command gives a `docker build … && docker run …` that works
       when pasted into a terminal (remove that container and image after).
 - [ ] Build & Run: the run panel streams the build and ends with Done; on
       Containers, `berth-dev-app` has the `Dockerfile` badge and the
-      Dockerfile path, and Start all or Stop all.
+      Dockerfile path, and Start all or Stop all. `docker port
+      berth-dev-app-app-1` shows `127.0.0.1:18081`; from another machine
+      `curl http://<ubuntu-ip>:18081` gets no answer, also with `ufw`
+      enabled. With Publish on all interfaces and Save & rebuild it shows
+      `0.0.0.0:18081`.
+- [ ] Edit run settings… of the running app: no warning for its own port
+      `18081`; the name is read-only and says to remove the containers to
+      rename it.
 - [ ] `touch testdata/dockerfile/Dockerfile`, then open the app's ⋯:
       Rebuild & restart says the Dockerfile changed; run it, the container
       is recreated and the hint is gone on the next open.
@@ -252,10 +260,14 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
 - [ ] On Projects, the app's primary button follows its state (Build & Run,
       Start, Stop); the line under the header shows the image, the port
       link and "Built … ago".
-- [ ] Remove… asks first and lists the container and the network; with
-      "Also delete the image" the image `berth-dev-app-app` goes too. From
-      Projects the app is gone from the list; from Containers its settings
-      stay on Projects.
+- [ ] Remove… asks "Remove berth-dev-app?", lists the container and the
+      network, and offers "Also delete the image" only while the image is
+      there; ticked, `berth-dev-app-app` goes too. From Projects the app is
+      gone from the list; from Containers its settings stay on Projects.
+- [ ] Copy `testdata/dockerfile` to `/tmp/berth-dev-moved`, Build & Run it
+      as `berth-dev-moved`, then `mv /tmp/berth-dev-moved /tmp/gone`: Stop,
+      Start and Remove… (with the image) still work. Delete `/tmp/gone`
+      afterwards.
 - [ ] `~/.config/berth/scenarios.json` has `"version": 2` with `projects`
       and `apps`, and nothing was written into `testdata/dockerfile`
       (`git status`).

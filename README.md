@@ -80,14 +80,20 @@ the official Docker Go SDK.
   it ever ran; Remove from Projects forgets it again and deletes nothing.
 - A Dockerfile opens the run form: name, ports from `EXPOSE` (with a warning
   when a host port is taken), build context; under Advanced the
-  environment (and the `.env` next to the Dockerfile), volumes, build args,
-  the target stage and the restart policy. Show the command gives the
-  matching `docker build … && docker run …` to copy.
+  environment (and the `.env` next to the Dockerfile, which compose reads
+  and interpolates), volumes, build args, the target stage, the restart
+  policy and Publish on all interfaces. Show the command gives the matching
+  `docker build … && docker run …` to copy.
+- Ports are published on `127.0.0.1` unless Publish on all interfaces is
+  ticked: on Ubuntu Docker's own firewall rules bypass `ufw`, so a port on
+  `0.0.0.0` is open to the network.
 - Build & Run builds the image and starts the container as a one-service
   compose project: Berth passes the spec to `docker compose` on stdin and
   writes no file into your project. The run settings live in
-  `~/.config/berth/scenarios.json`; Remove… runs `docker compose down` and
-  can delete the image too.
+  `~/.config/berth/scenarios.json`. Start, Stop and Remove… go through the
+  Docker API, so they work after the build folder moved; Remove… deletes
+  exactly what it lists, and the image when ticked. An app is renamed only
+  while it has no containers.
 
 **Scenarios**
 
