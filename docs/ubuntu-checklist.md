@@ -222,8 +222,10 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
 - [ ] Group by Folder on Projects: berth-dev sits under `berth` (the
       repository) under the folder that holds the clone, `~/…` for home;
       a Dockerfile app from `testdata/dockerfile` lands in the same
-      repository. A project in a folder with no `.git` above it shows its
-      parent folder with a `folder` tag. Collapse a folder, restart Berth:
+      repository, and its path reads `testdata/dockerfile/Dockerfile`
+      (the tooltip and Copy give the full path). A project in a folder with
+      no `.git` above it shows its parent folder with a `folder` tag; one
+      right under home stands alone as its own group, never under `~`. Collapse a folder, restart Berth:
       it stays collapsed and Folder stays chosen.
 
 ## Projects: Open… and Dockerfile apps

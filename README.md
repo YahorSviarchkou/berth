@@ -82,9 +82,11 @@ the official Docker Go SDK.
   Folder puts both, by name, under their repository (the nearest folder
   with `.git` above the project's folder or the app's build context) and
   the folder that holds it; outside a repository the item's parent folder
-  stands in for it, and a project whose folder Berth does not know goes to
-  Other. Folders collapse, and both the choice and the collapsed folders
-  are remembered.
+  stands in for it (never your home folder: a folder right under home
+  stands alone), and a project whose folder Berth does not know goes to
+  Other. Inside a repository the cards show their paths from it; the
+  tooltip and Copy keep the full path. Folders collapse, and both the
+  choice and the collapsed folders are remembered.
 - Delete all scenarios… in a compose project's ⋯ menu deletes its
   scenarios after naming each one; the containers stay, and the project
   leaves the list.
