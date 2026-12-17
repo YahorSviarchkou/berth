@@ -3,8 +3,9 @@
 </script>
 
 <!-- Stays until one of its buttons is used; the footer chip keeps the
-     notice either way. -->
-{#if update.toast && update.notice}
+     notice either way. The version popover, which offers the same, hides it
+     while open. -->
+{#if update.toast && update.notice && !update.popover}
   <div class="update" role="status">
     <span>Berth {update.notice.version} is available</span>
     <button class="btn small primary" onclick={() => update.open()}>How to update</button>
