@@ -59,7 +59,8 @@ export function AppStale(id: string): $CancellablePromise<boolean> {
 
 /**
  * Apps returns the Dockerfile apps by name, with their images and whether
- * their Dockerfiles changed since the last build.
+ * their Dockerfiles changed since the last build. It reads only the store,
+ * so it works while Docker is down.
  */
 export function Apps(): $CancellablePromise<scenarios$0.AppView[] | null> {
     return $Call.ByID(1122244149);
@@ -202,9 +203,9 @@ export function OpenFolder(path: string): $CancellablePromise<void> {
 }
 
 /**
- * OpenPath opens a file dropped onto the window: a compose file's project
- * is added to the opened projects, a Dockerfile gives a new app with the
- * run form's defaults, saved only when the form is.
+ * OpenPath opens a file dropped onto the window: a compose file gives its
+ * project for a new scenario, a Dockerfile a new app with the run form's
+ * defaults, saved only when the form is.
  */
 export function OpenPath(path: string): $CancellablePromise<scenarios$0.Opened> {
     return $Call.ByID(1591734570, path);

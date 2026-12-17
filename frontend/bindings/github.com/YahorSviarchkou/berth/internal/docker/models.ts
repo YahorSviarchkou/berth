@@ -121,6 +121,11 @@ export interface ProjectContainer {
     "id": string;
     "name": string;
     "state": string;
+
+    /**
+     * Volumes are the names of the volumes it mounts.
+     */
+    "volumes": string[] | null;
 }
 
 /**

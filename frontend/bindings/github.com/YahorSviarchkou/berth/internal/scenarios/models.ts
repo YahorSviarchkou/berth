@@ -43,6 +43,12 @@ export interface AppResources {
      */
     "image": string;
     "imageId": string;
+
+    /**
+     * ImageUsers are the containers outside the app that use the image: it
+     * stays while they are there.
+     */
+    "imageUsers": string[] | null;
 }
 
 /**

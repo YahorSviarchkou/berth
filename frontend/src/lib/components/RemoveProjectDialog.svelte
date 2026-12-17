@@ -10,9 +10,10 @@
     volumeNames: string[]
     removeImage: boolean
   }
-  // A Dockerfile app: its image when Docker has it ("" when not), and
-  // whether its run settings go too.
-  export type RemoveAppOptions = { image: string; forget: boolean }
+  // A Dockerfile app: its image when Docker has it ("" when not), the
+  // containers outside the app that use it, and whether its run settings
+  // go too.
+  export type RemoveAppOptions = { image: string; imageUsers: string[]; forget: boolean }
 </script>
 
 <script lang="ts">
@@ -73,7 +74,7 @@
             containerIds: containers.map((c) => c.id),
             networkIds: networks.map((n) => n.id),
             volumeNames: withVolumes ? removable.map((v) => v.name) : [],
-            removeImage: !!app?.image && withImage,
+            removeImage: !!app?.image && app.imageUsers.length === 0 && withImage,
           }
         : null,
     )
@@ -112,7 +113,12 @@
     </ul>
   {/if}
 
-  {#if app?.image}
+  {#if app?.image && app.imageUsers.length > 0}
+    <p class="kept-image">
+      The image <span class="mono">{app.image}</span> stays: {app.imageUsers.join(', ')}
+      {app.imageUsers.length === 1 ? 'uses' : 'use'} it.
+    </p>
+  {:else if app?.image}
     <label class="ack"><input type="checkbox" bind:checked={withImage} />Also delete the image <span class="mono">{app.image}</span></label>
   {/if}
 
@@ -150,6 +156,10 @@
 
   .kept {
     color: var(--text-muted);
+  }
+
+  .kept-image {
+    color: var(--text-secondary);
   }
 
   .used {
