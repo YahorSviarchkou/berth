@@ -39,6 +39,13 @@
   --warn-text: #e3b341;
   --error-text: #ff8f8f;
 
+  /* Icons of actions, by what the action does, never by state: start is
+     green at rest, stop amber and remove red only on hover or focus. Each
+     keeps at least 3:1 against --bg and --bg-hover. */
+  --action-start: var(--green);
+  --action-stop: var(--warn-text);
+  --action-remove: var(--error-text);
+
   --badge-running-bg: #17301f;
   --badge-running: #7ee28f;
   --badge-blue-bg: #1d2a3d;
@@ -218,10 +225,21 @@ button {
   text-decoration: none;
 }
 
-.btn.del:hover:not(:disabled) {
+.btn.del:hover:not(:disabled),
+.btn.del:focus-visible:not(:disabled) {
   background: var(--bg-danger);
-  color: var(--error-text);
+  color: var(--action-remove);
   border-color: var(--border-danger);
+}
+
+/* Only the icon takes the colour; the label and the button stay as they are. */
+.btn.start:not(:disabled) svg {
+  color: var(--action-start);
+}
+
+.btn.stop:hover:not(:disabled) svg,
+.btn.stop:focus-visible:not(:disabled) svg {
+  color: var(--action-stop);
 }
 
 .btn.primary {
@@ -258,13 +276,21 @@ button {
   color: var(--text-strong);
 }
 
-.ib.del:hover:not(:disabled) {
+.ib.del:hover:not(:disabled),
+.ib.del:focus-visible:not(:disabled) {
   background: var(--bg-danger);
-  color: var(--error-text);
+  color: var(--action-remove);
 }
 
-.ib.start {
-  color: var(--green);
+/* A disabled start keeps the plain grey of every disabled control, so
+   nothing looks ready while Docker is down or an action runs. */
+.ib.start:not(:disabled) {
+  color: var(--action-start);
+}
+
+.ib.stop:hover:not(:disabled),
+.ib.stop:focus-visible:not(:disabled) {
+  color: var(--action-stop);
 }
 
 .sib {

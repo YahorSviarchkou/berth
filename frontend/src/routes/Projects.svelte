@@ -278,7 +278,7 @@
       <GroupHeader name={p.name} state={st.text} files={p.configFiles ?? []} workingDir={p.workingDir} {base}>
         {#snippet actions()}
           <button
-            class="btn"
+            class="btn start"
             disabled={offline || busy}
             title={offline ? offlineTitle : busy ? 'A run of this project is going' : upAllTitle}
             onclick={() => scenarios.upAll(p)}
@@ -324,7 +324,7 @@
                 <Icon name="play" />
               </button>
               <button
-                class="ib"
+                class="ib stop"
                 aria-label="Stop {sc.name}"
                 title={offline ? offlineTitle : n.up === 0 ? 'None of its services runs' : "Stop the scenario's services"}
                 disabled={offline || busy || n.up === 0}
@@ -354,12 +354,12 @@
     <!-- One primary action that follows the state, as on Containers; the rest is in the menu.
          A Dockerfile changed since the build is built again rather than run as it was. -->
     {@const primary = builtOnly && !app.stale
-      ? { label: 'Run', icon: 'play' as const, action: 'app-run' as const, title: 'Create and start the container from the built image, without building' }
+      ? { label: 'Run', icon: 'play' as const, tone: 'start', action: 'app-run' as const, title: 'Create and start the container from the built image, without building' }
       : st.total === 0
-        ? { label: 'Build & Run', icon: 'build' as const, action: 'app-up' as const, title: 'Build the image and start the container' }
+        ? { label: 'Build & Run', icon: 'build' as const, tone: '', action: 'app-up' as const, title: 'Build the image and start the container' }
         : st.up === 0
-          ? { label: 'Start', icon: 'play' as const, action: 'app-start' as const, title: 'Start without building' }
-          : { label: 'Stop', icon: 'stop' as const, action: 'app-stop' as const, title: 'Stop the container' }}
+          ? { label: 'Start', icon: 'play' as const, tone: 'start', action: 'app-start' as const, title: 'Start without building' }
+          : { label: 'Stop', icon: 'stop' as const, tone: 'stop', action: 'app-stop' as const, title: 'Stop the container' }}
     <section>
       <GroupHeader
         name={app.name}
@@ -371,7 +371,7 @@
       >
         {#snippet actions()}
           <button
-            class="btn"
+            class="btn {primary.tone}"
             disabled={offline || busy}
             title={offline ? offlineTitle : busy ? 'A run of this app is going' : primary.title}
             onclick={() => (primary.action === 'app-run' ? projects.runImage(app) : projects.run(app, primary.action))}

@@ -156,11 +156,11 @@
               <button class="btn" disabled={busy} onclick={() => run(() => App.RestartContainer(id))}>
                 <Icon name="restart" size={14} />Restart
               </button>
-              <button class="btn" disabled={busy} onclick={() => run(() => App.StopContainer(id))}>
+              <button class="btn stop" disabled={busy} onclick={() => run(() => App.StopContainer(id))}>
                 <Icon name="stop" size={14} />Stop
               </button>
             {:else}
-              <button class="btn" disabled={busy} onclick={() => run(() => App.StartContainer(id))}>
+              <button class="btn start" disabled={busy} onclick={() => run(() => App.StartContainer(id))}>
                 <Icon name="play" size={14} />Start
               </button>
             {/if}

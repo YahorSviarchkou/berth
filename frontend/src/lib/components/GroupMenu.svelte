@@ -84,7 +84,7 @@
       title={runBusy ? 'A run of this project is going' : upAllTitle}
       onclick={() => pick(runBusy, close, () => scenarios.upAll(project))}
     >
-      <span class="lead play"><Icon name="play" size={13} /></span>Up all
+      <span class="lead start"><Icon name="play" size={13} /></span>Up all
     </button>
     <button class="menu-item" onclick={() => pick(false, close, () => dependencyGraph.open(project))}>
       <span class="lead"><Icon name="graph" size={13} /></span>Dependencies
@@ -94,7 +94,7 @@
     <div class="menu-head">Scenarios</div>
     {#each items as sc (sc.id)}
       <button class="menu-item" aria-disabled={runBusy} title={scenarioTitle(sc)} onclick={() => pick(runBusy, close, () => scenarios.up(sc))}>
-        <span class="lead play"><Icon name="play" size={13} /></span>
+        <span class="lead start"><Icon name="play" size={13} /></span>
         <span class="name">{sc.name}</span>
         {#if sc.stopOthers}<span class="badge grey tag">stops others</span>{/if}
         <span class="count">{plural((sc.services ?? []).length, 'service')}</span>
@@ -124,10 +124,6 @@
     display: inline-flex;
     flex: none;
     width: 14px;
-  }
-
-  .play {
-    color: var(--green);
   }
 
   .name {

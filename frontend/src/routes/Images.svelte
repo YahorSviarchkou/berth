@@ -86,7 +86,7 @@
   <SearchBox bind:value={query} placeholder="Search by repository or tag" label="Search images" />
   <FilterChips options={chips} bind:value={filter} label="Filter images" />
   <div class="grow"></div>
-  <button class="btn" disabled={removable.length === 0} onclick={removeDangling}>
+  <button class="btn del" disabled={removable.length === 0} onclick={removeDangling}>
     <Icon name="trash" size={14} />Remove dangling · {formatBytes(removableSize)}
   </button>
 </div>

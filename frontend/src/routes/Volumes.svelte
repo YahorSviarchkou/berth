@@ -108,7 +108,7 @@
   <SearchBox bind:value={query} placeholder="Search by name" label="Search volumes" />
   <FilterChips options={chips} bind:value={filter} label="Filter volumes" />
   <div class="grow"></div>
-  <button class="btn" disabled={unused.length === 0 || volumes.loading} onclick={removeUnused}>
+  <button class="btn del" disabled={unused.length === 0 || volumes.loading} onclick={removeUnused}>
     <Icon name="trash" size={14} /><span>Remove unused <span class="size">{showUnusedSize ? `· ${formatBytes(unusedSize)}` : ''}</span></span>
   </button>
 </div>

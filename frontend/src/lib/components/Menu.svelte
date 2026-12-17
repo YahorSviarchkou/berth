@@ -220,13 +220,14 @@
     cursor: default;
   }
 
-  .pop :global(.menu-item.danger) {
-    color: var(--error-text);
+  .pop :global(.menu-item.danger:hover:not([aria-disabled='true'])),
+  .pop :global(.menu-item.danger:focus-visible:not([aria-disabled='true'])) {
+    background: var(--bg-danger);
+    color: var(--action-remove);
   }
 
-  .pop :global(.menu-item.danger:hover:not([aria-disabled='true'])) {
-    background: var(--bg-danger);
-    color: var(--error-text);
+  .pop :global(.menu-item:not([aria-disabled='true']) .lead.start) {
+    color: var(--action-start);
   }
 
   .pop :global(.menu-sep) {

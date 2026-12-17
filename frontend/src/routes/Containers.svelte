@@ -157,7 +157,7 @@
     {anyExpanded ? 'Collapse all' : 'Expand all'}
   </button>
   <div class="grow"></div>
-  <button class="btn" disabled={stopped.length === 0} onclick={() => removeStopped(stopped)}>
+  <button class="btn del" disabled={stopped.length === 0} onclick={() => removeStopped(stopped)}>
     <Icon name="trash" size={14} />Remove stopped
   </button>
 </div>
@@ -211,7 +211,7 @@
           {#if !group.standalone}
             {#if running.length > 0}
               <button
-                class="btn"
+                class="btn stop"
                 disabled={busyIn(group)}
                 onclick={() => act(running.map((c) => c.id), () => App.StopContainers(running.map((c) => c.id)))}
               >
@@ -219,7 +219,7 @@
               </button>
             {:else}
               <button
-                class="btn"
+                class="btn start"
                 disabled={startable.length === 0 || busyIn(group)}
                 onclick={() => act(startable.map((c) => c.id), () => App.StartContainers(startable.map((c) => c.id)))}
               >
@@ -291,7 +291,7 @@
                         <button class="ib" aria-label="Restart" title="Restart" disabled={busy.has(c.id)} onclick={() => act([c.id], () => App.RestartContainer(c.id))}>
                           <Icon name="restart" />
                         </button>
-                        <button class="ib" aria-label="Stop" title="Stop" disabled={busy.has(c.id)} onclick={() => act([c.id], () => App.StopContainer(c.id))}>
+                        <button class="ib stop" aria-label="Stop" title="Stop" disabled={busy.has(c.id)} onclick={() => act([c.id], () => App.StopContainer(c.id))}>
                           <Icon name="stop" />
                         </button>
                       {/if}
