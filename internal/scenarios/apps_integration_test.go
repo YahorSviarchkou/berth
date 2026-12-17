@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -214,5 +215,225 @@ func TestRunAppIntegration(t *testing.T) {
 	}
 	if _, err := store.App(a.ID); !errors.Is(err, apps.ErrNotFound) {
 		t.Errorf("the app was not forgotten: %v", err)
+	}
+}
+
+// TestBuildOnlyIntegration builds a copy of testdata/dockerfile as the
+// project berth-dev-build-it without a container, runs the built image
+// without building, builds a changed Dockerfile beside the running
+// container, which then runs an outdated image until Run recreates it, and
+// removes everything it made. The app links an env file, which a row
+// overrides.
+func TestBuildOnlyIntegration(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Minute)
+	t.Cleanup(cancel)
+
+	api, err := docker.Connect()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { api.Close() })
+	engine := docker.NewService(api)
+	cli := compose.NewCLI(api.DaemonHost())
+	if err := cli.Check(ctx); err != nil {
+		t.Skipf("no compose CLI: %v", err)
+	}
+
+	src, err := os.ReadFile(filepath.Join("..", "..", "testdata", "dockerfile", "Dockerfile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	dir := filepath.Join(root, "app")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	df := filepath.Join(dir, "Dockerfile")
+	if err := os.WriteFile(df, src, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	envFile := filepath.Join(root, "shared.env")
+	if err := os.WriteFile(envFile, []byte("# linked, not copied\nFROM_FILE=\"file value\"\nOVERRIDE=file\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	const name = "berth-dev-build-it"
+	store := NewStore(filepath.Join(root, "berth", "scenarios.json"))
+	done := make(chan Done, 1)
+	var lines []string
+	r := NewRunner(cli, func(o Output) { lines = append(lines, o.Lines...) }, func(d Done) { done <- d })
+	t.Cleanup(r.Shutdown)
+	l := NewLauncher(store, r, cli, engine)
+
+	a, err := l.SaveApp(ctx, apps.App{
+		Name:       name,
+		Dockerfile: df,
+		Context:    dir,
+		EnvFile:    envFile,
+		Env:        []apps.KeyValue{{Key: "OVERRIDE", Value: "row"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The first build, left dangling by the second: the test's own.
+	var firstImage string
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		res, err := engine.ProjectResources(ctx, name)
+		if err != nil {
+			t.Errorf("clean up: %v", err)
+			return
+		}
+		defer func() {
+			if firstImage == "" {
+				return
+			}
+			if err := engine.RemoveImage(ctx, firstImage); err != nil && !docker.IsNotFound(err) && !strings.Contains(err.Error(), "No such image") {
+				t.Errorf("clean up the first image: %v", err)
+			}
+		}()
+		var cs, ns, vs []string
+		for _, c := range res.Containers {
+			cs = append(cs, c.ID)
+		}
+		for _, n := range res.Networks {
+			ns = append(ns, n.ID)
+		}
+		for _, v := range res.Volumes {
+			vs = append(vs, v.Name)
+		}
+		if err := engine.RemoveProject(ctx, cs, ns, vs); err != nil {
+			t.Errorf("clean up: %v", err)
+		}
+		if id, err := engine.LabelledImage(ctx, a.Image(), apps.Label, a.ID); err == nil && id != "" {
+			if err := engine.RemoveImage(ctx, id); err != nil {
+				t.Errorf("clean up: %v", err)
+			}
+		}
+	})
+
+	run := func(action string) {
+		t.Helper()
+		if _, err := l.RunApp(ctx, a.ID, action); err != nil {
+			t.Fatalf("%s: %v", action, err)
+		}
+		select {
+		case d := <-done:
+			if d.Error != "" {
+				t.Fatalf("%s: %s\n%q", action, d.Error, lines)
+			}
+		case <-ctx.Done():
+			t.Fatalf("%s did not end", action)
+		}
+	}
+	containers := func() []docker.Container {
+		t.Helper()
+		cs, err := engine.Containers(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return appContainers(cs, a)
+	}
+	running := func() docker.Container {
+		t.Helper()
+		for deadline := time.Now().Add(10 * time.Second); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+			if cs := containers(); len(cs) == 1 && cs[0].State == "running" {
+				return cs[0]
+			}
+		}
+		t.Fatalf("no running container: %+v", containers())
+		return docker.Container{}
+	}
+
+	if _, err := l.RunApp(ctx, a.ID, AppRunImage); !errors.Is(err, ErrNotBuilt) {
+		t.Fatalf("Run before a build: %v", err)
+	}
+
+	run(AppBuild)
+	img, err := l.AppImage(ctx, a.ID)
+	if err != nil || img.ID == "" || img.Outdated {
+		t.Fatalf("AppImage after Build only = %+v, %v", img, err)
+	}
+	firstImage = img.ID
+	if cs := containers(); len(cs) != 0 {
+		t.Errorf("Build only created containers: %+v", cs)
+	}
+	if got, _ := store.App(a.ID); got.BuiltAt == 0 {
+		t.Error("Build only was not recorded")
+	}
+
+	run(AppRunImage)
+	c := running()
+	if strings.TrimPrefix(c.ImageID, "sha256:") != strings.TrimPrefix(img.ID, "sha256:") {
+		t.Errorf("Run did not use the built image: %s, want %s", c.ImageID, img.ID)
+	}
+	if after, _ := l.AppImage(ctx, a.ID); after.ID != img.ID {
+		t.Errorf("Run built a new image: %s, was %s", after.ID, img.ID)
+	}
+	detail, err := engine.Container(ctx, c.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := map[string]string{}
+	for _, e := range detail.Env {
+		env[e.Name] = e.Value
+	}
+	if env["FROM_FILE"] != "file value" || env["OVERRIDE"] != "row" {
+		t.Errorf("env = %v; want FROM_FILE from the file, unquoted, and OVERRIDE from the row", env)
+	}
+
+	// Build image: a changed Dockerfile, the container keeps running.
+	if err := os.WriteFile(df, append(src, []byte("\nENV BERTH_BUILD=2\n")...), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	run(AppBuild)
+	if c2 := running(); c2.ID != c.ID {
+		t.Errorf("Build image replaced the container: %s, was %s", c2.ID, c.ID)
+	}
+	if img, err := l.AppImage(ctx, a.ID); err != nil || !img.Outdated {
+		t.Errorf("AppImage after Build image = %+v, %v; want outdated", img, err)
+	}
+	// Restart to use the new image.
+	run(AppRunImage)
+	if c3 := running(); c3.ID == c.ID {
+		t.Error("Run did not recreate the container on the new image")
+	}
+	if img, err := l.AppImage(ctx, a.ID); err != nil || img.Outdated {
+		t.Errorf("AppImage after recreating = %+v, %v", img, err)
+	}
+
+	// A linked env file that is gone stops the next run with its path.
+	if err := os.Remove(envFile); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.RunApp(ctx, a.ID, AppRunImage); !errors.Is(err, apps.ErrEnvFileMissing) {
+		t.Errorf("Run without the env file: %v", err)
+	}
+
+	res, err := l.AppResources(ctx, a.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sel := AppRemoval{RemoveImage: true, Forget: true}
+	for _, c := range res.Containers {
+		sel.ContainerIDs = append(sel.ContainerIDs, c.ID)
+	}
+	for _, n := range res.Networks {
+		sel.NetworkIDs = append(sel.NetworkIDs, n.ID)
+	}
+	if _, err := l.RemoveApp(ctx, a.ID, sel); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case d := <-done:
+		if d.Error != "" {
+			t.Fatalf("remove: %s", d.Error)
+		}
+	case <-ctx.Done():
+		t.Fatal("remove did not end")
+	}
+	if id, err := engine.LabelledImage(ctx, a.Image(), apps.Label, a.ID); err != nil || id != "" {
+		t.Errorf("image left after Remove: %q, %v", id, err)
 	}
 }
