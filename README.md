@@ -33,7 +33,9 @@ the official Docker Go SDK.
   scenarios and Remove… in its ⋯ menu.
 - A Dockerfile app shows as a group with a `Dockerfile` badge and its
   Dockerfile path; its ⋯ menu has Rebuild & restart (marked when the
-  Dockerfile changed since the last build), Edit run settings… and Remove….
+  Dockerfile changed since the last build), Build image (the container
+  keeps running; the menu then offers Restart to use the new image until
+  it is recreated), Edit run settings… and Remove….
 - Start, stop, restart and remove each container; Remove stopped for the list.
 - Filter by state (all, running, stopped) and search by name, image or port.
 - CPU and memory per container while the list is on screen; published ports
@@ -72,7 +74,7 @@ the official Docker Go SDK.
 
 - Everything Berth can start, also while nothing of it runs: the compose
   projects that have scenarios, and the Dockerfile apps. Each has one
-  primary action (Up all; Build & Run, Start or Stop for an app) and a ⋯
+  primary action (Up all; Build & Run, Run, Start or Stop for an app) and a ⋯
   menu. A project without scenarios is not listed: New scenario… picks it,
   and Up all for it is in its group's ⋯ menu on Containers.
 - Open… (or a file dropped on the window) takes a compose file or a
@@ -81,18 +83,32 @@ the official Docker Go SDK.
   project ever ran. Berth keeps the project only through its scenarios:
   cancelled, nothing is kept, and once its last scenario is deleted it
   leaves the screen.
-- A Dockerfile opens the run form: name, ports from `EXPOSE` (with a warning
-  when a host port is taken), build context; under Advanced the
-  environment (and the `.env` next to the Dockerfile, which compose reads
-  and interpolates), volumes, build args, the target stage, the restart
-  policy and Publish on all interfaces. Show the command gives the matching
-  `docker build … && docker run …` to copy.
+- A Dockerfile opens the run form: name; the Dockerfile, picked from the
+  ones in the build context and its subfolders or any other file (one
+  outside the context is allowed and marked), and the build context
+  itself; ports from `EXPOSE` (with a warning when a host port is taken;
+  another Dockerfile offers its ports without replacing yours); under
+  Advanced the env file, the environment, volumes, build args, the target
+  stage, the restart policy and Publish on all interfaces. Show the command
+  gives the matching `docker build … && docker run …`, or `docker build …`
+  alone for Build only, to copy.
+- The env file is linked, not copied: Berth keeps its path, and compose
+  reads it again at every build and run (`env_file`, with compose's quotes
+  and `${VAR}`). Without one, Berth suggests the nearest `.env` from the
+  Dockerfile's folder up to the project root (the folder with `.git`),
+  never applied unasked. The form previews its variables, secrets hidden
+  as on the Environment tab, marks the ones a row overrides (rows win, as
+  `environment` beats `env_file`), and Copy into rows copies them into
+  rows. A file that is gone stops the run with its path and leads to the
+  run settings.
 - Ports are published on the IPv4 loopback (`127.0.0.1`) unless Publish
   on all interfaces is ticked: on Ubuntu Docker's own firewall rules
   bypass `ufw`, so a port on `0.0.0.0` is open to the network.
 - Build & Run builds the image and starts the container as a one-service
   compose project: Berth passes the spec to `docker compose` on stdin and
-  writes no file into your project. The run settings live in
+  writes no file into your project. Build only builds the same image and
+  creates no container; the app then shows "Built … · not running" and
+  Run, which starts the image without building it again (`up --no-build`). The run settings live in
   `~/.config/berth/scenarios.json`. Start, Stop and Remove… go through the
   Docker API, so they work after the build folder moved; Remove… deletes
   exactly what it lists, and the image's name when ticked (`docker rmi

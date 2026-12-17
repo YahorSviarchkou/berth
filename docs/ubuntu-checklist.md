@@ -248,6 +248,16 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
       off.
 - [ ] Show the command gives a `docker build … && docker run …` that works
       when pasted into a terminal (remove that container and image after).
+      Its Build only tab gives the `docker build …` alone.
+- [ ] Dockerfile: the select lists `Dockerfile` (put a `Dockerfile.dev` and
+      a `docker/Dockerfile` next to it for the check, delete them after)
+      and Other file…, which opens the GTK file dialog with the filter
+      "Dockerfiles". Picking `Dockerfile.dev` keeps the port rows and
+      offers its `EXPOSE` ports as `+ 3000/tcp` chips; the target stages and
+      the build args follow it. A Dockerfile from another folder shows
+      "Outside the build context", and Build & Run builds it. Change… of the
+      build context opens the folder dialog and lists that folder's
+      Dockerfiles.
 - [ ] Build & Run: the run panel streams the build and ends with Done; on
       Containers, `berth-dev-app` has the `Dockerfile` badge and the
       Dockerfile path, and Start all or Stop all. `docker port
@@ -264,14 +274,39 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
       Edit run settings… refuses a new name and names `volume
       berth-dev-data`; after `docker volume rm berth-dev-data` the rename
       saves.
+- [ ] Env file: with `testdata/dockerfile/.env` holding `GREETING=from
+      env` and `DB_PASSWORD=x`, Advanced → Env file says "Use .env"; with it
+      only in the repository root, "Use ../../.env"; nothing above the
+      folder with `.git` or in your home folder is offered. Choose… opens
+      the GTK file dialog. The preview hides `DB_PASSWORD` until the eye
+      is clicked; a row `GREETING=row` marks the file's `GREETING`
+      overridden and the row "overrides", and the container gets `row`
+      (`docker exec berth-dev-app-app-1 env`). Copy into rows asks before
+      replacing `GREETING`. `scenarios.json` holds the path, no value.
+- [ ] Rename the `.env` away and Rebuild & restart: a dialog names the
+      path and Edit run settings… opens the form, where the × removes the
+      link. Delete the `.env` afterwards.
+- [ ] Build only of a new app (Open… a copy of `testdata/dockerfile` as
+      `berth-dev-built`): the panel streams the build, no container is
+      created, and Projects shows "Built just now · not running" with Run.
+      Run starts the container without a build step in the panel. After
+      `docker image rm berth-dev-built-app` (with the container removed),
+      Run offers Build & Run instead.
+- [ ] Change that Dockerfile, then ⋯ → Build image: the container keeps
+      running, the panel ends with "Restart to use the new image", and the
+      ⋯ menu shows that item in amber until it is clicked, which recreates
+      the container (`docker ps`: a new ID, created just now). Afterwards
+      Remove… the app with its image, and the untagged image of the first
+      build with `docker rmi <ID>` (`docker images --filter
+      label=berth.app`).
 - [ ] `touch testdata/dockerfile/Dockerfile`, then open the app's ⋯:
       Rebuild & restart says the Dockerfile changed; run it, the container
       is recreated and the hint is gone on the next open.
 - [ ] Edit run settings…: change the restart policy and Save & rebuild;
       `docker inspect` shows the new policy.
 - [ ] On Projects, the app's primary button follows its state (Build & Run,
-      Start, Stop); the line under the header shows the image, the port
-      link and "Built … ago".
+      Run once built without a container, Start, Stop); the line under the
+      header shows the image, the port link and "Built … ago".
 - [ ] Remove… asks "Remove berth-dev-app?", lists the container and the
       network, and offers "Also delete the image" only while the image is
       there; ticked, `berth-dev-app-app` goes too. From Projects the app is
@@ -284,9 +319,11 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
       as `berth-dev-moved`, then `mv /tmp/berth-dev-moved /tmp/gone`: Stop,
       Start and Remove… (with the image) still work. Delete `/tmp/gone`
       afterwards.
-- [ ] `~/.config/berth/scenarios.json` has `"version": 2` with `scenarios`
-      and `apps` (no `projects`), and nothing was written into
-      `testdata/dockerfile` (`git status`).
+- [ ] `~/.config/berth/scenarios.json` has `"version": 3` with `scenarios`
+      and `apps` (no `projects`), each app's `envFile` a path or empty, and
+      nothing was written into `testdata/dockerfile` (`git status`). A
+      version 2 file whose app had `"envFile": true` reads as the `.env`
+      next to its Dockerfile.
 
 ## Tray
 
