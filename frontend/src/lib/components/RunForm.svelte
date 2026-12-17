@@ -108,10 +108,14 @@
   let dockerfileError = $state('')
   const chosen = $derived(choices.find((c) => c.path === dockerfile))
 
+  // Scans can overlap (the form opening, then a new context): only the
+  // latest one fills the list.
+  let scans = 0
   async function scan(dir: string, switchInside: boolean) {
+    const seq = ++scans
     try {
       const r = await App.Dockerfiles(dir, dockerfile)
-      if (dir !== context) return
+      if (seq !== scans || dir !== context) return
       choices = r.files ?? []
       choicesNote = r.truncated ? 'Not every folder was searched: use Other file… for one not listed.' : ''
       // A new context that does not hold the chosen Dockerfile takes its
@@ -120,7 +124,7 @@
       const inside = choices.find((c) => !c.outside)
       if (switchInside && now?.outside && inside) await useDockerfile(inside.path)
     } catch (err) {
-      choicesNote = errorText(err)
+      if (seq === scans) choicesNote = errorText(err)
     }
   }
   void scan(untrack(() => context), false)
@@ -136,6 +140,8 @@
       // From now on the ports stay as they are; the Dockerfile's own are
       // offered below them.
       fromStage = ''
+      // A target the new Dockerfile has no stage for would fail the build.
+      if (target && !(next.stages ?? []).some((s) => s.name === target.toLowerCase())) target = ''
     } catch (err) {
       if (dockerfile === path) dockerfileError = errorText(err)
     }
