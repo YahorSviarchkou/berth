@@ -74,7 +74,7 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
       Open project folder opens `testdata/compose` in Files; Copy compose
       file path copies the right path.
 - [ ] The ⋯ menu: Restart all, Up all; the scenarios with New scenario… and Manage
-      scenarios; Remove… last, in red. Restart all is dimmed with a reason
+      scenarios; Remove… last, red on hover. Restart all is dimmed with a reason
       when nothing runs. It stays fully on screen at the minimum window
       size and above the run panel; Esc closes it and puts focus back on
       ⋯; arrow keys move between items; opening another group's menu
@@ -83,6 +83,12 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
       confirmation names the container). Recreate it afterwards with the
       `up -d` command above.
 - [ ] Remove stopped asks first and lists what it will remove.
+- [ ] Action colours: Start, Start all, Up and Up all have green icons at
+      rest; Stop and Stop all turn amber and every trash button red on hover
+      and on Tab focus; while a row is busy, or Docker is stopped, those
+      buttons are grey like any disabled control. A green icon never sits
+      on a running row: a running container shows Restart and Stop, a
+      running group Stop all.
 - [ ] Filter chips (All, Running, Stopped) and search by name, image and
       port (`18080`) work.
 - [ ] CPU and memory fill in for running containers; the port link for
