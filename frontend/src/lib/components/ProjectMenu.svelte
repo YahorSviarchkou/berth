@@ -5,6 +5,7 @@
 <script lang="ts">
   import type { Project } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
   import { dependencyGraph } from '../depgraph.svelte'
+  import { docker } from '../docker.svelte'
   import { projects } from '../projects.svelte'
   import { scenarios } from '../scenarios.svelte'
   import Icon from './Icon.svelte'
@@ -21,7 +22,12 @@
   }
 </script>
 
-<Menu label="More actions for {project.name}" busy={runBusy} busyTitle="A run of {project.name} is going">
+<Menu
+  label="More actions for {project.name}"
+  busy={runBusy}
+  busyTitle="A run of {project.name} is going"
+  disabled={docker.connection === 'connected' ? '' : 'Docker is not connected'}
+>
   {#snippet children(close)}
     {#if active}
       <button class="menu-item" onclick={() => pick(close, () => scenarios.show(active.id))}>

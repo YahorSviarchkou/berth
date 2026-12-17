@@ -100,7 +100,10 @@
   {/if}
 
   <div class="content" data-scroller>
-    {#if docker.connection === 'down'}
+    {#if docker.connection === 'down' && route.name === 'projects'}
+      <!-- Scenarios and apps live in Berth's own store: the screen lists them and says what waits for Docker. -->
+      <Projects />
+    {:else if docker.connection === 'down'}
       <ErrorScreen error={docker.downError} onretry={() => docker.connect()} />
     {:else if docker.connection === 'connected'}
       {#if route.name === 'containers'}

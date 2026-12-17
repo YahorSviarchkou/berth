@@ -14,6 +14,7 @@
   import ProjectMenu from '../lib/components/ProjectMenu.svelte'
   import Spinner from '../lib/components/Spinner.svelte'
   import { isRunning, publishedPorts } from '../lib/containers'
+  import { docker } from '../lib/docker.svelte'
   import { relativeTime } from '../lib/format'
   import { projects } from '../lib/projects.svelte'
   import { scenarios, serviceStates } from '../lib/scenarios.svelte'
@@ -44,8 +45,14 @@
     return { known, up, missing: (sc.services ?? []).length - known }
   }
 
+  // With Docker down the screen still lists what Berth keeps; whatever needs
+  // Docker waits for it.
+  const offline = $derived(docker.connection !== 'connected')
+  const offlineTitle = 'Docker is not connected'
+
   // "2 of 5 running", or "not created".
   function projectState(name: string): { text: string; up: number; total: number } {
+    if (offline) return { text: 'state unknown', up: 0, total: 0 }
     const cs = projects.containersOf(name)
     const up = cs.filter((c) => isRunning(c.state)).length
     if (cs.length === 0) return { text: 'not created', up, total: 0 }
@@ -68,13 +75,27 @@
 <div class="toolbar">
   <span class="muted lead">Everything Berth can start, also while nothing of it runs.</span>
   <div class="grow"></div>
-  <button class="btn" disabled={projects.opening} title="Open a compose file or a Dockerfile" onclick={() => projects.open()}>
+  <button
+    class="btn"
+    disabled={offline || projects.opening}
+    title={offline ? offlineTitle : 'Open a compose file or a Dockerfile'}
+    onclick={() => projects.open()}
+  >
     {#if projects.opening}<Spinner />{:else}<Icon name="file" size={14} />{/if}Open…
   </button>
-  <button class="btn" onclick={() => scenarios.create(null)}><Icon name="plus" size={14} />New scenario…</button>
+  <button class="btn" disabled={offline} title={offline ? offlineTitle : undefined} onclick={() => scenarios.create(null)}>
+    <Icon name="plus" size={14} />New scenario…
+  </button>
 </div>
 
 <main>
+  {#if offline}
+    <div class="offline">
+      <span>Docker is not connected{docker.downError ? `: ${docker.downError}` : ''}. Runs and Open… wait for it.</span>
+      <button class="btn small" onclick={() => docker.connect()}>Retry</button>
+    </div>
+  {/if}
+
   {#if loadError}
     <div class="load-error">
       <span>Could not load projects: {loadError}</span>
@@ -93,8 +114,10 @@
         it onto the window.
       </p>
       <div class="empty-actions">
-        <button class="btn" onclick={() => scenarios.create(null)}><Icon name="plus" size={14} />New scenario…</button>
-        <button class="btn" disabled={projects.opening} onclick={() => projects.open()}>
+        <button class="btn" disabled={offline} title={offline ? offlineTitle : undefined} onclick={() => scenarios.create(null)}>
+          <Icon name="plus" size={14} />New scenario…
+        </button>
+        <button class="btn" disabled={offline || projects.opening} title={offline ? offlineTitle : undefined} onclick={() => projects.open()}>
           {#if projects.opening}<Spinner />{:else}<Icon name="file" size={14} />{/if}Open…
         </button>
       </div>
@@ -111,7 +134,12 @@
     <section>
       <GroupHeader name={p.name} state={st.text} files={p.configFiles ?? []} workingDir={p.workingDir}>
         {#snippet actions()}
-          <button class="btn" disabled={busy} title={busy ? 'A run of this project is going' : upAllTitle} onclick={() => scenarios.upAll(p)}>
+          <button
+            class="btn"
+            disabled={offline || busy}
+            title={offline ? offlineTitle : busy ? 'A run of this project is going' : upAllTitle}
+            onclick={() => scenarios.upAll(p)}
+          >
             <Icon name="play" size={14} />Up all
           </button>
           <ProjectMenu project={p} created={st.total > 0} />
@@ -131,7 +159,9 @@
             </div>
             <span class="mono services" title={services.join(', ')}>{services.join(', ')}</span>
             <span class="count">
-              {#if n.known === 0}
+              {#if offline}
+                <span class="muted">—</span>
+              {:else if n.known === 0}
                 <span class="muted" title="None of its services has a container yet">not created</span>
               {:else}
                 <span class:muted={n.up === 0}>{n.up} of {n.known} running</span>
@@ -141,14 +171,20 @@
               {/if}
             </span>
             <span class="row-actions">
-              <button class="ib start" aria-label="Up {sc.name}" title={sc.stopOthers ? 'Stop the others, then up' : 'Up'} disabled={busy} onclick={() => scenarios.up(sc)}>
+              <button
+                class="ib start"
+                aria-label="Up {sc.name}"
+                title={offline ? offlineTitle : sc.stopOthers ? 'Stop the others, then up' : 'Up'}
+                disabled={offline || busy}
+                onclick={() => scenarios.up(sc)}
+              >
                 <Icon name="play" />
               </button>
               <button
                 class="ib"
                 aria-label="Stop {sc.name}"
-                title={n.up === 0 ? 'None of its services runs' : "Stop the scenario's services"}
-                disabled={busy || n.up === 0}
+                title={offline ? offlineTitle : n.up === 0 ? 'None of its services runs' : "Stop the scenario's services"}
+                disabled={offline || busy || n.up === 0}
                 onclick={() => scenarios.stop(sc)}
               >
                 <Icon name="stop" />
@@ -183,7 +219,12 @@
     <section>
       <GroupHeader name={app.name} kind="dockerfile" state={st.text} files={[app.dockerfile]} workingDir={app.context}>
         {#snippet actions()}
-          <button class="btn" disabled={busy} title={busy ? 'A run of this app is going' : primary.title} onclick={() => projects.run(app, primary.action)}>
+          <button
+            class="btn"
+            disabled={offline || busy}
+            title={offline ? offlineTitle : busy ? 'A run of this app is going' : primary.title}
+            onclick={() => projects.run(app, primary.action)}
+          >
             <Icon name={primary.icon} size={14} />{primary.label}
           </button>
           <AppMenu name={app.name} {app} created={st.total > 0} running={st.up} onProjects />
@@ -220,6 +261,14 @@
   }
 
   .lead {
+    font-size: 12px;
+  }
+
+  .offline {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    color: var(--warn-text);
     font-size: 12px;
   }
 

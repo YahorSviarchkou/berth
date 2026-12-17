@@ -20,12 +20,15 @@
     label,
     busy = false,
     busyTitle = '',
+    disabled = '',
     onopen,
     children,
   }: {
     label: string
     busy?: boolean
     busyTitle?: string
+    // Why the menu cannot open now; empty while it can.
+    disabled?: string
     onopen?: () => void
     children: Snippet<[() => void]>
   } = $props()
@@ -136,7 +139,8 @@
     aria-label={label}
     aria-expanded={open}
     aria-controls={popId}
-    title={busy && busyTitle ? busyTitle : label}
+    title={disabled || (busy && busyTitle ? busyTitle : label)}
+    disabled={!!disabled}
     onclick={toggle}
   >
     {#if busy}<Spinner size={14} label={busyTitle || 'Running'} />{:else}<Icon name="more" />{/if}

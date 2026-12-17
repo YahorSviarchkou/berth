@@ -7,6 +7,7 @@
 -->
 <script lang="ts">
   import { App } from '../../../bindings/github.com/YahorSviarchkou/berth'
+  import { docker } from '../docker.svelte'
   import type { App as AppModel } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/apps'
   import { projects } from '../projects.svelte'
   import { href, router } from '../router.svelte'
@@ -64,7 +65,13 @@
   const missing = 'Berth has no run settings for this app any more'
 </script>
 
-<Menu label="More actions for {name}" busy={runBusy} busyTitle="A run of {name} is going" {onopen}>
+<Menu
+  label="More actions for {name}"
+  busy={runBusy}
+  busyTitle="A run of {name} is going"
+  disabled={docker.connection === 'connected' ? '' : 'Docker is not connected'}
+  {onopen}
+>
   {#snippet children(close)}
     {#if active}
       <button class="menu-item" onclick={() => pick(false, close, () => scenarios.show(active.id))}>
