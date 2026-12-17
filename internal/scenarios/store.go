@@ -20,11 +20,14 @@ import (
 
 // fileVersion is the format of the scenarios file this Berth writes.
 // Version 2 added apps; a version 1 file reads as one without them and is
-// written as version 2 on the next change, which an older Berth then
-// refuses instead of dropping them. Early version 2 files also kept a
+// written as the current version on the next change, which an older Berth
+// then refuses instead of dropping them. Early version 2 files also kept a
 // "projects" list of compose projects opened with Open…: it is ignored
 // and goes with the next write, since a scenario carries its project.
-const fileVersion = 2
+// Version 3 made an app's envFile a path instead of a flag for the .env
+// next to the Dockerfile (migrateApp); a version 2 Berth would call such a
+// file damaged, so it says the file is newer instead.
+const fileVersion = 3
 
 // ErrNotFound means no scenario has the given ID.
 var ErrNotFound = errors.New("scenario not found")
@@ -212,8 +215,8 @@ func (s *Store) load() error {
 	if err != nil {
 		return fmt.Errorf("read scenarios: %w", err)
 	}
-	var f file
-	if err := json.Unmarshal(data, &f); err != nil {
+	f, err := decodeFile(data)
+	if err != nil {
 		return fmt.Errorf("scenarios file %s is damaged (%v): fix or remove it", s.path, err)
 	}
 	if f.Version > fileVersion {
@@ -230,6 +233,62 @@ func (s *Store) load() error {
 		_ = s.write(s.data)
 	}
 	return nil
+}
+
+// decodeFile reads a scenarios file of any version, its apps through
+// migrateApp. The version is checked by the caller.
+func decodeFile(data []byte) (file, error) {
+	var raw struct {
+		Version   int               `json:"version"`
+		Scenarios []Scenario        `json:"scenarios"`
+		Apps      []json.RawMessage `json:"apps"`
+	}
+	if err := json.Unmarshal(data, &raw); err != nil {
+		return file{}, err
+	}
+	f := file{Version: raw.Version, Scenarios: raw.Scenarios}
+	if raw.Version > fileVersion {
+		return f, nil
+	}
+	for _, r := range raw.Apps {
+		a, err := migrateApp(r)
+		if err != nil {
+			return file{}, err
+		}
+		f.Apps = append(f.Apps, a)
+	}
+	return f, nil
+}
+
+// migrateApp reads an app; before version 3, envFile was true to pass the
+// .env next to the Dockerfile, and that file becomes its path. The new
+// path is written with the next change.
+func migrateApp(data json.RawMessage) (apps.App, error) {
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return apps.App{}, err
+	}
+	if v, ok := fields["envFile"]; ok {
+		var on bool
+		if json.Unmarshal(v, &on) == nil {
+			var dockerfile string
+			_ = json.Unmarshal(fields["dockerfile"], &dockerfile)
+			path := ""
+			if on && dockerfile != "" {
+				path = filepath.Join(filepath.Dir(dockerfile), ".env")
+			}
+			fields["envFile"], _ = json.Marshal(path)
+			var err error
+			if data, err = json.Marshal(fields); err != nil {
+				return apps.App{}, err
+			}
+		}
+	}
+	var a apps.App
+	if err := json.Unmarshal(data, &a); err != nil {
+		return apps.App{}, err
+	}
+	return a, nil
 }
 
 // fixIDs gives items of a hand-edited file without an ID, or with one

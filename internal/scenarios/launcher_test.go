@@ -217,17 +217,17 @@ func TestLauncherSaveChecks(t *testing.T) {
 
 	a := dockerApp(t, "web")
 	a.ID = ""
-	a.EnvFile = true
-	if _, err := l.SaveApp(context.Background(), a); err == nil || !strings.Contains(err.Error(), ".env file not found") {
-		t.Errorf("missing .env: err = %v", err)
+	a.EnvFile = filepath.Join(t.TempDir(), "prod.env")
+	if _, err := l.SaveApp(context.Background(), a); !errors.Is(err, apps.ErrEnvFileMissing) || !strings.Contains(err.Error(), a.EnvFile) {
+		t.Errorf("missing env file: err = %v", err)
 	}
-	if err := os.WriteFile(a.EnvFilePath(), []byte("X=$"), 0o600); err != nil {
+	if err := os.WriteFile(a.EnvFile, []byte("X=$"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	files.checkErr = errors.New("docker compose config: invalid template")
 	_, err := l.SaveApp(context.Background(), a)
-	if err == nil || !strings.Contains(err.Error(), "compose cannot use "+a.EnvFilePath()) || !strings.Contains(err.Error(), "invalid template") {
-		t.Errorf("bad .env: err = %v", err)
+	if err == nil || !strings.Contains(err.Error(), "compose cannot use the env file "+a.EnvFile) || !strings.Contains(err.Error(), "invalid template") {
+		t.Errorf("bad env file: err = %v", err)
 	}
 	files.checkErr = nil
 	if _, err := l.SaveApp(context.Background(), a); err != nil || files.checked != 2 {
@@ -506,5 +506,138 @@ func TestLauncherOpenPath(t *testing.T) {
 	savedApp(t, s, "shop")
 	if _, err := l.OpenPath(context.Background(), cf, true); err == nil || !strings.Contains(err.Error(), "Dockerfile app is named shop") {
 		t.Errorf("a compose project named as an app: err = %v", err)
+	}
+}
+
+// Build only builds and records the build; Run starts the image that is
+// there without building, and says so when there is none; a build while
+// the container runs marks it outdated until it is recreated; removing the
+// image forgets the build.
+func TestLauncherBuildOnlyThenRun(t *testing.T) {
+	d := &fakeDocker{}
+	c := &fakeCompose{}
+	l, s, rec := newLauncherWith(t, d, &fakeFiles{}, c)
+	web := savedApp(t, s, "web")
+
+	if _, err := l.RunApp(context.Background(), web.ID, AppRunImage); !errors.Is(err, ErrNotBuilt) || !strings.Contains(err.Error(), "web-app") {
+		t.Errorf("Run before a build: err = %v", err)
+	}
+	if img, err := l.AppImage(context.Background(), web.ID); err != nil || img != (AppImage{}) {
+		t.Errorf("AppImage before a build = %+v, %v", img, err)
+	}
+
+	if _, err := l.RunApp(context.Background(), web.ID, AppBuild); err != nil {
+		t.Fatal(err)
+	}
+	if done := rec.wait(t); done.Error != "" {
+		t.Fatalf("build: %+v", done)
+	}
+	if got, _ := s.App(web.ID); got.BuiltAt == 0 {
+		t.Error("Build only was not recorded")
+	}
+	d.images = map[string][2]string{"web-app": {"sha256:one", web.ID}}
+
+	if _, err := l.RunApp(context.Background(), web.ID, AppRunImage); err != nil {
+		t.Fatal(err)
+	}
+	if done := rec.wait(t); done.Error != "" {
+		t.Fatalf("run: %+v", done)
+	}
+	if want := []string{"build spec web", "up spec web build=false recreate=true"}; len(c.calls) != 2 ||
+		!strings.HasPrefix(c.calls[0], want[0]) || !strings.HasPrefix(c.calls[1], want[1]) {
+		t.Errorf("compose calls = %q, want %q", c.calls, want)
+	}
+
+	// The container runs the image it was created from.
+	ctr := appContainer("c1", "web-app-1", web.ID, "web", "running")
+	ctr.ImageID = "sha256:one"
+	d.containers = []docker.Container{ctr}
+	if img, _ := l.AppImage(context.Background(), web.ID); img.ID != "sha256:one" || img.Outdated {
+		t.Errorf("AppImage after Run = %+v", img)
+	}
+	// Build image: a new image, the container is left as it is.
+	d.images["web-app"] = [2]string{"sha256:two", web.ID}
+	rec.lines = nil
+	if _, err := l.RunApp(context.Background(), web.ID, AppBuild); err != nil {
+		t.Fatal(err)
+	}
+	if done := rec.wait(t); done.Error != "" || !slices.ContainsFunc(rec.lines, func(l string) bool { return strings.Contains(l, "Restart to use the new image") }) {
+		t.Errorf("build with a container: %+v, lines %q", done, rec.lines)
+	}
+	if img, _ := l.AppImage(context.Background(), web.ID); !img.Outdated {
+		t.Errorf("AppImage after Build image = %+v, want outdated", img)
+	}
+	if len(d.calls) != 0 {
+		t.Errorf("Build image touched the container: %q", d.calls)
+	}
+	// Recreated from the new image.
+	d.containers[0].ImageID = "sha256:two"
+	if img, _ := l.AppImage(context.Background(), web.ID); img.Outdated {
+		t.Errorf("AppImage after recreating = %+v", img)
+	}
+
+	// Remove… of the container and the image, keeping the settings.
+	d.res = docker.ProjectResources{Containers: []docker.ProjectContainer{{ID: "c1", Name: "web-app-1"}}}
+	if _, err := l.RemoveApp(context.Background(), web.ID, AppRemoval{ContainerIDs: []string{"c1"}, RemoveImage: true}); err != nil {
+		t.Fatal(err)
+	}
+	if done := rec.wait(t); done.Error != "" {
+		t.Fatalf("remove: %+v", done)
+	}
+	if got, err := s.App(web.ID); err != nil || got.BuiltAt != 0 {
+		t.Errorf("after removing the image: %+v, %v; want no build recorded", got, err)
+	}
+}
+
+// A linked env file that is gone stops every run that needs compose, with
+// its path; start and stop go on, and so does saving once it is unlinked.
+func TestLauncherMissingEnvFile(t *testing.T) {
+	d := &fakeDocker{}
+	files := &fakeFiles{}
+	l, _, rec := newLauncher(t, d, files)
+	web := dockerApp(t, "web")
+	web.ID = ""
+	web.EnvFile = filepath.Join(t.TempDir(), ".env")
+	if err := os.WriteFile(web.EnvFile, []byte("A=1\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	web, err := l.SaveApp(context.Background(), web)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(web.EnvFile); err != nil {
+		t.Fatal(err)
+	}
+	d.images = map[string][2]string{"web-app": {"sha256:one", web.ID}}
+	for _, action := range []string{AppUp, AppRebuild, AppBuild, AppRunImage} {
+		if _, err := l.RunApp(context.Background(), web.ID, action); !errors.Is(err, apps.ErrEnvFileMissing) || !strings.Contains(err.Error(), web.EnvFile) {
+			t.Errorf("%s: err = %v, want the missing file named", action, err)
+		}
+	}
+	d.containers = []docker.Container{appContainer("c1", "web-app-1", web.ID, "web", "exited")}
+	if _, err := l.RunApp(context.Background(), web.ID, AppStart); err != nil {
+		t.Fatal(err)
+	}
+	if done := rec.wait(t); done.Error != "" {
+		t.Errorf("start: %+v", done)
+	}
+	unlinked := web
+	unlinked.EnvFile = ""
+	if _, err := l.SaveApp(context.Background(), unlinked); err != nil {
+		t.Errorf("unlink a missing env file: %v", err)
+	}
+}
+
+func TestLauncherDockerfiles(t *testing.T) {
+	l, _, _ := newLauncher(t, &fakeDocker{}, &fakeFiles{})
+	dir := t.TempDir()
+	for _, f := range []string{"Dockerfile", "dev.Dockerfile"} {
+		if err := os.WriteFile(filepath.Join(dir, f), nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got, err := l.Dockerfiles(dir, filepath.Join(dir, "dev.Dockerfile"))
+	if err != nil || len(got.Files) != 2 || got.Files[1].Rel != "dev.Dockerfile" {
+		t.Errorf("Dockerfiles = %+v, %v", got, err)
 	}
 }

@@ -102,7 +102,7 @@ func TestStoreFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{`"version": 2`, `"stopOthers": false`, `"workingDir"`, `"configFiles"`} {
+	for _, want := range []string{`"version": 3`, `"stopOthers": false`, `"workingDir"`, `"configFiles"`} {
 		if !strings.Contains(string(data), want) {
 			t.Errorf("file misses %s:\n%s", want, data)
 		}

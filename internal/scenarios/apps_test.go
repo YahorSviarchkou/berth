@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,8 +31,10 @@ func TestRunApp(t *testing.T) {
 		action string
 		call   string // the compose call, none for the steps
 	}{
-		{AppUp, "up spec web recreate=false"},
-		{AppRebuild, "up spec web recreate=true"},
+		{AppUp, "up spec web build=true recreate=false"},
+		{AppRebuild, "up spec web build=true recreate=true"},
+		{AppBuild, "build spec web"},
+		{AppRunImage, "up spec web build=false recreate=true"},
 		{AppStart, ""},
 		{AppStop, ""},
 		{AppRemove, ""},
@@ -188,7 +191,7 @@ func TestStoreDropsOpenedProjects(t *testing.T) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := f["projects"]; ok || string(f["version"]) != "2" {
+	if _, ok := f["projects"]; ok || string(f["version"]) != strconv.Itoa(fileVersion) {
 		t.Errorf("written file = %s", data)
 	}
 }
@@ -283,8 +286,8 @@ func TestStoreAppNames(t *testing.T) {
 	}
 }
 
-// A version 1 file has no apps; it is read as it is and written as
-// version 2 on the next change.
+// A version 1 file has no apps; it is read as it is and written as the
+// current version on the next change.
 func TestStoreMigratesVersion1(t *testing.T) {
 	s, path := newTestStore(t)
 	shop := project(t, "shop")
@@ -312,7 +315,7 @@ func TestStoreMigratesVersion1(t *testing.T) {
 	if err := json.Unmarshal(data, &f); err != nil {
 		t.Fatal(err)
 	}
-	if f.Version != 2 || len(f.Scenarios) != 2 || f.Apps == nil {
+	if f.Version != fileVersion || len(f.Scenarios) != 2 || f.Apps == nil {
 		t.Errorf("written file = %s", data)
 	}
 }
@@ -343,5 +346,65 @@ func TestStoreFixesAppIDs(t *testing.T) {
 	got, err := s.List()
 	if err != nil || len(got) != 2 || got[0].ID == got[1].ID {
 		t.Errorf("List = %+v, %v", got, err)
+	}
+}
+
+// Before version 3 an app's envFile said whether to pass the .env next to
+// the Dockerfile; read, it becomes that path, and the next write is
+// version 3. A version 2 file is still read as it is.
+func TestStoreMigratesEnvFileFlag(t *testing.T) {
+	s, path := newTestStore(t)
+	on := dockerApp(t, "web")
+	off := dockerApp(t, "api")
+	off.ID = "a2"
+	v2 := []map[string]any{}
+	for _, a := range []struct {
+		app  apps.App
+		flag bool
+	}{{on, true}, {off, false}} {
+		data, _ := json.Marshal(a.app)
+		var m map[string]any
+		_ = json.Unmarshal(data, &m)
+		m["envFile"] = a.flag
+		v2 = append(v2, m)
+	}
+	data, _ := json.Marshal(map[string]any{"version": 2, "scenarios": []Scenario{}, "apps": v2})
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.App(on.ID)
+	if want := filepath.Join(filepath.Dir(on.Dockerfile), ".env"); err != nil || got.EnvFile != want {
+		t.Errorf("app with the flag on = %+v, %v; want env file %s", got, err, want)
+	}
+	if got, err := s.App(off.ID); err != nil || got.EnvFile != "" {
+		t.Errorf("app with the flag off = %+v, %v", got, err)
+	}
+	// Read only: the file stays as it was.
+	if after, _ := os.ReadFile(path); string(after) != string(data) {
+		t.Errorf("reading wrote the file: %s", after)
+	}
+	if err := s.MarkBuilt(on.ID, time.UnixMilli(1), got); err != nil {
+		t.Fatal(err)
+	}
+	written, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct {
+		Version int              `json:"version"`
+		Apps    []map[string]any `json:"apps"`
+	}
+	if err := json.Unmarshal(written, &f); err != nil {
+		t.Fatal(err)
+	}
+	if f.Version != 3 || f.Apps[0]["envFile"] != got.EnvFile || f.Apps[1]["envFile"] != "" {
+		t.Errorf("written file = %s", written)
+	}
+	// And read back by a new store.
+	if again, err := NewStore(path).App(on.ID); err != nil || again.EnvFile != got.EnvFile {
+		t.Errorf("read back = %+v, %v", again, err)
 	}
 }

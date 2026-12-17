@@ -135,6 +135,26 @@ func (s *Store) MarkBuilt(id string, at time.Time, built apps.App) error {
 	return s.write(f)
 }
 
+// ClearBuilt forgets the last build of app id, once its image is removed.
+func (s *Store) ClearBuilt(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.load(); err != nil {
+		return err
+	}
+	i := s.appIndex(id)
+	if i < 0 {
+		return apps.ErrNotFound
+	}
+	if s.data.Apps[i].BuiltAt == 0 {
+		return nil
+	}
+	f := s.data
+	f.Apps = slices.Clone(s.data.Apps)
+	f.Apps[i].BuiltAt = 0
+	return s.write(f)
+}
+
 // sameBuild reports whether a and b give the same compose spec, the time
 // of the last build aside.
 func sameBuild(a, b apps.App) bool {

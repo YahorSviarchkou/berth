@@ -266,11 +266,12 @@ func (l *Launcher) renameLeftovers(ctx context.Context, a apps.App) error {
 	return fmt.Errorf("%s still has %s: remove them with Remove… to rename it", a.Name, strings.Join(left, ", "))
 }
 
-// checkEnvFile has compose read the app's spec when it passes the .env
-// next to the Dockerfile: compose interpolates env files, so a stray $ or
-// a malformed line fails there, and is better said now than in a build.
+// checkEnvFile has compose read the app's spec when it links an env file:
+// compose reads the file again at every run and interpolates it, so a
+// missing file, a stray $ or a malformed line fails there, and is better
+// said now than in a build.
 func (l *Launcher) checkEnvFile(ctx context.Context, a apps.App) error {
-	if !a.EnvFile {
+	if a.EnvFile == "" {
 		return nil
 	}
 	if err := a.CheckFiles(); err != nil {
@@ -284,7 +285,7 @@ func (l *Launcher) checkEnvFile(ctx context.Context, a apps.App) error {
 		if errors.Is(err, compose.ErrNoCLI) || ctx.Err() != nil {
 			return err
 		}
-		return fmt.Errorf("compose cannot use %s: %w", a.EnvFilePath(), err)
+		return fmt.Errorf("compose cannot use the env file %s: %w", a.EnvFile, err)
 	}
 	return nil
 }
@@ -332,11 +333,18 @@ func (l *Launcher) CheckPorts(ctx context.Context, id string, ports []apps.Port)
 	return apps.PortWarnings(ctx, ports, published, own, l.answers), nil
 }
 
+// ErrNotBuilt means an app's image is not there to run: it was never
+// built, or it was removed.
+var ErrNotBuilt = errors.New("the image is not built")
+
 // RunApp runs app id: action is app-up (Build & Run), app-rebuild
-// (Rebuild & restart), app-start or app-stop. Start and stop go through the
-// Docker API, so they work once the build folder is gone.
+// (Rebuild & restart), app-build (Build only, Build image), app-run (Run
+// the image that is there, which replaces a container of an older one),
+// app-start or app-stop. Start and stop go through the Docker API, so they
+// work once the build folder is gone; the rest need it, and a linked env
+// file, which compose reads again at every one.
 func (l *Launcher) RunApp(ctx context.Context, id, action string) (Run, error) {
-	if !slices.Contains([]string{AppUp, AppRebuild, AppStart, AppStop}, action) {
+	if !slices.Contains([]string{AppUp, AppRebuild, AppBuild, AppRunImage, AppStart, AppStop}, action) {
 		return Run{}, fmt.Errorf("unknown app action: %s", action)
 	}
 	a, err := l.store.App(id)
@@ -352,15 +360,31 @@ func (l *Launcher) RunApp(ctx context.Context, id, action string) (Run, error) {
 	}
 	run := AppRun{Action: action}
 	switch action {
-	case AppUp, AppRebuild:
+	case AppUp, AppRebuild, AppBuild, AppRunImage:
 		if err := l.checkEnvFile(ctx, a); err != nil {
 			return Run{}, err
 		}
+	}
+	switch action {
+	case AppUp, AppRebuild, AppBuild:
 		started := time.Now()
-		run.After = func(context.Context, func(string)) error {
+		run.After = func(ctx context.Context, line func(string)) error {
 			// The build worked; a failed write only loses the stale hint.
 			_ = l.store.MarkBuilt(id, started, a)
+			if action == AppBuild {
+				if img, err := l.appImage(ctx, a); err == nil && img.Outdated {
+					line("The container still runs the previous image: Restart to use the new image, in the ⋯ menu")
+				}
+			}
 			return nil
+		}
+	case AppRunImage:
+		img, err := l.appImage(ctx, a)
+		if err != nil {
+			return Run{}, err
+		}
+		if img.ID == "" {
+			return Run{}, fmt.Errorf("%w: %s is not there, use Build & Run", ErrNotBuilt, a.Image())
 		}
 	case AppStart, AppStop:
 		run.Steps = func(ctx context.Context, line func(string)) error {
@@ -368,6 +392,50 @@ func (l *Launcher) RunApp(ctx context.Context, id, action string) (Run, error) {
 		}
 	}
 	return l.runner.RunApp(a, run)
+}
+
+// AppImage is the image of a Dockerfile app as its ⋯ menu shows it.
+type AppImage struct {
+	// ID is the image <name>-app when it carries the app's label; empty
+	// when it is not built.
+	ID string `json:"id"`
+	// Outdated says a container of the app runs another image than ID: a
+	// build replaced the image after the container was created, and the
+	// container needs recreating to use it.
+	Outdated bool `json:"outdated"`
+}
+
+// AppImage looks up the image of app id and whether its containers run it.
+func (l *Launcher) AppImage(ctx context.Context, id string) (AppImage, error) {
+	a, err := l.store.App(id)
+	if err != nil {
+		return AppImage{}, err
+	}
+	return l.appImage(ctx, a)
+}
+
+func (l *Launcher) appImage(ctx context.Context, a apps.App) (AppImage, error) {
+	id, err := l.docker.LabelledImage(ctx, a.Image(), apps.Label, a.ID)
+	if err != nil || id == "" {
+		return AppImage{}, err
+	}
+	cs, err := l.docker.Containers(ctx)
+	if err != nil {
+		return AppImage{}, err
+	}
+	out := AppImage{ID: id}
+	for _, c := range appContainers(cs, a) {
+		if c.ImageID != "" && strings.TrimPrefix(c.ImageID, "sha256:") != strings.TrimPrefix(id, "sha256:") {
+			out.Outdated = true
+		}
+	}
+	return out, nil
+}
+
+// Dockerfiles lists the Dockerfiles the run form offers for the build
+// context dir, with current, the app's own, always among them.
+func (l *Launcher) Dockerfiles(dir, current string) (apps.DockerfileChoices, error) {
+	return apps.FindDockerfiles(dir, current)
 }
 
 func (l *Launcher) startStop(ctx context.Context, a apps.App, start bool, line func(string)) error {
@@ -519,7 +587,12 @@ func (l *Launcher) RemoveApp(ctx context.Context, id string, sel AppRemoval) (Ru
 		}
 		var imageErr error
 		if removeImage {
-			imageErr = l.removeImage(ctx, res, line)
+			var removed bool
+			if removed, imageErr = l.removeImage(ctx, res, line); removed && !sel.Forget {
+				// Nothing is built any more: the app offers Build & Run,
+				// not Run.
+				_ = l.store.ClearBuilt(id)
+			}
 		}
 		if sel.Forget {
 			if err := l.store.DeleteApp(id); err != nil && !errors.Is(err, apps.ErrNotFound) {
@@ -537,11 +610,12 @@ func (l *Launcher) RemoveApp(ctx context.Context, id string, sel AppRemoval) (Ru
 }
 
 // removeImage removes the app's image by its name, unless a container still
-// uses it: those the run did not remove, looked up again now.
-func (l *Launcher) removeImage(ctx context.Context, res AppResources, line func(string)) error {
+// uses it: those the run did not remove, looked up again now. It reports
+// whether the image went.
+func (l *Launcher) removeImage(ctx context.Context, res AppResources, line func(string)) (bool, error) {
 	cs, err := l.docker.Containers(ctx)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if users := imageUsers(cs, res.ImageID, nil); len(users) > 0 {
 		verb := "uses"
@@ -549,10 +623,13 @@ func (l *Launcher) removeImage(ctx context.Context, res AppResources, line func(
 			verb = "use"
 		}
 		line(fmt.Sprintf("Kept the image %s: %s %s it", res.Image, strings.Join(users, ", "), verb))
-		return nil
+		return false, nil
 	}
 	line("Removing image " + res.Image)
-	return l.docker.RemoveImageRef(ctx, res.Image, res.ImageID)
+	if err := l.docker.RemoveImageRef(ctx, res.Image, res.ImageID); err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // checkSelection refuses anything in sel that is not among res: an ID the

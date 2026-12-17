@@ -70,9 +70,19 @@ func (f *fakeCompose) Stop(_ context.Context, _ compose.Project, services []stri
 	return f.stopErr
 }
 
-func (f *fakeCompose) UpSpec(ctx context.Context, p compose.Project, spec []byte, recreate bool, onLine func(string)) error {
-	f.record(fmt.Sprintf("up spec %s recreate=%v %d bytes", p.Name, recreate, len(spec)))
+func (f *fakeCompose) UpSpec(ctx context.Context, p compose.Project, spec []byte, opts compose.UpOptions, onLine func(string)) error {
+	f.record(fmt.Sprintf("up spec %s build=%v recreate=%v %d bytes", p.Name, !opts.NoBuild, opts.Recreate, len(spec)))
 	onLine("Container up")
+	return f.specRun(ctx)
+}
+
+func (f *fakeCompose) BuildSpec(ctx context.Context, p compose.Project, spec []byte, onLine func(string)) error {
+	f.record(fmt.Sprintf("build spec %s %d bytes", p.Name, len(spec)))
+	onLine("Image built")
+	return f.specRun(ctx)
+}
+
+func (f *fakeCompose) specRun(ctx context.Context) error {
 	if f.block {
 		// A build in flight until the run is cancelled.
 		close(f.started)

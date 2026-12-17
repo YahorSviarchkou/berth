@@ -29,7 +29,8 @@ type Compose interface {
 	Up(ctx context.Context, p compose.Project, services []string, onLine func(string)) error
 	Stop(ctx context.Context, p compose.Project, services []string, onLine func(string)) error
 	UpAll(ctx context.Context, p compose.Project, onLine func(string)) error
-	UpSpec(ctx context.Context, p compose.Project, spec []byte, recreate bool, onLine func(string)) error
+	UpSpec(ctx context.Context, p compose.Project, spec []byte, opts compose.UpOptions, onLine func(string)) error
+	BuildSpec(ctx context.Context, p compose.Project, spec []byte, onLine func(string)) error
 }
 
 var _ Compose = (*compose.CLI)(nil)
