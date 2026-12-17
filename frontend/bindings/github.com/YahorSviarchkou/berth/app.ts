@@ -35,10 +35,19 @@ import * as $models from "./models.js";
 
 /**
  * AppCommand returns the docker build and docker run commands equivalent
- * to running app, for Show the command.
+ * to running app, for Show the command; buildOnly gives docker build
+ * alone, as Build only does.
  */
-export function AppCommand(app: apps$0.App): $CancellablePromise<string> {
-    return $Call.ByID(2254842701, app);
+export function AppCommand(app: apps$0.App, buildOnly: boolean): $CancellablePromise<string> {
+    return $Call.ByID(2254842701, app, buildOnly);
+}
+
+/**
+ * AppImage returns app id's image and whether its container runs an older
+ * one, for its ⋯ menu and Run. Nothing watches the image.
+ */
+export function AppImage(id: string): $CancellablePromise<scenarios$0.AppImage> {
+    return $Call.ByID(1026548177, id);
 }
 
 /**
@@ -131,10 +140,18 @@ export function DismissUpdate(version: string): $CancellablePromise<void> {
 
 /**
  * DockerfileInfo reads a Dockerfile for the run form: its stages with the
- * ports they expose, its ARG names, and the .env next to it.
+ * ports they expose, its ARG names, and the nearest .env to suggest.
  */
 export function DockerfileInfo(path: string): $CancellablePromise<apps$0.Info> {
     return $Call.ByID(2176543239, path);
+}
+
+/**
+ * Dockerfiles lists the Dockerfiles in the build context dir and its
+ * subfolders for the run form, with current, the app's own, among them.
+ */
+export function Dockerfiles(dir: string, current: string): $CancellablePromise<apps$0.DockerfileChoices> {
+    return $Call.ByID(1905139360, dir, current);
 }
 
 /**
@@ -219,6 +236,22 @@ export function OpenTerminal(id: string, shell: string): $CancellablePromise<voi
 }
 
 /**
+ * PickDockerfile shows the file dialog for a Dockerfile, starting in dir,
+ * and returns the file chosen, or "" when cancelled.
+ */
+export function PickDockerfile(dir: string): $CancellablePromise<string> {
+    return $Call.ByID(1974470594, dir);
+}
+
+/**
+ * PickEnvFile shows the file dialog for an env file, starting in dir, and
+ * returns the file chosen, or "" when cancelled.
+ */
+export function PickEnvFile(dir: string): $CancellablePromise<string> {
+    return $Call.ByID(18195105, dir);
+}
+
+/**
  * PickFolder shows the folder dialog, starting in dir, and returns the
  * folder chosen, or "" when cancelled.
  */
@@ -252,6 +285,14 @@ export function ProjectResources(project: string): $CancellablePromise<docker$0.
  */
 export function ProjectServices(project: compose$0.Project): $CancellablePromise<compose$0.Service[] | null> {
     return $Call.ByID(58493338, project);
+}
+
+/**
+ * ReadEnvFile reads an env file for the run form's preview: its variables,
+ * secrets marked, and the first line it cannot read.
+ */
+export function ReadEnvFile(path: string): $CancellablePromise<apps$0.EnvFilePreview> {
+    return $Call.ByID(418582090, path);
 }
 
 /**
@@ -318,7 +359,8 @@ export function RestartContainers(ids: string[] | null): $CancellablePromise<voi
 
 /**
  * RunApp runs app id: action is app-up (Build & Run), app-rebuild
- * (Rebuild & restart), app-start or app-stop. It returns the ID of the run,
+ * (Rebuild & restart), app-build (Build only), app-run (Run the built
+ * image), app-start or app-stop. It returns the ID of the run,
  * whose output and end arrive as scenario:output and scenario:done events.
  */
 export function RunApp(id: string, action: string): $CancellablePromise<string> {

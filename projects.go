@@ -20,7 +20,7 @@ const eventFilesDropped = "files:dropped"
 
 // picker shows the native file dialogs. An empty path means cancelled.
 type picker interface {
-	pickFile(title string, filters []application.FileFilter) (string, error)
+	pickFile(title, dir string, filters []application.FileFilter) (string, error)
 	pickFolder(title, dir string) (string, error)
 }
 
@@ -46,8 +46,8 @@ func (p wailsPicker) prompt(opts *application.OpenFileDialogOptions) (string, er
 	return path, nil
 }
 
-func (p wailsPicker) pickFile(title string, filters []application.FileFilter) (string, error) {
-	return p.prompt(&application.OpenFileDialogOptions{Title: title, CanChooseFiles: true, Filters: filters})
+func (p wailsPicker) pickFile(title, dir string, filters []application.FileFilter) (string, error) {
+	return p.prompt(&application.OpenFileDialogOptions{Title: title, CanChooseFiles: true, Filters: filters, Directory: dir})
 }
 
 func (p wailsPicker) pickFolder(title, dir string) (string, error) {
@@ -96,7 +96,7 @@ func (a *App) openPicked(ctx context.Context, title string, filters []applicatio
 	if a.picker == nil {
 		return scenarios.Opened{}, errors.New("no window to open the file dialog over")
 	}
-	path, err := a.picker.pickFile(title, filters)
+	path, err := a.picker.pickFile(title, "", filters)
 	if err != nil || path == "" {
 		return scenarios.Opened{}, err
 	}
@@ -128,7 +128,7 @@ func (a *App) Apps() ([]scenarios.AppView, error) {
 }
 
 // DockerfileInfo reads a Dockerfile for the run form: its stages with the
-// ports they expose, its ARG names, and the .env next to it.
+// ports they expose, its ARG names, and the nearest .env to suggest.
 func (a *App) DockerfileInfo(path string) (apps.Info, error) {
 	if !filepath.IsAbs(path) {
 		return apps.Info{}, fmt.Errorf("%s is not an absolute path", path)
@@ -146,12 +146,68 @@ func (a *App) SaveApp(ctx context.Context, app apps.App) (apps.App, error) {
 }
 
 // AppCommand returns the docker build and docker run commands equivalent
-// to running app, for Show the command.
-func (a *App) AppCommand(app apps.App) (string, error) {
+// to running app, for Show the command; buildOnly gives docker build
+// alone, as Build only does.
+func (a *App) AppCommand(app apps.App, buildOnly bool) (string, error) {
 	if err := app.Normalize(); err != nil {
 		return "", err
 	}
+	if buildOnly {
+		return apps.BuildCommand(app), nil
+	}
 	return apps.Command(app), nil
+}
+
+// AppImage returns app id's image and whether its container runs an older
+// one, for its ⋯ menu and Run. Nothing watches the image.
+func (a *App) AppImage(ctx context.Context, id string) (scenarios.AppImage, error) {
+	if err := a.ready(); err != nil {
+		return scenarios.AppImage{}, err
+	}
+	return a.launcher.AppImage(ctx, id)
+}
+
+// Dockerfiles lists the Dockerfiles in the build context dir and its
+// subfolders for the run form, with current, the app's own, among them.
+func (a *App) Dockerfiles(dir, current string) (apps.DockerfileChoices, error) {
+	return a.launcher.Dockerfiles(dir, current)
+}
+
+// dockerfileFilters are the filters of Other file… for a Dockerfile. GTK
+// matches the patterns case-sensitively.
+var dockerfileFilters = []application.FileFilter{
+	{DisplayName: "Dockerfiles", Pattern: "Dockerfile;dockerfile;Dockerfile.*;dockerfile.*;*.Dockerfile;*.dockerfile"},
+	{DisplayName: "All files", Pattern: "*"},
+}
+
+// PickDockerfile shows the file dialog for a Dockerfile, starting in dir,
+// and returns the file chosen, or "" when cancelled.
+func (a *App) PickDockerfile(dir string) (string, error) {
+	if a.picker == nil {
+		return "", errors.New("no window to open the file dialog over")
+	}
+	return a.picker.pickFile("Choose a Dockerfile", dir, dockerfileFilters)
+}
+
+// envFileFilters are the filters of the env file dialog.
+var envFileFilters = []application.FileFilter{
+	{DisplayName: "Env files", Pattern: ".env;.env.*;*.env"},
+	{DisplayName: "All files", Pattern: "*"},
+}
+
+// PickEnvFile shows the file dialog for an env file, starting in dir, and
+// returns the file chosen, or "" when cancelled.
+func (a *App) PickEnvFile(dir string) (string, error) {
+	if a.picker == nil {
+		return "", errors.New("no window to open the file dialog over")
+	}
+	return a.picker.pickFile("Choose an env file", dir, envFileFilters)
+}
+
+// ReadEnvFile reads an env file for the run form's preview: its variables,
+// secrets marked, and the first line it cannot read.
+func (a *App) ReadEnvFile(path string) (apps.EnvFilePreview, error) {
+	return apps.ReadEnvFile(path)
 }
 
 // CheckPorts says which host ports of the run form are taken, leaving out
@@ -174,7 +230,8 @@ func (a *App) AppStale(id string) (bool, error) {
 }
 
 // RunApp runs app id: action is app-up (Build & Run), app-rebuild
-// (Rebuild & restart), app-start or app-stop. It returns the ID of the run,
+// (Rebuild & restart), app-build (Build only), app-run (Run the built
+// image), app-start or app-stop. It returns the ID of the run,
 // whose output and end arrive as scenario:output and scenario:done events.
 func (a *App) RunApp(ctx context.Context, id, action string) (string, error) {
 	if err := a.ready(); err != nil {

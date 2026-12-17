@@ -26,12 +26,18 @@ export interface App {
      * bypass ufw, so a port on 0.0.0.0 is open to the network.
      */
     "publishAll": boolean;
+
+    /**
+     * Env are the variables set in the form; they win over EnvFile.
+     */
     "env": KeyValue[] | null;
 
     /**
-     * EnvFile passes the .env next to the Dockerfile to the container.
+     * EnvFile is an absolute host path of an env file compose reads at
+     * every run (env_file), or empty. Berth keeps only the path: the values
+     * stay in the file.
      */
-    "envFile": boolean;
+    "envFile": string;
     "volumes": Volume[] | null;
     "buildArgs": KeyValue[] | null;
 
@@ -54,6 +60,82 @@ export interface App {
 }
 
 /**
+ * DockerfileChoice is one Dockerfile the run form offers.
+ */
+export interface DockerfileChoice {
+    /**
+     * Path is absolute; Rel is relative to the build context with forward
+     * slashes, or the absolute path when the file is outside it.
+     */
+    "path": string;
+    "rel": string;
+
+    /**
+     * Outside says the file is not under the build context: docker builds
+     * it, but the form says so.
+     */
+    "outside": boolean;
+}
+
+/**
+ * DockerfileChoices are the Dockerfiles of a build context.
+ */
+export interface DockerfileChoices {
+    "files": DockerfileChoice[] | null;
+
+    /**
+     * Truncated says the scan stopped at its bounds before it saw
+     * everything.
+     */
+    "truncated": boolean;
+}
+
+/**
+ * EnvEntry is one variable of an env file, as the run form previews it.
+ */
+export interface EnvEntry {
+    "key": string;
+    "value": string;
+
+    /**
+     * Line is where the variable starts, from 1.
+     */
+    "line": number;
+
+    /**
+     * Secret marks a value the form hides until revealed, by the rules of
+     * the container's Environment tab.
+     */
+    "secret": boolean;
+
+    /**
+     * Interpolated says compose fills in ${VAR} or $VAR in the value at run
+     * time, so the container may get another value than the one shown.
+     */
+    "interpolated": boolean;
+
+    /**
+     * Inherited is a line with a name only: compose takes the value from
+     * its own environment, or leaves the variable out.
+     */
+    "inherited": boolean;
+}
+
+/**
+ * EnvFilePreview is what the run form shows of an app's env file.
+ */
+export interface EnvFilePreview {
+    "path": string;
+    "entries": EnvEntry[] | null;
+
+    /**
+     * Error is the first line Berth could not read, with the entries before
+     * it kept. Compose's own check before a run has the last word.
+     */
+    "error": string;
+}
+
+/**
  * Info is what the run form shows about a Dockerfile.
  */
 export interface Info {
@@ -66,9 +148,13 @@ export interface Info {
     "args": string[] | null;
 
     /**
-     * EnvFile is the .env next to the Dockerfile, empty when there is none.
+     * SuggestedEnvFile is the nearest .env, from the Dockerfile's folder up
+     * to the project root (SuggestEnvFile); empty when there is none.
+     * SuggestedEnvFileRel is the same path relative to the Dockerfile's
+     * folder, for "Use ../.env".
      */
-    "envFile": string;
+    "suggestedEnvFile": string;
+    "suggestedEnvFileRel": string;
 }
 
 /**

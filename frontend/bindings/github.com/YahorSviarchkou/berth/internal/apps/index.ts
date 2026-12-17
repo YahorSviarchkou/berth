@@ -3,6 +3,10 @@
 
 export type {
     App,
+    DockerfileChoice,
+    DockerfileChoices,
+    EnvEntry,
+    EnvFilePreview,
     Info,
     KeyValue,
     Port,

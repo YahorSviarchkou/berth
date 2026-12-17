@@ -12,6 +12,24 @@ import * as compose$0 from "../compose/models.js";
 import * as docker$0 from "../docker/models.js";
 
 /**
+ * AppImage is the image of a Dockerfile app as its ⋯ menu shows it.
+ */
+export interface AppImage {
+    /**
+     * ID is the image <name>-app when it carries the app's label; empty
+     * when it is not built.
+     */
+    "id": string;
+
+    /**
+     * Outdated says a container of the app runs another image than ID: a
+     * build replaced the image after the container was created, and the
+     * container needs recreating to use it.
+     */
+    "outdated": boolean;
+}
+
+/**
  * AppRemoval is what the remove confirmation showed and the user kept.
  */
 export interface AppRemoval {
@@ -76,12 +94,18 @@ export interface AppView {
      * bypass ufw, so a port on 0.0.0.0 is open to the network.
      */
     "publishAll": boolean;
+
+    /**
+     * Env are the variables set in the form; they win over EnvFile.
+     */
     "env": apps$0.KeyValue[] | null;
 
     /**
-     * EnvFile passes the .env next to the Dockerfile to the container.
+     * EnvFile is an absolute host path of an env file compose reads at
+     * every run (env_file), or empty. Berth keeps only the path: the values
+     * stay in the file.
      */
-    "envFile": boolean;
+    "envFile": string;
     "volumes": apps$0.Volume[] | null;
     "buildArgs": apps$0.KeyValue[] | null;
 
