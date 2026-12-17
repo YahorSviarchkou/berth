@@ -217,16 +217,31 @@ func PortWarnings(ctx context.Context, ports []Port, published map[string]string
 }
 
 // Answers reports whether something on this machine accepts a TCP
-// connection on port, on 127.0.0.1 or [::1]. It only dials, briefly, and
-// never listens.
+// connection on port, on 127.0.0.1 or [::1]. It dials both at once, each
+// for at most 300 ms, and never listens.
 func Answers(ctx context.Context, port int) bool {
-	ctx, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
-	defer cancel()
-	var d net.Dialer
-	for _, host := range []string{"127.0.0.1", "::1"} {
-		conn, err := d.DialContext(ctx, "tcp", net.JoinHostPort(host, strconv.Itoa(port)))
+	return answers(ctx, port, 300*time.Millisecond, func(ctx context.Context, addr string) error {
+		var d net.Dialer
+		conn, err := d.DialContext(ctx, "tcp", addr)
 		if err == nil {
 			_ = conn.Close()
+		}
+		return err
+	})
+}
+
+func answers(ctx context.Context, port int, timeout time.Duration, dial func(ctx context.Context, addr string) error) bool {
+	hosts := []string{"127.0.0.1", "::1"}
+	ok := make(chan bool, len(hosts))
+	for _, host := range hosts {
+		go func() {
+			ctx, cancel := context.WithTimeout(ctx, timeout)
+			defer cancel()
+			ok <- dial(ctx, net.JoinHostPort(host, strconv.Itoa(port))) == nil
+		}()
+	}
+	for range hosts {
+		if <-ok {
 			return true
 		}
 	}

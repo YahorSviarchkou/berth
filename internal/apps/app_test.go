@@ -382,3 +382,48 @@ func TestReadFileRefuses(t *testing.T) {
 		t.Errorf("%s: err = %v", os.DevNull, err)
 	}
 }
+
+// The two loopback addresses are dialled at once, each with its own
+// timeout: one that hangs neither delays nor hides the other.
+func TestAnswersDialsBothAtOnce(t *testing.T) {
+	const timeout = 200 * time.Millisecond
+	hang := func(ctx context.Context) error {
+		<-ctx.Done()
+		return ctx.Err()
+	}
+	var mu sync.Mutex
+	dial := func(answer string, addrs *[]string) func(ctx context.Context, addr string) error {
+		return func(ctx context.Context, addr string) error {
+			mu.Lock()
+			*addrs = append(*addrs, addr)
+			mu.Unlock()
+			if addr == answer {
+				return nil
+			}
+			return hang(ctx)
+		}
+	}
+
+	start := time.Now()
+	if !answers(context.Background(), 8080, timeout, dial("[::1]:8080", new([]string))) {
+		t.Error("::1 answered, but not reported")
+	}
+	if d := time.Since(start); d >= timeout {
+		t.Errorf("took %v: waited for 127.0.0.1 before dialling ::1", d)
+	}
+
+	var addrs []string
+	start = time.Now()
+	if answers(context.Background(), 8080, timeout, dial("", &addrs)) {
+		t.Error("nothing answered, but reported")
+	}
+	if d := time.Since(start); d >= 2*timeout {
+		t.Errorf("took %v: the timeouts ran one after the other", d)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	slices.Sort(addrs)
+	if want := []string{"127.0.0.1:8080", "[::1]:8080"}; !reflect.DeepEqual(addrs, want) {
+		t.Errorf("dialled %q, want %q", addrs, want)
+	}
+}
