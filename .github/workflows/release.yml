@@ -84,11 +84,14 @@ jobs:
           name: ${{ needs.build.outputs.deb }}
           path: dist
 
+      # The artifact is the zip itself; without skip-decompress the action
+      # unpacks it and the release gets berth.exe instead of the zip.
       - name: Download the Windows zip for developers
         uses: actions/download-artifact@v8
         with:
           name: ${{ needs.build.outputs.windows }}
           path: dist
+          skip-decompress: true
 
       # berth-linux-amd64.tar.gz keeps one URL for the newest full release:
       # releases/latest/download/berth-linux-amd64.tar.gz (latest skips
@@ -101,6 +104,7 @@ jobs:
           WINDOWS: ${{ needs.build.outputs.windows }}
         run: |
           cp "$TARBALL" berth-linux-amd64.tar.gz
+          ls -l
           sha256sum "$TARBALL" "$DEB" berth-linux-amd64.tar.gz "$WINDOWS" > SHA256SUMS
           cat SHA256SUMS
 
