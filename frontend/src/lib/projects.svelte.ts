@@ -187,7 +187,7 @@ class Projects {
     const ok = await confirm.ask({
       title: `${app.name} cannot run`,
       message: 'Its env file is not there any more. Choose another one or remove it in the run settings.',
-      items: [app.envFile],
+      items: [app.envFilePath],
       warning: text,
       confirmLabel: 'Edit run settings…',
       tone: 'primary',

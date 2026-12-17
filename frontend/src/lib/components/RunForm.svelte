@@ -47,7 +47,7 @@
   let ports = $state<Port[]>((base.ports ?? []).map((p) => ({ ...p })))
   let publishAll = $state(base.publishAll)
   let env = $state<KeyValue[]>((base.env ?? []).map((kv) => ({ ...kv })))
-  let envFile = $state(base.envFile)
+  let envFile = $state(base.envFilePath)
   let volumes = $state<Volume[]>((base.volumes ?? []).map((v) => ({ ...v })))
   let buildArgs = $state<KeyValue[]>((base.buildArgs ?? []).map((kv) => ({ ...kv })))
   // The last stage by name is the default, the empty target.
@@ -62,7 +62,7 @@
   // Advanced starts open when the saved app uses any of it.
   const advancedUsed =
     (base.env ?? []).length + (base.volumes ?? []).length + (base.buildArgs ?? []).length > 0 ||
-    !!base.envFile ||
+    !!base.envFilePath ||
     base.publishAll ||
     !!base.target ||
     (base.restart !== '' && base.restart !== 'no')
@@ -89,7 +89,7 @@
       ports: $state.snapshot(ports),
       publishAll,
       env: $state.snapshot(env),
-      envFile,
+      envFilePath: envFile,
       volumes: $state.snapshot(volumes),
       buildArgs: $state.snapshot(buildArgs),
       target,

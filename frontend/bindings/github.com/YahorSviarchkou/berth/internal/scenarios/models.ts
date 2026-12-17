@@ -103,9 +103,10 @@ export interface AppView {
     /**
      * EnvFile is an absolute host path of an env file compose reads at
      * every run (env_file), or empty. Berth keeps only the path: the values
-     * stay in the file.
+     * stay in the file. Its key is not envFile, which Berth 0.2.1 decodes
+     * as a flag: a string there would make it call the whole file damaged.
      */
-    "envFile": string;
+    "envFilePath": string;
     "volumes": apps$0.Volume[] | null;
     "buildArgs": apps$0.KeyValue[] | null;
 
