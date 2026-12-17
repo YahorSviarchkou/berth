@@ -15,6 +15,7 @@
 
   const runBusy = $derived(scenarios.busy(project.name))
   const active = $derived(scenarios.activeRun(project.name))
+  const count = $derived(scenarios.of(project.name).length)
 
   function pick(close: () => void, fn: () => void) {
     close()
@@ -44,6 +45,17 @@
     {#if created}
       <button class="menu-item" onclick={() => pick(close, () => projects.showInContainers(project.name))}>
         <span class="lead"></span>Show in Containers
+      </button>
+    {/if}
+    {#if count > 0}
+      <div class="menu-sep"></div>
+      <button
+        class="menu-item danger"
+        aria-disabled={runBusy}
+        title={runBusy ? 'A run of this project is going' : 'Delete its scenarios from Berth; containers are not touched'}
+        onclick={() => !runBusy && pick(close, () => scenarios.removeAll(project))}
+      >
+        <span class="lead"><Icon name="trash" size={13} /></span>Delete all scenarios…
       </button>
     {/if}
   {/snippet}

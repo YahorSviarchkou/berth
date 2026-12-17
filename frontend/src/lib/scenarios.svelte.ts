@@ -324,6 +324,31 @@ class Scenarios {
     return saved
   }
 
+  // Deletes every scenario of the project after a confirmation that names
+  // them; exactly those go, and the project leaves the Projects screen.
+  async removeAll(project: Project) {
+    const list = this.of(project.name)
+    if (list.length === 0) return
+    const n = list.length === 1 ? '1 scenario' : `${list.length} scenarios`
+    const ok = await confirm.ask({
+      title: `Delete ${n} of ${project.name}?`,
+      message: 'The scenarios are deleted from Berth. Containers are not touched.',
+      items: list.map((s) => s.name),
+      confirmLabel: 'Delete',
+    })
+    if (!ok) return
+    try {
+      await App.DeleteScenarios(
+        project.name,
+        list.map((s) => s.id),
+      )
+      toasts.show(`Deleted ${n} of ${project.name}`)
+    } catch (err) {
+      toasts.error(err)
+    }
+    await this.load()
+  }
+
   async remove(sc: Scenario) {
     const ok = await confirm.ask({
       title: 'Delete scenario?',
