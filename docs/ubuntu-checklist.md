@@ -366,8 +366,12 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
       extension; `gnome-extensions list --enabled | grep -i appindicator`).
 - [ ] Its tooltip counts containers: "Berth · N running · M stopped", and
       the counts change when a container stops or starts.
-- [ ] The menu has Open Berth and Quit Berth; both work. A left click on
-      the icon opens Berth (GNOME may open the menu instead: note which).
+- [ ] The menu has the version, Check for updates…, Open Berth and Quit
+      Berth; all work. A left click on the icon opens Berth (GNOME may open
+      the menu instead: note which).
+- [ ] With the window hidden to the tray, Check for updates… shows the
+      window with the version popover open and checking; the answer shows
+      in the popover.
 - [ ] Closing the window hides Berth to the tray; it keeps running
       (`pgrep -x berth`).
 - [ ] The first close in a run shows the notification "Berth is still
@@ -405,17 +409,29 @@ Needs a build with a version older than the newest release, for example
       start only the status bar chip shows.
 - [ ] `~/.config/berth/update.json` exists with mode `600`, its folder
       `700` (`stat -c '%a %n' ~/.config/berth ~/.config/berth/update.json`).
-- [ ] Started again within the day, Berth makes no request (`lastCheck` in
-      `update.json` stays the same).
+- [ ] Every start asks GitHub: started again within the day, `lastCheck`
+      in `update.json` moves to the new start.
+- [ ] Click `Berth 0.0.1` in the status bar: the popover shows "Last
+      checked: …" and Check for updates. Check for updates shows a spinner,
+      then "Berth <version> is available" with How to update and Dismiss,
+      also after that version was dismissed; `lastCheck` moves to now.
+      Escape or a click outside closes the popover.
+- [ ] A build of the newest version (`VERSION=<newest>`): Check for updates
+      answers "Berth <newest> is the latest version".
 - [ ] `BERTH_NO_UPDATE_CHECK=1 ~/.local/bin/berth`, with `update.json`
-      removed first: no chip, no notice, and no `update.json` is written.
+      removed first: no chip, no notice, and no `update.json` is written;
+      the popover says checks are turned off by `BERTH_NO_UPDATE_CHECK`
+      and Check for updates is disabled.
 - [ ] Offline (Wi-Fi off), with `update.json` removed, Berth starts as
       usual and says nothing about updates; `update.json` has no
-      `lastCheck` after it. Back online, the next start finds the update.
+      `lastCheck` after it. Check for updates in the popover says "Could not
+      reach GitHub. Try again later." Back online, the next start finds the
+      update.
 - [ ] Kept in the tray for more than a day (or with `lastCheck` in
       `update.json` edited to two days back), Open Berth makes the check
       again: `lastCheck` moves to now, and the toast does not come back
-      for a version already shown in this session.
+      for a version already shown in this session. Opened again within the
+      day, it makes no request (`lastCheck` stays).
 
 ## Performance
 
@@ -442,9 +458,9 @@ one. Tick each one and remove the TODO in the code once it is confirmed.
       resolves a localised Downloads folder.
 - [ ] `internal/desktop/desktop_linux.go:73`: the first-close notification
       shows in GNOME.
-- [ ] `shell.go:37`: the tray icon shows in the GNOME top bar (AppIndicator
+- [ ] `shell.go:40`: the tray icon shows in the GNOME top bar (AppIndicator
       extension) and a click opens Berth.
-- [ ] `shell.go:62`: the GTK3 build reports no minimise or restore, so a
+- [ ] `shell.go:65`: the GTK3 build reports no minimise or restore, so a
       minimised window may keep its streams: check with the socket count.
 - [ ] `.claude/context/docker.md:34`: which image store `docker-ce` uses
       (`docker info`: Storage Driver, `driver-type`), and what the container

@@ -17,8 +17,8 @@ opens no network port, keeps nothing running in the background except one
 Docker events stream, and lives in the tray when its window is closed.
 
 Privacy: Berth collects nothing. Its only connection outside your machine
-is the update check, at most once a day, to `api.github.com` (see
-[Update](#update)).
+is the update check to `api.github.com`: once at startup, at most once a
+day after that, and when you ask (see [Update](#update)).
 
 Built with Go, [Wails v3](https://v3.wails.io), Svelte with TypeScript and
 the official Docker Go SDK.
@@ -231,12 +231,19 @@ It installs to `/usr/local/bin` and pulls in `libgtk-3-0` and
 ### Update
 
 Berth shows its version in the status bar and the tray menu, and
-`berth --version` prints it. A few seconds after it starts, Berth asks
-GitHub's releases API whether a newer release exists, at most once a day
-and without sending anything about you or your containers. When one does,
+`berth --version` prints it. A few seconds after every start, Berth asks
+GitHub's releases API whether a newer release exists, without sending
+anything about you or your containers; kept open in the tray, it asks again
+when you open the window and a day has passed. When a newer release exists,
 the status bar shows `Update: <version>` and a notice offers How to update
-(Dismiss hides the notice for that version; the status bar chip stays). Set
-`BERTH_NO_UPDATE_CHECK=1` in Berth's environment to turn the check off.
+(Dismiss hides the notice for that version; the status bar chip stays).
+
+To check at any time, click the version in the status bar, or choose
+Check for updates… in the tray menu: the popover shows when Berth last
+checked and Check for updates, which answers with the latest version or the
+newer release, also one whose notice you dismissed. Set
+`BERTH_NO_UPDATE_CHECK=1` in Berth's environment to turn every check off;
+the popover then says so.
 
 To update, install the newer release the same way as the old one; it
 replaces the installed version:
