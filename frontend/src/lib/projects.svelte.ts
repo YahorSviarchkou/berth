@@ -37,6 +37,8 @@ class Projects {
   removing: RemoveAppState | null = $state.raw(null)
   // The group Containers scrolls to once it is on screen; it clears it.
   scrollTo: string | null = $state(null)
+  // A compose project dropped onto the open scenario editor; it takes it.
+  offered: Project | null = $state.raw(null)
 
   private started = false
 
@@ -125,10 +127,15 @@ class Projects {
       if (o.kind === 'compose') {
         await this.load()
         if (!start) return o
+        if (scenarios.editing) {
+          // Dropped onto an open scenario editor: it takes the project.
+          this.offered = o.project
+          return o
+        }
         if (router.route.name !== 'projects') router.go(href.projects)
         // A project without scenarios is not listed: New scenario… with it
         // picked shows it. Cancelled, nothing of it is kept.
-        if (scenarios.of(o.project.name).length > 0 || scenarios.editing) {
+        if (scenarios.of(o.project.name).length > 0) {
           toasts.show(`Opened ${o.project.name}`)
         } else {
           scenarios.create(o.project)

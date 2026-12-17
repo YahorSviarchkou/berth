@@ -14,7 +14,7 @@
   import { abbreviateHome } from '../format'
   import { projects } from '../projects.svelte'
   import { dependencyClosure, scenarios } from '../scenarios.svelte'
-  import { errorText } from '../ui.svelte'
+  import { errorText, toasts } from '../ui.svelte'
   import Spinner from './Spinner.svelte'
 
   let { draft, onclose }: { draft: Scenario; onclose: () => void } = $props()
@@ -103,6 +103,23 @@
     checked.clear()
     saveError = ''
   }
+
+  // A compose file dropped onto the window while the editor is open: a new
+  // scenario takes its project; one with a project already says why not.
+  $effect(() => {
+    const p = projects.offered
+    if (!p) return
+    untrack(() => {
+      projects.offered = null
+      if (picking) {
+        project = p
+        checked.clear()
+        saveError = ''
+      } else {
+        toasts.show(`Opened ${p.name}: this scenario keeps ${project?.name}, start a new one for ${p.name}`)
+      }
+    })
+  })
 
   // A project that never ran under this Docker comes from its compose file.
   async function openFile() {
