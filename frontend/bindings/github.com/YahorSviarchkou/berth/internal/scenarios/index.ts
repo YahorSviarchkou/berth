@@ -9,6 +9,7 @@ export type {
     Done,
     Opened,
     Output,
+    Placement,
     Run,
     Scenario
 } from "./models.js";

@@ -693,6 +693,16 @@ func (a *App) DeleteScenario(id string) error {
 	return a.scenarios.Delete(id)
 }
 
+// DeleteScenarios deletes the scenarios ids of project, exactly those the
+// confirmation listed; containers stay as they are. It refuses while a run
+// of the project is going.
+func (a *App) DeleteScenarios(project string, ids []string) error {
+	if project == "" || len(ids) == 0 || slices.Contains(ids, "") {
+		return errors.New("no scenarios selected")
+	}
+	return a.launcher.DeleteScenarios(project, ids)
+}
+
 // ProjectServices returns every service of a compose project, those behind
 // profiles too, with what each depends on, for the scenario editor. It runs
 // docker compose config.

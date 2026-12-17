@@ -131,6 +131,15 @@ export function DeleteScenario(id: string): $CancellablePromise<void> {
 }
 
 /**
+ * DeleteScenarios deletes the scenarios ids of project, exactly those the
+ * confirmation listed; containers stay as they are. It refuses while a run
+ * of the project is going.
+ */
+export function DeleteScenarios(project: string, ids: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(2855728009, project, ids);
+}
+
+/**
  * DismissUpdate hides the startup toast for version on later starts; the
  * footer chip stays while the update exists.
  */
@@ -257,6 +266,14 @@ export function PickEnvFile(dir: string): $CancellablePromise<string> {
  */
 export function PickFolder(title: string, dir: string): $CancellablePromise<string> {
     return $Call.ByID(1618095492, title, dir);
+}
+
+/**
+ * ProjectFolders places the folders of the Projects screen's items under
+ * their repositories, for its folder view. It reads only the file system.
+ */
+export function ProjectFolders(dirs: string[] | null): $CancellablePromise<scenarios$0.Placement[] | null> {
+    return $Call.ByID(511364207, dirs);
 }
 
 /**

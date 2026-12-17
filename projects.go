@@ -127,6 +127,12 @@ func (a *App) Apps() ([]scenarios.AppView, error) {
 	return list, err
 }
 
+// ProjectFolders places the folders of the Projects screen's items under
+// their repositories, for its folder view. It reads only the file system.
+func (a *App) ProjectFolders(dirs []string) []scenarios.Placement {
+	return a.launcher.Folders(dirs)
+}
+
 // DockerfileInfo reads a Dockerfile for the run form: its stages with the
 // ports they expose, its ARG names, and the nearest .env to suggest.
 func (a *App) DockerfileInfo(path string) (apps.Info, error) {

@@ -187,6 +187,20 @@ export interface Output {
 }
 
 /**
+ * Placement is where the Projects screen's folder view puts an item whose
+ * folder is Dir: under Parent, the folder that holds the repositories,
+ * then under Repo. Repo is the nearest folder from Dir up that has .git
+ * (InRepo); without one, Repo is Dir's parent and Parent its parent. An
+ * item without an absolute folder gets an empty Repo and goes to Other.
+ */
+export interface Placement {
+    "dir": string;
+    "repo": string;
+    "parent": string;
+    "inRepo": boolean;
+}
+
+/**
  * Run names a started run.
  */
 export interface Run {
