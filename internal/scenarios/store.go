@@ -24,9 +24,11 @@ import (
 // then refuses instead of dropping them. Early version 2 files also kept a
 // "projects" list of compose projects opened with Open…: it is ignored
 // and goes with the next write, since a scenario carries its project.
-// Version 3 made an app's envFile a path instead of a flag for the .env
-// next to the Dockerfile (migrateApp); a version 2 Berth would call such a
-// file damaged, so it says the file is newer instead.
+// Version 3 replaced an app's envFile, a flag for the .env next to the
+// Dockerfile, with envFilePath (migrateApp). The keys differ so that Berth
+// 0.2.1, which decodes the whole file before it checks the version, still
+// gets to the check and says the file is newer, instead of calling it
+// damaged; written back by 0.2.1, the file would lose the path.
 const fileVersion = 3
 
 // ErrNotFound means no scenario has the given ID.
@@ -262,31 +264,18 @@ func decodeFile(data []byte) (file, error) {
 
 // migrateApp reads an app; before version 3, envFile was true to pass the
 // .env next to the Dockerfile, and that file becomes its path. The new
-// path is written with the next change.
+// path is written with the next change, and envFile is not written again.
 func migrateApp(data json.RawMessage) (apps.App, error) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(data, &fields); err != nil {
-		return apps.App{}, err
-	}
-	if v, ok := fields["envFile"]; ok {
-		var on bool
-		if json.Unmarshal(v, &on) == nil {
-			var dockerfile string
-			_ = json.Unmarshal(fields["dockerfile"], &dockerfile)
-			path := ""
-			if on && dockerfile != "" {
-				path = filepath.Join(filepath.Dir(dockerfile), ".env")
-			}
-			fields["envFile"], _ = json.Marshal(path)
-			var err error
-			if data, err = json.Marshal(fields); err != nil {
-				return apps.App{}, err
-			}
-		}
-	}
 	var a apps.App
 	if err := json.Unmarshal(data, &a); err != nil {
 		return apps.App{}, err
+	}
+	var old struct {
+		EnvFile bool `json:"envFile"`
+	}
+	// A hand-edited envFile that is not a flag is ignored, as unknown keys are.
+	if json.Unmarshal(data, &old) == nil && old.EnvFile && a.EnvFile == "" && a.Dockerfile != "" {
+		a.EnvFile = filepath.Join(filepath.Dir(a.Dockerfile), ".env")
 	}
 	return a, nil
 }

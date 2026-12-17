@@ -400,11 +400,91 @@ func TestStoreMigratesEnvFileFlag(t *testing.T) {
 	if err := json.Unmarshal(written, &f); err != nil {
 		t.Fatal(err)
 	}
-	if f.Version != 3 || f.Apps[0]["envFile"] != got.EnvFile || f.Apps[1]["envFile"] != "" {
+	_, flag := f.Apps[0]["envFile"]
+	if f.Version != 3 || f.Apps[0]["envFilePath"] != got.EnvFile || f.Apps[1]["envFilePath"] != "" || flag {
 		t.Errorf("written file = %s", written)
 	}
 	// And read back by a new store.
 	if again, err := NewStore(path).App(on.ID); err != nil || again.EnvFile != got.EnvFile {
 		t.Errorf("read back = %+v, %v", again, err)
+	}
+}
+
+// The store types of Berth 0.2.1, as they were: it must still decode a
+// file this Berth writes, so that it reaches its version check and says
+// "newer Berth" instead of "damaged", which could make a user delete it.
+type (
+	berth021Project struct {
+		Name        string   `json:"name"`
+		WorkingDir  string   `json:"workingDir"`
+		ConfigFiles []string `json:"configFiles"`
+	}
+	berth021Scenario struct {
+		ID         string          `json:"id"`
+		Name       string          `json:"name"`
+		Project    berth021Project `json:"project"`
+		Services   []string        `json:"services"`
+		StopOthers bool            `json:"stopOthers"`
+	}
+	berth021KeyValue struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	}
+	berth021App struct {
+		ID         string `json:"id"`
+		Name       string `json:"name"`
+		Dockerfile string `json:"dockerfile"`
+		Context    string `json:"context"`
+		Ports      []struct {
+			Host      string `json:"host"`
+			Container string `json:"container"`
+			Protocol  string `json:"protocol"`
+		} `json:"ports"`
+		PublishAll bool               `json:"publishAll"`
+		Env        []berth021KeyValue `json:"env"`
+		EnvFile    bool               `json:"envFile"`
+		Volumes    []struct {
+			Kind     string `json:"kind"`
+			Source   string `json:"source"`
+			Target   string `json:"target"`
+			ReadOnly bool   `json:"readOnly"`
+		} `json:"volumes"`
+		BuildArgs []berth021KeyValue `json:"buildArgs"`
+		Target    string             `json:"target"`
+		Restart   string             `json:"restart"`
+		BuiltAt   int64              `json:"builtAt"`
+	}
+	berth021File struct {
+		Version   int                `json:"version"`
+		Scenarios []berth021Scenario `json:"scenarios"`
+		Apps      []berth021App      `json:"apps"`
+	}
+)
+
+func TestStoreFileDecodesInBerth021(t *testing.T) {
+	s, path := newTestStore(t)
+	with := dockerApp(t, "web")
+	with.EnvFile = filepath.Join(filepath.Dir(with.Dockerfile), "prod.env")
+	with.ID = ""
+	without := dockerApp(t, "api")
+	without.ID = ""
+	for _, a := range []apps.App{with, without} {
+		if _, err := s.SaveApp(a); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := s.Save(Scenario{Name: "a", Project: project(t, "shop"), Services: []string{"auth"}}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var old berth021File
+	if err := json.Unmarshal(data, &old); err != nil {
+		t.Fatalf("0.2.1 calls the file damaged: %v\n%s", err, data)
+	}
+	if old.Version <= 2 || len(old.Apps) != 2 || len(old.Scenarios) != 1 {
+		t.Errorf("0.2.1 would not stop at its version check: %+v", old)
 	}
 }
