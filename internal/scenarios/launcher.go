@@ -285,9 +285,31 @@ func (l *Launcher) checkEnvFile(ctx context.Context, a apps.App) error {
 		if errors.Is(err, compose.ErrNoCLI) || ctx.Err() != nil {
 			return err
 		}
-		return fmt.Errorf("compose cannot use the env file %s: %w", a.EnvFile, err)
+		return fmt.Errorf("compose cannot use the env file %s: %s", a.EnvFile, envFileReason(err))
 	}
 	return nil
+}
+
+// envFileReason keeps what compose said about an env file without any of
+// its values: compose quotes the rest of a line it cannot read (`line 3:
+// unterminated quoted value "<value>`, `Invalid template: "<value>"`), so
+// the reason ends before the first quote, after the "failed to read
+// <path>:" compose puts first.
+func envFileReason(err error) string {
+	msg := err.Error()
+	if _, after, ok := strings.Cut(msg, "failed to read "); ok {
+		_, msg, _ = strings.Cut(after, ": ")
+	} else if _, after, ok := strings.Cut(msg, "docker compose config: "); ok {
+		msg = after
+	}
+	if i := strings.IndexAny(msg, "\"'`"); i >= 0 {
+		msg = msg[:i]
+	}
+	msg = strings.TrimRight(strings.TrimSpace(msg), ":")
+	if msg == "" {
+		return "compose cannot read it"
+	}
+	return strings.ToLower(msg[:1]) + msg[1:]
 }
 
 // CheckPorts says which host ports of the run form are taken: published

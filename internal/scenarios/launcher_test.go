@@ -229,8 +229,21 @@ func TestLauncherSaveChecks(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "compose cannot use the env file "+a.EnvFile) || !strings.Contains(err.Error(), "invalid template") {
 		t.Errorf("bad env file: err = %v", err)
 	}
+	// Compose quotes the rest of the line it cannot read: a secret must not
+	// reach the form.
+	for msg, want := range map[string]string{
+		`docker compose config: failed to read ` + a.EnvFile + `: line 3: unterminated quoted value "s3cret-token`: ": line 3: unterminated quoted value",
+		`docker compose config: failed to read ` + a.EnvFile + `: Invalid template: "${BROKEN s3cret"`:             ": invalid template",
+		`docker compose config: 's3cret' is odd`:                                                                   ": compose cannot read it",
+	} {
+		files.checkErr = errors.New(msg)
+		_, err := l.SaveApp(context.Background(), a)
+		if err == nil || strings.Contains(err.Error(), "s3cret") || !strings.HasSuffix(err.Error(), a.EnvFile+want) {
+			t.Errorf("%s: err = %v", msg, err)
+		}
+	}
 	files.checkErr = nil
-	if _, err := l.SaveApp(context.Background(), a); err != nil || files.checked != 2 {
+	if _, err := l.SaveApp(context.Background(), a); err != nil || files.checked != 5 {
 		t.Errorf("good .env: err = %v, checked %d times", err, files.checked)
 	}
 }
