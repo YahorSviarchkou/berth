@@ -84,6 +84,15 @@ export function CancelScenarioRun(runID: string): $CancellablePromise<void> {
 }
 
 /**
+ * CheckForUpdates asks GitHub now, whatever the time since the last check,
+ * and returns the popover's new status. A check already in progress is
+ * joined, not repeated.
+ */
+export function CheckForUpdates(): $CancellablePromise<update$0.Status> {
+    return $Call.ByID(2675659504);
+}
+
+/**
  * CheckPorts says which host ports of the run form are taken, leaving out
  * app id's own. It never listens.
  */
@@ -485,6 +494,15 @@ export function UpAll(project: compose$0.Project): $CancellablePromise<string> {
  */
 export function UpdateNotice(): $CancellablePromise<update$0.Notice | null> {
     return $Call.ByID(4056479160);
+}
+
+/**
+ * UpdateStatus returns what the version popover shows before a check: the
+ * running version, the last check, a known newer release and why checks
+ * are off, if they are. It makes no request.
+ */
+export function UpdateStatus(): $CancellablePromise<update$0.Status> {
+    return $Call.ByID(1098431686);
 }
 
 /**

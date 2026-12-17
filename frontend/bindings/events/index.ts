@@ -68,3 +68,8 @@ export const StreamError = "stream:error";
  */
 export const UpdateAvailable = "update:available";
 
+/**
+ * Name of the custom event "update:check".
+ */
+export const UpdateCheck = "update:check";
+

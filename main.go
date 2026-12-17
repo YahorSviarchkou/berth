@@ -45,6 +45,8 @@ func init() {
 	// or minimises.
 	application.RegisterEvent[bool]("app:visibility")
 	application.RegisterEvent[update.Notice]("update:available")
+	// The tray's Check for updates…: open the version popover and check.
+	application.RegisterEvent[application.Void]("update:check")
 }
 
 func main() {

@@ -34,6 +34,7 @@ const (
 	eventStreamEnded    = "stream:ended"
 	eventVisibility     = "app:visibility"
 	eventUpdate         = "update:available"
+	eventUpdateCheck    = "update:check"
 	eventScenarioOutput = "scenario:output"
 	eventScenarioDone   = "scenario:done"
 )
@@ -324,6 +325,26 @@ func (a *App) UpdateNotice() *update.Notice {
 // footer chip stays while the update exists.
 func (a *App) DismissUpdate(version string) error {
 	return a.updates.Dismiss(version)
+}
+
+// UpdateStatus returns what the version popover shows before a check: the
+// running version, the last check, a known newer release and why checks
+// are off, if they are. It makes no request.
+func (a *App) UpdateStatus() update.Status {
+	return a.updates.Status()
+}
+
+// CheckForUpdates asks GitHub now, whatever the time since the last check,
+// and returns the popover's new status. A check already in progress is
+// joined, not repeated.
+func (a *App) CheckForUpdates(ctx context.Context) (update.Status, error) {
+	return a.updates.CheckNow(ctx)
+}
+
+// requestUpdateCheck asks the frontend to open the version popover and
+// check, for the tray's Check for updates….
+func (a *App) requestUpdateCheck() {
+	a.emit(eventUpdateCheck, nil)
 }
 
 // Engine returns the version and platform of the connected Docker Engine.

@@ -32,6 +32,7 @@ func newShell(app *application.App, window *application.WebviewWindow, berth *Ap
 
 	menu := app.NewMenu()
 	menu.Add("Berth " + version).SetEnabled(false)
+	menu.Add("Check for updates…").OnClick(func(*application.Context) { s.checkForUpdates() })
 	menu.AddSeparator()
 	menu.Add("Open Berth").OnClick(func(*application.Context) { s.show() })
 	menu.Add("Quit Berth").OnClick(func(*application.Context) { s.quit() })
@@ -97,6 +98,13 @@ func (s *shell) show() {
 	}
 	s.window.Focus()
 	s.berth.setVisible(true)
+}
+
+// checkForUpdates shows the window with the version popover open, which
+// starts the check, so the answer appears where the user can act on it.
+func (s *shell) checkForUpdates() {
+	s.show()
+	s.berth.requestUpdateCheck()
 }
 
 func (s *shell) hide() {

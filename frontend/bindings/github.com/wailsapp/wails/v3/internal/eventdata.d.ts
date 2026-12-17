@@ -36,6 +36,7 @@ declare module "@wailsio/runtime" {
             "stream:ended": main$0.StreamEnded;
             "stream:error": main$0.StreamError;
             "update:available": update$0.Notice;
+            "update:check": void;
         }
     }
 }
