@@ -4,6 +4,7 @@ import { ScenarioDone, ScenarioOutput } from '../../bindings/events'
 import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
 import type { Project, Service } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
 import type { Run, Scenario } from '../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
+import { isRunning } from './containers'
 import { docker } from './docker.svelte'
 import { confirm, errorText, layout, toasts } from './ui.svelte'
 
@@ -52,6 +53,35 @@ export function serviceStates(project: string): Map<string, string> {
     if (svc) out.set(svc, c.state)
   }
   return out
+}
+
+// How many of the scenario's services run, and how many have no
+// container at all (never created, or no longer in the compose files).
+export function scenarioCounts(sc: Scenario): { known: number; up: number; missing: number } {
+  const states = serviceStates(sc.project.name)
+  let known = 0
+  let up = 0
+  for (const s of sc.services ?? []) {
+    const st = states.get(s)
+    if (st === undefined) continue
+    known++
+    if (isRunning(st)) up++
+  }
+  return { known, up, missing: (sc.services ?? []).length - known }
+}
+
+// Every service of the scenario runs: Up would start nothing, only apply
+// changes, so it is not offered as a start.
+export function scenarioRunning(sc: Scenario): boolean {
+  const n = scenarioCounts(sc)
+  return n.known > 0 && n.missing === 0 && n.up === n.known
+}
+
+// Every container of the project runs, as the Containers group's Stop all
+// sees it.
+export function projectRunning(project: string): boolean {
+  const states = [...serviceStates(project).values()]
+  return states.length > 0 && states.every(isRunning)
 }
 
 // Folds runs of the same line into one with a count: compose prints some

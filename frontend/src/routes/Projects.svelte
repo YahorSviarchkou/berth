@@ -7,6 +7,7 @@
 -->
 <script lang="ts">
   import { untrack } from 'svelte'
+  import { SvelteSet } from 'svelte/reactivity'
   import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
   import type { Project } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
   import type { AppView, Placement, Scenario } from '../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
@@ -21,7 +22,8 @@
   import { collapsedFolders } from '../lib/collapsed.svelte'
   import { abbreviateHome, relativeTime } from '../lib/format'
   import { projects } from '../lib/projects.svelte'
-  import { scenarios, serviceStates } from '../lib/scenarios.svelte'
+  import { attempt } from '../lib/ui.svelte'
+  import { scenarioCounts, scenarioRunning, scenarios } from '../lib/scenarios.svelte'
 
   // A file edited by hand or a failed first load shows up when the screen
   // opens.
@@ -33,21 +35,6 @@
   const composeProjects = $derived(projects.listed)
   const loaded = $derived(scenarios.loaded && projects.loaded)
   const loadError = $derived(scenarios.error || projects.error)
-
-  // How many of the scenario's services run, and how many have no
-  // container at all (never created, or no longer in the compose files).
-  function counts(sc: Scenario): { known: number; up: number; missing: number } {
-    const states = serviceStates(sc.project.name)
-    let known = 0
-    let up = 0
-    for (const s of sc.services ?? []) {
-      const st = states.get(s)
-      if (st === undefined) continue
-      known++
-      if (isRunning(st)) up++
-    }
-    return { known, up, missing: (sc.services ?? []).length - known }
-  }
 
   // With Docker down the screen still lists what Berth keeps; whatever needs
   // Docker waits for it.
@@ -71,6 +58,19 @@
   function reload() {
     void scenarios.load()
     void projects.load()
+  }
+
+  // Stop all of a compose project that runs whole, by its containers.
+  const stopping = new SvelteSet<string>()
+  async function stopAll(name: string) {
+    const ids = projects
+      .containersOf(name)
+      .filter((c) => isRunning(c.state))
+      .map((c) => c.id)
+    if (ids.length === 0) return
+    stopping.add(name)
+    await attempt(() => App.StopContainers(ids))
+    stopping.delete(name)
   }
 
   const upAllTitle = 'docker compose up -d: the services without a profile, and COMPOSE_PROFILES; stops nothing'
@@ -274,25 +274,41 @@
     {@const busy = scenarios.busy(p.name)}
     {@const items = scenarios.of(p.name)}
     {@const st = projectState(p.name)}
+    <!-- As on Containers: a project that runs whole offers Stop all; Up all,
+         which would only apply changes then, moves into the menu. -->
+    {@const allUp = st.total > 0 && st.up === st.total}
     <section>
       <GroupHeader name={p.name} state={st.text} files={p.configFiles ?? []} workingDir={p.workingDir} {base}>
         {#snippet actions()}
-          <button
-            class="btn start"
-            disabled={offline || busy}
-            title={offline ? offlineTitle : busy ? 'A run of this project is going' : upAllTitle}
-            onclick={() => scenarios.upAll(p)}
-          >
-            <Icon name="play" size={14} />Up all
-          </button>
-          <ProjectMenu project={p} created={st.total > 0} />
+          {#if allUp}
+            <button
+              class="btn stop"
+              disabled={busy || stopping.has(p.name)}
+              title={busy ? 'A run of this project is going' : 'Stop every container of the project'}
+              onclick={() => stopAll(p.name)}
+            >
+              {#if stopping.has(p.name)}<Spinner />{:else}<Icon name="stop" size={14} />{/if}Stop all
+            </button>
+          {:else}
+            <button
+              class="btn start"
+              disabled={offline || busy}
+              title={offline ? offlineTitle : busy ? 'A run of this project is going' : upAllTitle}
+              onclick={() => scenarios.upAll(p)}
+            >
+              <Icon name="play" size={14} />Up all
+            </button>
+          {/if}
+          <ProjectMenu project={p} created={st.total > 0} upAllInMenu={allUp} />
         {/snippet}
       </GroupHeader>
 
       <div class="box">
         {#each items as sc (sc.id)}
           {@const services = sc.services ?? []}
-          {@const n = counts(sc)}
+          {@const n = scenarioCounts(sc)}
+          <!-- Every service runs: Up only applies changes, so it is not shown as a start. -->
+          {@const again = !offline && scenarioRunning(sc)}
           <div class="row">
             <div class="name-cell">
               <span class="name" title={sc.name}>{sc.name}</span>
@@ -315,9 +331,10 @@
             </span>
             <span class="row-actions">
               <button
-                class="ib start"
+                class="ib"
+                class:start={!again}
                 aria-label="Up {sc.name}"
-                title={offline ? offlineTitle : sc.stopOthers ? 'Stop the others, then up' : 'Up'}
+                title={offline ? offlineTitle : again ? 'Up again (applies changes)' : sc.stopOthers ? 'Stop the others, then up' : 'Up'}
                 disabled={offline || busy}
                 onclick={() => scenarios.up(sc)}
               >

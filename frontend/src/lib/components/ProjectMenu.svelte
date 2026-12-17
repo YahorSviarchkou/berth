@@ -11,7 +11,9 @@
   import Icon from './Icon.svelte'
   import Menu from './Menu.svelte'
 
-  let { project, created }: { project: Project; created: boolean } = $props()
+  // upAllInMenu: the project runs whole, so the card's primary is Stop all
+  // and Up all, which would only apply changes, is offered here.
+  let { project, created, upAllInMenu = false }: { project: Project; created: boolean; upAllInMenu?: boolean } = $props()
 
   const runBusy = $derived(scenarios.busy(project.name))
   const active = $derived(scenarios.activeRun(project.name))
@@ -35,6 +37,16 @@
         <span class="lead"><Icon name="file" size={13} /></span>Show the running output
       </button>
       <div class="menu-sep"></div>
+    {/if}
+    {#if upAllInMenu}
+      <button
+        class="menu-item"
+        aria-disabled={runBusy}
+        title={runBusy ? 'A run of this project is going' : 'docker compose up -d: recreates what changed in the compose files; stops nothing'}
+        onclick={() => !runBusy && pick(close, () => scenarios.upAll(project))}
+      >
+        <span class="lead"><Icon name="play" size={13} /></span>Up all (applies changes)
+      </button>
     {/if}
     <button class="menu-item" onclick={() => pick(close, () => scenarios.create(project))}>
       <span class="lead"><Icon name="plus" size={13} /></span>New scenario…

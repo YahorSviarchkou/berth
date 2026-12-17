@@ -8,7 +8,7 @@
   import type { Scenario } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
   import { dependencyGraph } from '../depgraph.svelte'
   import { href, router } from '../router.svelte'
-  import { scenarios } from '../scenarios.svelte'
+  import { projectRunning, scenarioRunning, scenarios } from '../scenarios.svelte'
   import Icon from './Icon.svelte'
   import Menu from './Menu.svelte'
 
@@ -51,6 +51,7 @@
   function scenarioTitle(sc: Scenario): string {
     if (runBusy) return 'A run of this project is going'
     const what = (sc.services ?? []).join(', ')
+    if (scenarioRunning(sc)) return `Up again (applies changes): ${what}`
     return sc.stopOthers ? `Stop the others, then up: ${what}` : `Up: ${what}`
   }
 </script>
@@ -84,7 +85,8 @@
       title={runBusy ? 'A run of this project is going' : upAllTitle}
       onclick={() => pick(runBusy, close, () => scenarios.upAll(project))}
     >
-      <span class="lead start"><Icon name="play" size={13} /></span>Up all
+      <!-- Green only while it would start something. -->
+      <span class="lead" class:start={!projectRunning(project.name)}><Icon name="play" size={13} /></span>Up all
     </button>
     <button class="menu-item" onclick={() => pick(false, close, () => dependencyGraph.open(project))}>
       <span class="lead"><Icon name="graph" size={13} /></span>Dependencies
@@ -94,7 +96,7 @@
     <div class="menu-head">Scenarios</div>
     {#each items as sc (sc.id)}
       <button class="menu-item" aria-disabled={runBusy} title={scenarioTitle(sc)} onclick={() => pick(runBusy, close, () => scenarios.up(sc))}>
-        <span class="lead start"><Icon name="play" size={13} /></span>
+        <span class="lead" class:start={!scenarioRunning(sc)}><Icon name="play" size={13} /></span>
         <span class="name">{sc.name}</span>
         {#if sc.stopOthers}<span class="badge grey tag">stops others</span>{/if}
         <span class="count">{plural((sc.services ?? []).length, 'service')}</span>
