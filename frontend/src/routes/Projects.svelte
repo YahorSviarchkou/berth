@@ -216,10 +216,16 @@
 <div class="toolbar">
   <span class="muted lead">Everything Berth can start, also while nothing of it runs.</span>
   <div class="grow"></div>
-  <div class="segmented" role="group" aria-label="Group by">
-    <span class="seg-label">Group by</span>
-    <button class:on={groupBy === 'type'} aria-pressed={groupBy === 'type'} onclick={() => setGroupBy('type')}>Type</button>
-    <button class:on={groupBy === 'folder'} aria-pressed={groupBy === 'folder'} onclick={() => setGroupBy('folder')}>Folder</button>
+  <div class="group-by">
+    <span id="projects-group-by" class="muted">Group by</span>
+    <div class="segmented" role="group" aria-labelledby="projects-group-by">
+      <button class:on={groupBy === 'type'} aria-pressed={groupBy === 'type'} onclick={() => setGroupBy('type')}>
+        <Icon name="list" size={14} />Type
+      </button>
+      <button class:on={groupBy === 'folder'} aria-pressed={groupBy === 'folder'} onclick={() => setGroupBy('folder')}>
+        <Icon name="folder" size={14} />Folder
+      </button>
+    </div>
   </div>
   <button
     class="btn"
@@ -638,35 +644,11 @@
     color: var(--warn-text);
   }
 
-  .segmented {
-    display: inline-flex;
+  .group-by {
+    display: flex;
     align-items: center;
-    height: 32px;
-    border: 1px solid var(--border-control);
-    border-radius: var(--radius-control);
-    overflow: hidden;
+    gap: 8px;
     font-size: 12px;
-  }
-
-  .seg-label {
-    padding: 0 8px 0 10px;
-    color: var(--text-muted);
-  }
-
-  .segmented button {
-    height: 100%;
-    padding: 0 10px;
-    border: 0;
-    border-left: 1px solid var(--border-control);
-    background: transparent;
-    color: var(--text-secondary);
-    font: 500 12px var(--font-sans);
-    cursor: pointer;
-  }
-
-  .segmented button.on {
-    background: var(--bg-button-hover);
-    color: var(--text-strong);
   }
 
   .folder {

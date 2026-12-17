@@ -22,6 +22,7 @@
     | 'caret'
     | 'more'
     | 'graph'
+    | 'list'
     | 'build'
 </script>
 
@@ -92,6 +93,11 @@
     <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7S2 12 2 12z" />
     <circle cx="12" cy="12" r="3" />
     <path d="M4 4l16 16" />
+  {:else if name === 'list'}
+    <path d="M9 6h11M9 12h11M9 18h11" />
+    <circle cx="4.5" cy="6" r="1.3" fill="currentColor" stroke="none" />
+    <circle cx="4.5" cy="12" r="1.3" fill="currentColor" stroke="none" />
+    <circle cx="4.5" cy="18" r="1.3" fill="currentColor" stroke="none" />
   {:else if name === 'graph'}
     <rect x="3" y="4" width="6" height="5" rx="1" />
     <rect x="3" y="15" width="6" height="5" rx="1" />
