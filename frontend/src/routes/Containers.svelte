@@ -104,9 +104,9 @@
 
   // Hiding only shapes the whole list: a filter or a search asks for
   // particular containers, so it shows every match.
-  // TODO(discuss): the Stopped filter counts everything that is not running,
-  // paused and restarting included, while this hides only what isStopped
-  // says, so those two stay visible. Should the filter leave them out too?
+  // The Stopped filter counts everything that is not running, so that the two
+  // counts add up; paused and restarting containers are in it, but are not
+  // folded away here.
   function hides(g: Group, c: Container): boolean {
     return filter === 'all' && !searching && canHide(g) && isStopped(c.state) && hiddenStopped.has(groupKey(g))
   }
