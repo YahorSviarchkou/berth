@@ -136,17 +136,7 @@
                   {:else if img.source.kind === 'compose'}
                     <span class="badge green src">Built locally · compose</span>
                     {#if img.source.path}
-                      <span class="path-line">
-                        <span class="mono sub strong ellipsis" title={img.source.path}>{abbreviateHome(img.source.path)}</span>
-                        <button
-                          class="sib tiny"
-                          aria-label="Open build folder"
-                          title="Open build folder"
-                          onclick={() => attempt(() => App.OpenFolder(dirname(img.source.path)))}
-                        >
-                          <Icon name="folder" size={12} />
-                        </button>
-                      </span>
+                      {@render dockerfile(img.source.path)}
                     {:else}
                       <span class="sub">path unknown</span>
                     {/if}
@@ -155,7 +145,11 @@
                     <span class="mono sub ellipsis" title={img.source.path}>{img.source.path}</span>
                   {:else}
                     <span class="badge green src">Built locally</span>
-                    <span class="sub ellipsis" title="Path unknown: built with plain docker build">path unknown · plain docker build</span>
+                    {#if img.source.path}
+                      {@render dockerfile(img.source.path)}
+                    {:else}
+                      <span class="sub ellipsis" title="Path unknown: built with plain docker build">path unknown · plain docker build</span>
+                    {/if}
                   {/if}
                 </div>
               </td>
@@ -202,6 +196,20 @@
     <p>An image used by a container, even an exited one, can be removed only after that container is removed.</p>
   </div>
 </main>
+
+{#snippet dockerfile(path: string)}
+  <span class="path-line">
+    <span class="mono sub strong ellipsis" title={path}>{abbreviateHome(path)}</span>
+    <button
+      class="sib tiny"
+      aria-label="Open build folder"
+      title="Open build folder"
+      onclick={() => attempt(() => App.OpenFolder(dirname(path)))}
+    >
+      <Icon name="folder" size={12} />
+    </button>
+  </span>
+{/snippet}
 
 <style>
   main {
