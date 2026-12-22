@@ -362,6 +362,25 @@ func TestBuildOnlyIntegration(t *testing.T) {
 	if got, _ := store.App(a.ID); got.BuiltAt == 0 {
 		t.Error("Build only was not recorded")
 	}
+	// The Images screen finds the Dockerfile on the image, as the spec
+	// came on stdin and left no compose file to read.
+	imgs, _, err := engine.Images(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, i := range imgs {
+		if strings.TrimPrefix(i.ID, "sha256:") != strings.TrimPrefix(img.ID, "sha256:") {
+			continue
+		}
+		found = true
+		if got, want := compose.ImageSource(i, nil), (compose.Source{Kind: "compose", Path: df}); got != want {
+			t.Errorf("source of the built image = %+v, want %+v", got, want)
+		}
+	}
+	if !found {
+		t.Errorf("image %s is not in the list", img.ID)
+	}
 
 	run(AppRunImage)
 	c := running()
