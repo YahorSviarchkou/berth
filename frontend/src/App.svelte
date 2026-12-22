@@ -133,7 +133,10 @@
           <span>·</span>
         {/if}
         {#if docker.connection === 'connected' && docker.engine}
-          <span class="dot ok"></span>Docker Engine {docker.engine.version} · <span class="mono">{docker.engine.host}</span>
+          <span class="dot ok"></span>
+          <span class="address" title="Docker Engine {docker.engine.version} · {docker.engine.host}">
+            Docker Engine {docker.engine.version} · <span class="mono">{docker.engine.host}</span>
+          </span>
         {:else if docker.connection === 'down'}
           <span class="dot down"></span>Not connected to Docker
         {:else}
@@ -143,7 +146,7 @@
 
       {#if hiddenRun}
         <button class="chip" title={runTitle(hiddenRun)} onclick={() => scenarios.show(hiddenRun.id)}>
-          <Spinner size={10} />Running · Show output
+          <Spinner size={10} /><span class="what">Running ·</span>Show output
         </button>
       {/if}
 
@@ -280,21 +283,39 @@
   footer {
     flex: none;
     display: flex;
-    flex-wrap: wrap;
     align-items: center;
-    gap: 20px;
+    gap: 16px;
     padding: 0 20px;
     min-height: 30px;
+    white-space: nowrap;
     border-top: 1px solid var(--border);
     background: var(--bg-bar);
     font-size: 12px;
     color: var(--text-muted);
   }
 
-  .engine {
+  footer > * {
+    flex: none;
+  }
+
+  /* One line at any width: the Docker address, last in its text, gives way first. */
+  footer > .engine {
+    flex: 0 1 auto;
+    min-width: 0;
     display: inline-flex;
     align-items: center;
     gap: 6px;
+  }
+
+  .engine > :global(*) {
+    flex: none;
+  }
+
+  .engine > .address {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .dot {
@@ -312,8 +333,8 @@
     background: var(--error-text);
   }
 
-  .grow {
-    flex: 1;
+  footer > .grow {
+    flex: 1 1 0;
   }
 
   .chip {
@@ -327,6 +348,13 @@
     color: var(--text-button);
     font: 12px var(--font-sans);
     cursor: pointer;
+  }
+
+  /* The spinner and the tooltip say it runs where the footer is tight. */
+  @media (max-width: 1100px) {
+    .chip .what {
+      display: none;
+    }
   }
 
   .chip:hover {

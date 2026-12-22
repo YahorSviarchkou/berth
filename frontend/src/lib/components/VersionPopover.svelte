@@ -148,6 +148,7 @@
     box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
     color: var(--text);
     font-size: 12px;
+    white-space: normal;
     outline: none;
   }
 
