@@ -16,15 +16,21 @@ import (
 	"github.com/moby/moby/client"
 )
 
-// maxInFlight caps concurrent stats requests of one Once call: each takes
-// about a second on the daemon side.
+// maxInFlight caps the containers one Once call reads at a time: each stats
+// request takes about a second on the daemon side. The inspect that reads a
+// container's CPU limit the first time runs in the same slot.
 const maxInFlight = 4
 
 // Sample is the resource usage of one container at one moment. Byte counters
-// are cumulative since the container started.
+// are cumulative since the container started. CPU is in percent of one core:
+// CPUMax is the most the container can use, its own CPU limit or the online
+// cores, and CPUNear and MemNear say that usage is near the limit.
 type Sample struct {
 	ID         string    `json:"id"`
 	CPUPercent float64   `json:"cpuPercent"`
+	CPUMax     float64   `json:"cpuMax"`
+	CPUNear    bool      `json:"cpuNear"`
+	MemNear    bool      `json:"memNear"`
 	MemPercent float64   `json:"memPercent"`
 	MemUsage   uint64    `json:"memUsage"`
 	MemLimit   uint64    `json:"memLimit"`
@@ -37,7 +43,8 @@ type Sample struct {
 }
 
 // fromResponse computes a Sample the way the docker CLI does for Linux
-// containers. id is the ID the caller asked for, which may be a short one.
+// containers, without the CPU maximum, which the response does not carry. id
+// is the ID the caller asked for, which may be a short one.
 func fromResponse(id string, r container.StatsResponse) Sample {
 	s := Sample{
 		ID:       id,
@@ -71,6 +78,7 @@ func fromResponse(id string, r container.StatsResponse) Sample {
 	if s.MemLimit > 0 {
 		s.MemPercent = float64(s.MemUsage) / float64(s.MemLimit) * 100
 	}
+	s.MemNear = nearLimit(float64(s.MemUsage), float64(s.MemLimit))
 
 	for _, n := range r.Networks {
 		s.NetRx += n.RxBytes
@@ -90,13 +98,15 @@ func fromResponse(id string, r container.StatsResponse) Sample {
 // API is the subset of *client.Client that Service uses; tests pass a fake.
 type API interface {
 	ContainerStats(ctx context.Context, containerID string, options client.ContainerStatsOptions) (client.ContainerStatsResult, error)
+	ContainerInspect(ctx context.Context, containerID string, options client.ContainerInspectOptions) (client.ContainerInspectResult, error)
 }
 
 var _ API = (*client.Client)(nil)
 
 // Service reads container stats.
 type Service struct {
-	api API
+	api    API
+	limits limitCache
 }
 
 // NewService returns a Service that reads stats through api.
@@ -152,7 +162,10 @@ func (s *Service) one(ctx context.Context, id string) (Sample, error) {
 	if err := json.NewDecoder(res.Body).Decode(&r); err != nil {
 		return Sample{}, fmt.Errorf("decode stats of %s: %w", id, err)
 	}
-	return fromResponse(id, r), nil
+	// Without its limit the container is measured against the online cores;
+	// the next round asks again.
+	limit, _ := s.limit(ctx, id)
+	return fromResponse(id, r).withCPULimit(limit), nil
 }
 
 // Poll calls Once for the containers ids returns, right away and then every
@@ -190,6 +203,7 @@ func (s *Service) Stream(ctx context.Context, id string, emit func(Sample)) erro
 	defer res.Body.Close()
 
 	dec := json.NewDecoder(res.Body)
+	wait := 0 // samples until the next attempt after a failed one
 	for {
 		var r container.StatsResponse
 		if err := dec.Decode(&r); err != nil {
@@ -198,6 +212,12 @@ func (s *Service) Stream(ctx context.Context, id string, emit func(Sample)) erro
 			}
 			return fmt.Errorf("stream stats of %s: %w", id, err)
 		}
-		emit(fromResponse(id, r))
+		var limit float64
+		if wait > 0 {
+			wait--
+		} else if limit, err = s.limit(ctx, id); err != nil {
+			wait = streamRetry
+		}
+		emit(fromResponse(id, r).withCPULimit(limit))
 	}
 }

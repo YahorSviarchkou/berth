@@ -125,12 +125,18 @@ func (b body) Close() error {
 type fakeAPI struct {
 	bodies map[string]string
 	errs   map[string]error
+	// hosts are the host configs ContainerInspect answers with; onInspect
+	// runs during each call.
+	hosts       map[string]*container.HostConfig
+	inspectErrs map[string]error
+	onInspect   func()
 
 	gate    chan struct{}
 	started chan string
 
 	mu       sync.Mutex
 	calls    int
+	inspects map[string]int
 	inFlight int
 	maxIn    int
 	opts     []client.ContainerStatsOptions
@@ -166,6 +172,23 @@ func (f *fakeAPI) ContainerStats(ctx context.Context, id string, opts client.Con
 		return client.ContainerStatsResult{}, errors.New("no such container")
 	}
 	return client.ContainerStatsResult{Body: body{strings.NewReader(b), &f.closed}}, nil
+}
+
+func (f *fakeAPI) ContainerInspect(_ context.Context, id string, _ client.ContainerInspectOptions) (client.ContainerInspectResult, error) {
+	f.mu.Lock()
+	if f.inspects == nil {
+		f.inspects = make(map[string]int)
+	}
+	f.inspects[id]++
+	f.mu.Unlock()
+	hc := f.hosts[id]
+	if f.onInspect != nil {
+		f.onInspect()
+	}
+	if err := f.inspectErrs[id]; err != nil {
+		return client.ContainerInspectResult{}, err
+	}
+	return client.ContainerInspectResult{Container: container.InspectResponse{HostConfig: hc}}, nil
 }
 
 func memUsages(samples []Sample) []uint64 {
@@ -335,6 +358,18 @@ type streamAPI struct {
 	keep bool // keep the stream open after body
 	err  error
 	opts client.ContainerStatsOptions
+
+	host         atomic.Pointer[container.HostConfig]
+	inspectFails atomic.Bool
+	inspects     atomic.Int32
+}
+
+func (f *streamAPI) ContainerInspect(context.Context, string, client.ContainerInspectOptions) (client.ContainerInspectResult, error) {
+	f.inspects.Add(1)
+	if f.inspectFails.Load() {
+		return client.ContainerInspectResult{}, errors.New("busy")
+	}
+	return client.ContainerInspectResult{Container: container.InspectResponse{HostConfig: f.host.Load()}}, nil
 }
 
 func (f *streamAPI) ContainerStats(ctx context.Context, _ string, opts client.ContainerStatsOptions) (client.ContainerStatsResult, error) {

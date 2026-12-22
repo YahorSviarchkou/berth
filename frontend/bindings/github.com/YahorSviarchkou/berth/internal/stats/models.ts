@@ -3,11 +3,16 @@
 
 /**
  * Sample is the resource usage of one container at one moment. Byte counters
- * are cumulative since the container started.
+ * are cumulative since the container started. CPU is in percent of one core:
+ * CPUMax is the most the container can use, its own CPU limit or the online
+ * cores, and CPUNear and MemNear say that usage is near the limit.
  */
 export interface Sample {
     "id": string;
     "cpuPercent": number;
+    "cpuMax": number;
+    "cpuNear": boolean;
+    "memNear": boolean;
     "memPercent": number;
     "memUsage": number;
     "memLimit": number;
