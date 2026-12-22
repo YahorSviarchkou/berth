@@ -20,7 +20,7 @@
   <meta property="og:image" content="https://yahorsviarchkou.github.io/berth/screenshots/containers.png">
   <meta property="og:image:width" content="1280">
   <meta property="og:image:height" content="800">
-  <meta property="og:image:alt" content="Berth's Containers screen: containers grouped by compose project and Dockerfile app, with status, ports, CPU and memory">
+  <meta property="og:image:alt" content="Berth's Containers screen: containers grouped by compose project and Dockerfile app, with status, ports, CPU against its maximum, and memory">
   <meta name="twitter:card" content="summary_large_image">
 
   <link rel="icon" type="image/png" sizes="32x32" href="favicon.png">
@@ -72,7 +72,7 @@
         </p>
         <figure class="shot hero-shot">
           <img src="screenshots/containers.png" width="1280" height="800" fetchpriority="high"
-               alt="The Containers screen: the berth-dev compose project with four running containers and one exited, their images, status, published ports, CPU and memory, then a Dockerfile app and a second compose project.">
+               alt="The Containers screen: the berth-dev compose project with four running containers and two stopped ones folded into one row, their images, status, published ports, CPU and memory, then a Dockerfile app near its CPU limit and a second compose project.">
         </figure>
       </div>
     </section>
@@ -106,7 +106,7 @@
           <figure class="shot">
             <a href="screenshots/containers.png">
               <img src="screenshots/containers.png" width="1280" height="800" loading="lazy"
-                 alt="Containers grouped under compose projects and a Dockerfile app, each group with its file path, Stop all and a ⋯ menu; an exited container offers Start.">
+                 alt="Containers grouped under compose projects and a Dockerfile app, each group with its file path, Stop all and a ⋯ menu; CPU reads as used / maximum, red near the limit, and stopped containers fold into “2 stopped · Show”.">
             </a>
           </figure>
           <div class="feature-text">
@@ -117,7 +117,9 @@
               <li>A Dockerfile app is a group of its own, with Rebuild &amp; restart and Edit run settings… in its menu.</li>
               <li>Start, stop, restart and remove each container; Remove stopped for the list.</li>
               <li>Filter by state and search by name, image or port.</li>
-              <li>CPU and memory while the list is on screen; published ports as links.</li>
+              <li>Hide stopped folds a project's stopped containers into one row.</li>
+              <li>CPU and memory while the list is on screen: CPU next to the most the container can use, red near its limit.</li>
+              <li>Published ports as links.</li>
               <li>Live updates from Docker events, no polling.</li>
             </ul>
           </div>
@@ -127,7 +129,7 @@
           <figure class="shot">
             <a href="screenshots/group-menu.png">
               <img src="screenshots/group-menu.png" width="1280" height="800" loading="lazy"
-                 alt="The ⋯ menu of the berth-dev compose project open on the Containers screen: Restart all, Up all, Dependencies, three scenarios, New scenario…, Manage scenarios and Remove….">
+                 alt="The ⋯ menu of the berth-dev compose project open on the Containers screen: Restart all, Up all, Dependencies, Hide stopped, three scenarios, New scenario…, Manage scenarios and Remove….">
             </a>
           </figure>
           <div class="feature-text">
@@ -163,7 +165,7 @@
           <figure class="shot">
             <a href="screenshots/details-logs.png">
               <img src="screenshots/details-logs.png" width="1280" height="800" loading="lazy"
-                 alt="Container details on the Logs tab: a followed log stream with a text filter, tail length, timestamps, Copy and Export .log.">
+                 alt="Container details on the Logs tab: CPU against its maximum, memory, network and block I/O above a followed log stream with a text filter, tail length, timestamps, Copy and Export .log.">
             </a>
           </figure>
           <div class="feature-text">
@@ -173,7 +175,7 @@
               <li>Environment: every variable, with secrets hidden until revealed.</li>
               <li>Mounts: bind mounts with Open folder, volumes and tmpfs.</li>
               <li>Shell &amp; files: <code>docker exec</code> in your terminal, and a ready <code>docker cp</code> command.</li>
-              <li>Live CPU, memory, network and block I/O.</li>
+              <li>Live CPU against its maximum, memory, network and block I/O.</li>
             </ul>
           </div>
         </article>
@@ -219,14 +221,14 @@
           <figure class="shot">
             <a href="screenshots/images.png">
               <img src="screenshots/images.png" width="1280" height="800" loading="lazy"
-                 alt="The Images screen: repository, tag, size, age and the containers that use each image, with Dockerfile paths for compose builds.">
+                 alt="The Images screen: repository, tag, size, age and the containers that use each image, with the Dockerfile paths of compose builds and a Dockerfile app.">
             </a>
           </figure>
           <div class="feature-text">
             <h3>Images</h3>
             <ul>
               <li>Repository, tag, size, created, and which containers use each image.</li>
-              <li>The Dockerfile path for images built by compose, with Open build folder.</li>
+              <li>The Dockerfile path for images built by compose or as a Dockerfile app, with Open build folder.</li>
               <li>Filter by in use or dangling; remove an image, or Remove dangling with the space it frees.</li>
             </ul>
           </div>
@@ -249,6 +251,7 @@
             <ul>
               <li>Closing the window keeps Berth in the tray, with running and stopped counts in the tooltip.</li>
               <li>While the window is hidden, only the Docker events stream stays open.</li>
+              <li>Check for updates… in its menu, or from the version in the status bar.</li>
             </ul>
           </div>
         </article>

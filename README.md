@@ -63,13 +63,14 @@ the official Docker Go SDK.
 - Mounts: bind mounts with Open folder, volumes and tmpfs.
 - Shell & files: open `docker exec` in your terminal (sh, bash or ash), and a
   ready `docker cp` command to copy files out without root.
-- Live CPU, memory, network and block I/O while the container is open.
+- Live CPU against its maximum, memory, network and block I/O while the
+  container is open.
 
 **Images**
 
 - Repository, tag, size, created, and which containers use each image.
-- The Dockerfile path for images built by compose or labelled with their
-  source, with Open build folder.
+- The Dockerfile path for images built by compose or as a Dockerfile app,
+  or labelled with their source, with Open build folder.
 - Filter by in use or dangling; remove an image, or Remove dangling with the
   space it frees.
 
@@ -347,11 +348,11 @@ The manual test plan for Ubuntu is [docs/ubuntu-checklist.md](docs/ubuntu-checkl
 
 | Containers | Container logs |
 |---|---|
-| ![Containers grouped by compose project and Dockerfile app](docs/screenshots/containers.png) | ![Container details, Logs tab](docs/screenshots/details-logs.png) |
+| ![Containers grouped by compose project and Dockerfile app, with CPU against its maximum and stopped containers folded](docs/screenshots/containers.png) | ![Container details with CPU against its maximum, Logs tab](docs/screenshots/details-logs.png) |
 
 | Project menu | Dependencies |
 |---|---|
-| ![A compose project's ⋯ menu with its scenarios](docs/screenshots/group-menu.png) | ![The dependency graph of a compose project while it starts](docs/screenshots/dependencies.png) |
+| ![A compose project's ⋯ menu with Hide stopped and its scenarios](docs/screenshots/group-menu.png) | ![The dependency graph of a compose project while it starts](docs/screenshots/dependencies.png) |
 
 | Projects | Build & Run |
 |---|---|
@@ -359,7 +360,7 @@ The manual test plan for Ubuntu is [docs/ubuntu-checklist.md](docs/ubuntu-checkl
 
 | Images | Volumes |
 |---|---|
-| ![Images with Dockerfile paths](docs/screenshots/images.png) | ![Volumes with sizes](docs/screenshots/volumes.png) |
+| ![Images with the Dockerfile paths of compose builds and a Dockerfile app](docs/screenshots/images.png) | ![Volumes with sizes](docs/screenshots/volumes.png) |
 
 ## License
 
