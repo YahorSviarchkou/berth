@@ -25,6 +25,10 @@ const (
 // LabelProject holds the compose project of a container, network or volume.
 const LabelProject = labelProject
 
+// LabelAppDockerfile holds, on the image of a Dockerfile app, the absolute
+// host path of its Dockerfile (apps.DockerfileLabel).
+const LabelAppDockerfile = "berth.app.dockerfile"
+
 // LabelOneoff is set by compose on every container it creates, never on
 // an image. A container started from a compose-built image with docker run
 // inherits the image's project and service labels, but not this one.

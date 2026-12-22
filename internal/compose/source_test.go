@@ -15,6 +15,7 @@ func TestImageSource(t *testing.T) {
 	projects := map[string]Project{
 		"fixture": {Name: "fixture", WorkingDir: dir, ConfigFiles: []string{filepath.Join(dir, "compose.yaml")}},
 	}
+	appDockerfile := filepath.Join(dir, "shop", "Dockerfile")
 	composeLabels := func(project, service string) map[string]string {
 		return map[string]string{labelProject: project, labelService: service}
 	}
@@ -66,6 +67,33 @@ func TestImageSource(t *testing.T) {
 		{
 			name: "built by compose, project not running",
 			img:  docker.Image{Labels: composeLabels("gone", "app")},
+			want: Source{Kind: "compose"},
+		},
+		{
+			// A Dockerfile app's spec comes on stdin: no compose file to read.
+			name: "built by compose for a dockerfile app",
+			img: docker.Image{Labels: map[string]string{
+				labelProject: "shop", labelService: "app", labelApp: "id1", LabelAppDockerfile: appDockerfile,
+			}},
+			want: Source{Kind: "compose", Path: appDockerfile},
+		},
+		{
+			name: "dockerfile app label wins over the compose files",
+			img: docker.Image{Labels: map[string]string{
+				labelProject: "fixture", labelService: "string-build", LabelAppDockerfile: appDockerfile,
+			}},
+			want: Source{Kind: "compose", Path: appDockerfile},
+		},
+		{
+			name: "dockerfile app built with docker build",
+			img: docker.Image{Labels: map[string]string{
+				labelApp: "id1", LabelAppDockerfile: appDockerfile, labelOCISource: "https://github.com/x/y",
+			}},
+			want: Source{Kind: "local", Path: appDockerfile},
+		},
+		{
+			name: "dockerfile app built before the label",
+			img:  docker.Image{Labels: map[string]string{labelProject: "shop", labelService: "app", labelApp: "id1"}},
 			want: Source{Kind: "compose"},
 		},
 		{
