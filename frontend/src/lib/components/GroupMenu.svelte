@@ -17,6 +17,8 @@
     running,
     partial = false,
     busy,
+    hideStopped = null,
+    onhidestopped,
     onrestart,
     onremove,
   }: {
@@ -27,6 +29,10 @@
     partial?: boolean
     // An action on the group's containers is under way.
     busy: boolean
+    // The group's stopped containers are folded away; null when there is
+    // nothing to hide or show.
+    hideStopped?: boolean | null
+    onhidestopped?: () => void
     onrestart: () => void
     onremove: () => void
   } = $props()
@@ -91,6 +97,15 @@
     <button class="menu-item" onclick={() => pick(false, close, () => dependencyGraph.open(project))}>
       <span class="lead"><Icon name="graph" size={13} /></span>Dependencies
     </button>
+    {#if hideStopped !== null && onhidestopped}
+      <button
+        class="menu-item"
+        title={hideStopped ? undefined : 'Fold the stopped containers into one row; nothing is removed'}
+        onclick={() => pick(false, close, onhidestopped)}
+      >
+        <span class="lead"><Icon name={hideStopped ? 'eye' : 'eye-off'} size={13} /></span>{hideStopped ? 'Show stopped' : 'Hide stopped'}
+      </button>
+    {/if}
 
     <div class="menu-sep"></div>
     <div class="menu-head">Scenarios</div>

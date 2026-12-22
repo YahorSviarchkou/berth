@@ -5,7 +5,7 @@
   import type { Group } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
   import type { Container, ProjectResources } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
   import { removeContainer, removeStopped } from '../lib/actions'
-  import { collapsed } from '../lib/collapsed.svelte'
+  import { collapsed, hiddenStopped } from '../lib/collapsed.svelte'
   import FilterChips from '../lib/components/FilterChips.svelte'
   import Icon from '../lib/components/Icon.svelte'
   import PortLinks from '../lib/components/PortLinks.svelte'
@@ -91,6 +91,32 @@
 
   function setCollapsed(gs: Group[], value: boolean) {
     collapsed.set(gs.map(groupKey), value, docker.groups.items.map(groupKey))
+  }
+
+  // Only a compose group's menu can fold its stopped containers away.
+  function canHide(g: Group): boolean {
+    return !g.standalone && !g.app
+  }
+
+  function setHidden(g: Group, value: boolean) {
+    hiddenStopped.set([groupKey(g)], value, docker.groups.items.map(groupKey))
+  }
+
+  // Hiding only shapes the whole list: a filter or a search asks for
+  // particular containers, so it shows every match.
+  // TODO(discuss): the Stopped filter counts everything that is not running,
+  // paused and restarting included, while this hides only what isStopped
+  // says, so those two stay visible. Should the filter leave them out too?
+  function hides(g: Group, c: Container): boolean {
+    return filter === 'all' && !searching && canHide(g) && isStopped(c.state) && hiddenStopped.has(groupKey(g))
+  }
+
+  // The button goes away with its row; the first container it brings back
+  // takes the focus.
+  async function showStopped(g: Group, first: string) {
+    setHidden(g, false)
+    await tick()
+    document.querySelector<HTMLElement>(`tr[data-id="${CSS.escape(first)}"] .name`)?.focus()
   }
 
   // Totals of the group's running containers from the list stats; null until
@@ -179,6 +205,8 @@
     {@const partial = rows.length < (group.containers ?? []).length}
     {@const name = group.standalone ? 'Standalone' : group.project.name}
     {@const folded = isCollapsed(group)}
+    {@const hidden = rows.filter((c) => hides(group, c))}
+    {@const hiding = canHide(group) && hiddenStopped.has(groupKey(group))}
     {@const use = folded ? usage(group) : null}
     <section data-group={group.standalone ? undefined : group.project.name}>
       <GroupHeader
@@ -238,6 +266,8 @@
                 running={running.length}
                 {partial}
                 busy={busyIn(group)}
+                hideStopped={hiding || startable.length > 0 ? hiding : null}
+                onhidestopped={() => setHidden(group, !hiding)}
                 onrestart={() => act(running.map((c) => c.id), () => App.RestartContainers(running.map((c) => c.id)))}
                 onremove={() => askRemove(group)}
               />
@@ -262,13 +292,13 @@
               </tr>
             </thead>
             <tbody>
-              <VirtualRows items={rows} key={(c) => c.id} rowHeight={53} colspan={7}>
+              <VirtualRows items={hidden.length > 0 ? rows.filter((c) => !hides(group, c)) : rows} key={(c) => c.id} rowHeight={53} colspan={7}>
                 {#snippet row(c: Container)}
                   {@const off = isStopped(c.state)}
                   {@const ports = publishedPorts(c.ports)}
                   {@const s = off ? undefined : docker.listStats[c.id]}
                   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
-                  <tr class="row" class:off onclick={(e) => openRow(e, c)}>
+                  <tr class="row" class:off data-id={c.id} onclick={(e) => openRow(e, c)}>
                     <th scope="row" class="ellipsis"><a class="name" href={href.container(c.id)} title={c.name}>{c.name}</a></th>
                     <td class="mono ellipsis image" title={c.image}>{c.image}</td>
                     <td class="ellipsis" title={c.status}>
@@ -303,6 +333,18 @@
                   </tr>
                 {/snippet}
               </VirtualRows>
+              {#if hidden.length > 0}
+                <tr class="hidden-stopped">
+                  <td colspan="7">
+                    {hidden.length} stopped ·
+                    <button
+                      type="button"
+                      aria-label="Show {hidden.length} stopped {hidden.length === 1 ? 'container' : 'containers'} of {name}"
+                      onclick={() => showStopped(group, hidden[0].id)}>Show</button
+                    >
+                  </td>
+                </tr>
+              {/if}
             </tbody>
           </table>
         </div>
@@ -365,6 +407,32 @@
   .row.off th,
   .row.off td {
     color: var(--text-muted);
+  }
+
+  .t .hidden-stopped td {
+    padding: 6px 12px;
+    color: var(--text-muted);
+    font-size: 12px;
+  }
+
+  .hidden-stopped button {
+    padding: 4px 6px;
+    margin: 0 -2px;
+    border: 0;
+    border-radius: var(--radius-badge);
+    background: none;
+    color: var(--link);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .hidden-stopped button:hover {
+    color: var(--link-hover);
+    text-decoration: underline;
+  }
+
+  .hidden-stopped button:focus-visible {
+    outline: 2px solid var(--accent);
   }
 
   .status {

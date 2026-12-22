@@ -9,8 +9,8 @@ function load(storageKey: string): string[] {
   }
 }
 
-// The groups the user collapsed, by group key, kept in localStorage so they
-// stay collapsed after a restart.
+// The groups the user folded in some way, by group key, kept in localStorage
+// so they stay so after a restart.
 // TODO(linux): check that localStorage survives a restart in WebKitGTK, where
 // the page is served from the wails:// scheme.
 class Collapsed {
@@ -26,9 +26,9 @@ class Collapsed {
 
   // Saving drops the keys of groups that are not in `present`, so projects
   // that are gone do not pile up.
-  set(keys: string[], collapsed: boolean, present: string[]) {
+  set(keys: string[], on: boolean, present: string[]) {
     for (const k of keys) {
-      if (collapsed) this.keys.add(k)
+      if (on) this.keys.add(k)
       else this.keys.delete(k)
     }
     const seen = new Set(present)
@@ -43,5 +43,8 @@ class Collapsed {
 
 // The project groups of the Containers screen.
 export const collapsed = new Collapsed('berth.collapsedGroups')
+// The compose groups of the Containers screen whose stopped containers fold
+// into one row.
+export const hiddenStopped = new Collapsed('berth.hiddenStoppedGroups')
 // The folder groups of the Projects screen's folder view, by path.
 export const collapsedFolders = new Collapsed('berth.collapsedFolders')
