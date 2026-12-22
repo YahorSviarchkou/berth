@@ -27,6 +27,11 @@ const Label = "berth.app"
 // a restart would change.
 const SettingsLabel = "berth.app.settings"
 
+// DockerfileLabel carries, on an app's image, the absolute host path of
+// the Dockerfile it was built from. The spec reaches compose on stdin, so
+// the image has no compose file to tell the Images screen the path.
+const DockerfileLabel = compose.LabelAppDockerfile
+
 // Service is the name of the app's one service in its compose spec; its
 // container is <name>-app-1 and its image <name>-app.
 const Service = "app"

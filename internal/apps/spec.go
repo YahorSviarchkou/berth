@@ -50,9 +50,9 @@ type namedVolume struct {
 }
 
 // Spec returns the compose file that builds and runs a: one service, the
-// berth.app label on its container and image and the settings stamp on
-// its container, every value escaped so compose interpolates nothing. a
-// must be normalized.
+// berth.app label on its container and image, the settings stamp on its
+// container and the Dockerfile's path on its image, every value escaped
+// so compose interpolates nothing. a must be normalized.
 func Spec(a App) ([]byte, error) {
 	data, err := spec(a, "")
 	if err != nil {
@@ -76,21 +76,25 @@ func stamp(spec []byte) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// spec writes the compose file, with the settings stamp on the container
-// when settings is set.
+// spec writes the compose file. With settings set it is the whole file:
+// the stamp on the container and DockerfileLabel on the image. Without,
+// it is the part the stamp covers, which leaves DockerfileLabel out: the
+// label follows from Dockerfile and Context, which the stamp covers, and
+// a stamp without it stays the one Berth gave containers before it set the
+// label, so they do not count as changed.
 func spec(a App, settings string) ([]byte, error) {
-	labels := map[string]string{Label: esc(a.ID)}
 	svc := service{
 		Build: build{
 			Context:    esc(a.Context),
 			Dockerfile: esc(dockerfileRef(a.Context, a.Dockerfile)),
 			Target:     esc(a.Target),
-			Labels:     labels,
+			Labels:     map[string]string{Label: esc(a.ID)},
 		},
-		Labels: labels,
+		Labels: map[string]string{Label: esc(a.ID)},
 	}
 	if settings != "" {
-		svc.Labels = map[string]string{Label: esc(a.ID), SettingsLabel: settings}
+		svc.Labels[SettingsLabel] = settings
+		svc.Build.Labels[DockerfileLabel] = esc(a.Dockerfile)
 	}
 	if a.Restart != "no" {
 		svc.Restart = a.Restart
@@ -211,13 +215,14 @@ func Command(a App) string {
 }
 
 // BuildCommand returns the docker build command that builds the image as
-// Build only does: the same tag, Dockerfile, target and build args, and
-// the app's label when it has an ID.
+// Build only does: the same tag, Dockerfile, target, build args and
+// Dockerfile label, and the app's label when it has an ID.
 func BuildCommand(a App) string {
 	b := []string{"docker", "build", "-t", a.Image(), "-f", a.Dockerfile}
 	if a.ID != "" {
 		b = append(b, "--label", Label+"="+a.ID)
 	}
+	b = append(b, "--label", DockerfileLabel+"="+a.Dockerfile)
 	if a.Target != "" {
 		b = append(b, "--target", a.Target)
 	}

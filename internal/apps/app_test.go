@@ -141,6 +141,14 @@ func TestSpec(t *testing.T) {
 	if svc["labels"].(map[string]any)[Label] != "id1" || b["labels"].(map[string]any)[Label] != "id1" {
 		t.Errorf("labels = %v, %v", svc["labels"], b["labels"])
 	}
+	// The image names its Dockerfile: the spec on stdin leaves the Images
+	// screen no compose file to read it from.
+	if got := b["labels"].(map[string]any)[DockerfileLabel]; got != a.Dockerfile {
+		t.Errorf("image label %s = %v, want %s", DockerfileLabel, got, a.Dockerfile)
+	}
+	if _, ok := svc["labels"].(map[string]any)[DockerfileLabel]; ok {
+		t.Errorf("container labels = %v, want no %s", svc["labels"], DockerfileLabel)
+	}
 	if !reflect.DeepEqual(svc["ports"], []any{"127.0.0.1:8080:80/tcp", "127.0.0.1::53/udp"}) {
 		t.Errorf("ports = %v, want them on 127.0.0.1", svc["ports"])
 	}
@@ -191,7 +199,7 @@ func TestSpecDockerfileOutsideContext(t *testing.T) {
 		t.Errorf("restart no is written as %q", svc.Restart)
 	}
 	// docker build takes it with -f as well, the context last.
-	if got, want := BuildCommand(a), "-f "+shellQuote(a.Dockerfile)+" --label berth.app=id1 "+shellQuote(a.Context); !strings.Contains(got, want) {
+	if got, want := BuildCommand(a), "-f "+shellQuote(a.Dockerfile)+" --label berth.app=id1 --label "+shellQuote("berth.app.dockerfile="+a.Dockerfile)+" "+shellQuote(a.Context); !strings.Contains(got, want) {
 		t.Errorf("BuildCommand = %s, want %s in it", got, want)
 	}
 	// Inside the context the spec takes it relative, in a subfolder too.
@@ -210,7 +218,7 @@ func TestCommand(t *testing.T) {
 		BuildArgs: []KeyValue{{Key: "V", Value: "1"}},
 		Volumes:   []Volume{{Kind: "bind", Source: "/src/web/data", Target: "/data", ReadOnly: true}},
 	}
-	build := "docker build -t web-app -f /src/web/Dockerfile --label berth.app=id1 --target prod --build-arg V=1 /src/web"
+	build := "docker build -t web-app -f /src/web/Dockerfile --label berth.app=id1 --label berth.app.dockerfile=/src/web/Dockerfile --target prod --build-arg V=1 /src/web"
 	want := build + " && \\\n" +
 		"  docker run -d --name web-app-1 --label berth.app=id1 -p 127.0.0.1:8080:80/tcp -e 'GREETING=hello world' " +
 		`-e 'Q=it'\''s' -e API_TOKEN -v /src/web/data:/data:ro --restart always web-app`
@@ -230,8 +238,11 @@ func TestCommand(t *testing.T) {
 		t.Errorf("BuildCommand passes the env file: %s", got)
 	}
 	a.ID = ""
-	if got := Command(a); strings.Contains(got, "--label") {
+	if got := Command(a); strings.Contains(got, "berth.app=") {
 		t.Errorf("Command of an app without an ID labels it: %s", got)
+	}
+	if got := BuildCommand(a); !strings.Contains(got, " --label berth.app.dockerfile=/src/web/Dockerfile ") {
+		t.Errorf("BuildCommand of an app without an ID leaves out the Dockerfile label: %s", got)
 	}
 	a.PublishAll = true
 	if got := Command(a); !strings.Contains(got, " -p 8080:80/tcp ") {
@@ -509,6 +520,14 @@ func TestSettingsStamp(t *testing.T) {
 	svc := f.Services[Service]
 	if svc.Labels[SettingsLabel] != first || svc.Build.Labels[SettingsLabel] != "" {
 		t.Errorf("labels = %v, build labels = %v, want the stamp %s on the container only", svc.Labels, svc.Build.Labels, first)
+	}
+	// The Dockerfile label on the image is left out of the stamp, so a
+	// container created before Berth set it keeps the stamp it was given.
+	if first != "2ca0671e6ccbae49" {
+		t.Errorf("stamp = %s, want 2ca0671e6ccbae49 as Berth 0.2.2 stamped it", first)
+	}
+	if svc.Build.Labels[DockerfileLabel] != a.Dockerfile {
+		t.Errorf("build labels = %v, want %s", svc.Build.Labels, DockerfileLabel)
 	}
 	a.Env = []KeyValue{{Key: "MODE", Value: "prod"}}
 	if again, _ := SettingsStamp(a); again == first {
