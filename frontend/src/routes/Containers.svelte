@@ -18,10 +18,11 @@
   import VirtualRows from '../lib/components/VirtualRows.svelte'
   import { isRunning, isStopped, listStatus, publishedPorts, stateTone } from '../lib/containers'
   import { docker } from '../lib/docker.svelte'
-  import { formatBytes, formatPercent } from '../lib/format'
+  import { formatBytes } from '../lib/format'
   import { projects } from '../lib/projects.svelte'
   import { href, router } from '../lib/router.svelte'
   import { attempt, toasts } from '../lib/ui.svelte'
+  import { cpuText, cpuTitle, memTitle, totalUsage, type Total } from '../lib/usage'
 
   type Filter = 'all' | 'running' | 'stopped'
 
@@ -94,18 +95,9 @@
 
   // Totals of the group's running containers from the list stats; null until
   // a round of stats has arrived for any of them.
-  function usage(g: Group): { cpu: number; mem: number } | null {
-    let cpu = 0
-    let mem = 0
-    let seen = false
-    for (const c of g.containers ?? []) {
-      const s = isRunning(c.state) ? docker.listStats[c.id] : undefined
-      if (!s) continue
-      cpu += s.cpuPercent
-      mem += s.memUsage
-      seen = true
-    }
-    return seen ? { cpu, mem } : null
+  function usage(g: Group): Total | null {
+    const samples = runningIn(g).flatMap((c) => docker.listStats[c.id] ?? [])
+    return samples.length > 0 ? totalUsage(samples) : null
   }
 
   function runningIn(g: Group): Container[] {
@@ -144,6 +136,10 @@
     router.go(href.container(c.id))
   }
 </script>
+
+{#snippet amount(text: string, near: boolean)}
+  {#if near}<span class="near-limit">{text}<span class="sr-only">, near its limit</span></span>{:else}{text}{/if}
+{/snippet}
 
 <div class="toolbar">
   <SearchBox bind:value={query} placeholder="Search by name, image or port" label="Search containers" />
@@ -202,8 +198,8 @@
       >
         {#snippet extra()}
           {#if use}
-            <span class="usage mono small" title="CPU and memory of the running containers">
-              CPU {formatPercent(use.cpu)} · {formatBytes(use.mem)}
+            <span class="usage mono small" title="CPU and memory of the running containers; CPU against all cores of the machine">
+              CPU {cpuText(use.cpu, use.cpuMax)} · {formatBytes(use.mem)}
             </span>
           {/if}
         {/snippet}
@@ -255,13 +251,14 @@
           <table class="t">
             <thead>
               <tr>
+                <!-- Numbers and buttons keep their size, so those columns are fixed; the image takes what is left. -->
                 <th scope="col" style:width="21%">Name</th>
-                <th scope="col" style:width="25%">Image</th>
-                <th scope="col" style:width="16%">Status</th>
+                <th scope="col">Image</th>
+                <th scope="col" style:width="19%">Status</th>
                 <th scope="col" style:width="11%">Ports</th>
-                <th scope="col" style:width="7%">CPU</th>
-                <th scope="col" style:width="8%">Memory</th>
-                <th scope="col" style:width="12%" class="right">Actions</th>
+                <th scope="col" style:width="126px" title="Percent of one core / the most the container can use">CPU</th>
+                <th scope="col" style:width="80px">Memory</th>
+                <th scope="col" style:width="128px" class="right">Actions</th>
               </tr>
             </thead>
             <tbody>
@@ -275,13 +272,17 @@
                     <th scope="row" class="ellipsis"><a class="name" href={href.container(c.id)} title={c.name}>{c.name}</a></th>
                     <td class="mono ellipsis image" title={c.image}>{c.image}</td>
                     <td class="ellipsis" title={c.status}>
-                      <span class="status"><StatusDot tone={stateTone(c.state)} />{listStatus(c.state, c.status, docker.sinceLoad)}</span>
+                      <span class="status"><StatusDot tone={stateTone(c.state)} /><span class="ellipsis">{listStatus(c.state, c.status, docker.sinceLoad)}</span></span>
                     </td>
                     <td class="mono ellipsis" title={ports.map((p) => p.text).join(', ')}>
                       {#if ports.length > 0}<PortLinks {ports} />{:else}<span class="muted">—</span>{/if}
                     </td>
-                    <td class="mono">{#if s}{formatPercent(s.cpuPercent)}{:else}<span class="muted">—</span>{/if}</td>
-                    <td class="mono">{#if s}{formatBytes(s.memUsage)}{:else}<span class="muted">—</span>{/if}</td>
+                    <td class="mono num" title={s ? cpuTitle(s) : undefined}>
+                      {#if s}{@render amount(cpuText(s.cpuPercent, s.cpuMax), s.cpuNear)}{:else}<span class="muted">—</span>{/if}
+                    </td>
+                    <td class="mono num" title={s ? memTitle(s) : undefined}>
+                      {#if s}{@render amount(formatBytes(s.memUsage), s.memNear)}{:else}<span class="muted">—</span>{/if}
+                    </td>
                     <td class="right">
                       {#if off}
                         <button class="ib start" aria-label="Start" title="Start" disabled={busy.has(c.id)} onclick={() => act([c.id], () => App.StartContainer(c.id))}>
@@ -339,6 +340,11 @@
     min-width: 860px;
   }
 
+  /* The fixed widths include the padding. */
+  .t thead th {
+    box-sizing: border-box;
+  }
+
   .row {
     height: 53px;
     cursor: pointer;
@@ -352,13 +358,17 @@
     color: var(--text-secondary);
   }
 
+  .num {
+    white-space: nowrap;
+  }
+
   .row.off th,
   .row.off td {
     color: var(--text-muted);
   }
 
   .status {
-    display: inline-flex;
+    display: flex;
     align-items: center;
     gap: 6px;
   }

@@ -44,6 +44,9 @@
   --hollow: #8a919b;
   --warn-text: #e3b341;
   --error-text: #ff8f8f;
+  /* CPU or memory at 90 % or more of the container's limit: text only, at
+     least 7.6:1 on the row, its hover and the cards. */
+  --near-limit: var(--error-text);
 
   /* Icons of actions, by what the action does, never by state: start is
      green at rest, stop amber and remove red only on hover or focus. Each
@@ -136,6 +139,23 @@ button {
 
 .muted {
   color: var(--text-muted);
+}
+
+/* The weight carries the mark where the colour does not show. */
+.near-limit {
+  /* Keeps its .sr-only note inside the scroller. */
+  position: relative;
+  color: var(--near-limit);
+  font-weight: 700;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
 }
 
 /* Tables */

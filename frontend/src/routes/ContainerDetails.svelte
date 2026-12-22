@@ -15,6 +15,7 @@
   import { abbreviateHome, formatBytes, formatPercent, shortId } from '../lib/format'
   import { href, router, type Tab } from '../lib/router.svelte'
   import { attempt, errorText, layout } from '../lib/ui.svelte'
+  import { coresText, cpuMaxText, cpuText, cpuTitle, memTitle } from '../lib/usage'
   import AccessTab from './details/AccessTab.svelte'
   import EnvTab from './details/EnvTab.svelte'
   import LogsTab from './details/LogsTab.svelte'
@@ -94,6 +95,13 @@
     { key: 'access', label: 'Shell & files' },
   ])
 
+  // The container's own limit when it has one, otherwise the machine's cores.
+  function coresLabel(s: Sample): string {
+    const max = s.cpuMax / 100
+    const cores = `${coresText(max)} ${max === 1 ? 'core' : 'cores'}`
+    return max < s.onlineCpus ? `limit ${cores}` : cores
+  }
+
   async function run(call: () => Promise<unknown>) {
     busy = true
     await attempt(call)
@@ -105,6 +113,8 @@
     if (await removeContainer(detail)) router.go(href.containers)
   }
 </script>
+
+{#snippet nearNote(near: boolean)}{#if near}<span class="sr-only">, near its limit</span>{/if}{/snippet}
 
 <div class="details">
   {#if !layout.logsFullScreen}
@@ -169,17 +179,21 @@
         </div>
 
         <div class="cards" class:stale title={stale ? 'Stats stopped updating' : undefined}>
-          <div class="card">
-            <div class="card-head"><span>CPU</span>{#if stats}<span>{stats.onlineCpus} {stats.onlineCpus === 1 ? 'core' : 'cores'}</span>{/if}</div>
-            <div class="mono big">{stats ? formatPercent(stats.cpuPercent) : '—'}</div>
+          <div class="card" title={stats && !stale ? cpuTitle(stats) : undefined}>
+            <div class="card-head"><span>CPU</span>{#if stats && stats.cpuMax > 0}<span>{coresLabel(stats)}</span>{/if}</div>
+            <div class="mono big">
+              {#if stats}<span class:near-limit={stats.cpuNear}>{cpuText(stats.cpuPercent, 0)}{@render nearNote(stats.cpuNear)}</span>
+                <span class="pct">{cpuMaxText(stats.cpuMax)}</span>{:else}—{/if}
+            </div>
             <Sparkline values={running ? cpuHistory : []} />
           </div>
-          <div class="card">
+          <div class="card" title={stats && !stale ? memTitle(stats) : undefined}>
             <div class="card-head"><span>Memory</span>{#if stats && stats.memLimit > 0}<span>limit {formatBytes(stats.memLimit)}</span>{/if}</div>
             <div class="mono big">
-              {#if stats}{formatBytes(stats.memUsage)} <span class="pct">{formatPercent(stats.memPercent, 0)}</span>{:else}—{/if}
+              {#if stats}<span class:near-limit={stats.memNear}>{formatBytes(stats.memUsage)}{@render nearNote(stats.memNear)}</span>
+                <span class="pct">{formatPercent(stats.memPercent, 0)}</span>{:else}—{/if}
             </div>
-            <div class="bar"><div style:width="{Math.min(100, stats?.memPercent ?? 0)}%"></div></div>
+            <div class="bar" class:near={stats?.memNear}><div style:width="{Math.min(100, stats?.memPercent ?? 0)}%"></div></div>
           </div>
           <div class="card">
             <div class="card-head">Network I/O</div>
@@ -379,6 +393,10 @@
     height: 6px;
     border-radius: 3px;
     background: var(--accent);
+  }
+
+  .bar.near div {
+    background: var(--near-limit);
   }
 
   .io {

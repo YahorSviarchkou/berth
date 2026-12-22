@@ -20,6 +20,7 @@
   import { runTitle, scenarios } from './lib/scenarios.svelte'
   import { layout } from './lib/ui.svelte'
   import { update } from './lib/update.svelte'
+  import { cpuText, totalUsage } from './lib/usage'
   import ContainerDetails from './routes/ContainerDetails.svelte'
   import Containers from './routes/Containers.svelte'
   import Images from './routes/Images.svelte'
@@ -40,7 +41,7 @@
   // A run the panel does not show: the footer leads back to it.
   const hiddenRun = $derived(scenarios.hiddenRun)
 
-  const containerMemory = $derived(Object.values(docker.listStats).reduce((sum, s) => sum + s.memUsage, 0))
+  const containerUsage = $derived(totalUsage(Object.values(docker.listStats)))
 
   const imageTotals = $derived.by(() => {
     const items = docker.images.items
@@ -155,7 +156,10 @@
           <span>{docker.runningCount} running · {docker.stoppedCount} stopped</span>
           {#if route.name === 'containers'}
             <div class="grow"></div>
-            <span>Container memory: {formatBytes(containerMemory)}</span>
+            <span title="All running containers, against all cores of the machine">
+              Container CPU: {cpuText(containerUsage.cpu, containerUsage.cpuMax)}
+            </span>
+            <span>Container memory: {formatBytes(containerUsage.mem)}</span>
           {/if}
         {:else if section === 'images' && docker.images.loaded}
           <span title="Sum of image sizes; layers shared between images are counted for each">
