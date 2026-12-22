@@ -58,6 +58,13 @@ func changeFor(m events.Message) Change {
 	return Change{}
 }
 
+// outdatesInspect reports whether m names a container whose configuration
+// changed or that is gone.
+func outdatesInspect(m events.Message) bool {
+	return m.Type == events.ContainerEventType && m.Actor.ID != "" &&
+		(m.Action == events.ActionUpdate || m.Action == events.ActionDestroy)
+}
+
 // Source is the event stream of the Docker client; tests pass a fake.
 type Source interface {
 	Events(ctx context.Context, options client.EventsListOptions) client.EventsResult
@@ -80,6 +87,13 @@ type Hub struct {
 	window time.Duration
 	emit   func(Change)
 	state  func(connected bool, err error)
+
+	// Invalidate, when set before Run, gets the ID of a container that
+	// docker update changed or that was removed, as the event arrives:
+	// anything cached from its inspect is out of date. After a reconnect it
+	// gets an empty ID, for every container, since events were missed. It is
+	// called from the goroutine running Run.
+	Invalidate func(containerID string)
 
 	// Unexported so tests can shorten them without widening NewHub.
 	backoffBase time.Duration
@@ -161,6 +175,7 @@ func (h *Hub) subscribe(ctx context.Context, b *batch, resync bool) (bool, error
 		confirmC = nil
 		h.state(true, nil)
 		if resync {
+			h.invalidate("")
 			b.add(Change{Containers: true, Images: true, Volumes: true, Resync: true})
 		}
 	}
@@ -174,6 +189,9 @@ func (h *Hub) subscribe(ctx context.Context, b *batch, resync bool) (bool, error
 				return connected, errStreamClosed
 			}
 			markConnected()
+			if outdatesInspect(m) {
+				h.invalidate(m.Actor.ID)
+			}
 			b.add(changeFor(m))
 		case err, ok := <-res.Err:
 			if !ok || err == nil {
@@ -185,6 +203,12 @@ func (h *Hub) subscribe(ctx context.Context, b *batch, resync bool) (bool, error
 		case <-b.timerC:
 			b.flush()
 		}
+	}
+}
+
+func (h *Hub) invalidate(containerID string) {
+	if h.Invalidate != nil {
+		h.Invalidate(containerID)
 	}
 }
 

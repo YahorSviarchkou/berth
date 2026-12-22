@@ -54,6 +54,7 @@ type harness struct {
 	src     *fakeSource
 	changes chan Change
 	states  chan stateCall
+	stale   chan string
 	cancel  context.CancelFunc
 	done    chan struct{}
 }
@@ -66,6 +67,7 @@ func start(t *testing.T, window, confirmAfter time.Duration) *harness {
 		src:     newFakeSource(),
 		changes: make(chan Change, 64),
 		states:  make(chan stateCall, 64),
+		stale:   make(chan string, 64),
 		done:    make(chan struct{}),
 	}
 	hub := NewHub(h.src, window,
@@ -74,6 +76,7 @@ func start(t *testing.T, window, confirmAfter time.Duration) *harness {
 	hub.backoffBase = time.Millisecond
 	hub.backoffMax = 4 * time.Millisecond
 	hub.confirmAfter = confirmAfter
+	hub.Invalidate = func(id string) { h.stale <- id }
 
 	ctx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
@@ -232,6 +235,50 @@ func TestHubIgnoresExecEvents(t *testing.T) {
 		}
 	}
 	h.noChange(t, 50*time.Millisecond)
+}
+
+func TestHubInvalidatesContainers(t *testing.T) {
+	h := start(t, 5*time.Millisecond, time.Hour)
+	s := h.connect(t)
+	for _, m := range []events.Message{
+		{Type: events.ContainerEventType, Action: events.ActionStart, Actor: events.Actor{ID: "started"}},
+		{Type: events.ContainerEventType, Action: events.ActionUpdate, Actor: events.Actor{ID: "updated"}},
+		{Type: events.VolumeEventType, Action: events.ActionDestroy, Actor: events.Actor{ID: "volume"}},
+		{Type: events.ContainerEventType, Action: events.ActionUpdate},
+		{Type: events.ContainerEventType, Action: events.ActionDestroy, Actor: events.Actor{ID: "gone"}},
+	} {
+		select {
+		case s.msgs <- m:
+		case <-time.After(waitTimeout):
+			t.Fatal("Hub did not read the event")
+		}
+	}
+	h.wantStale(t, "updated", "gone")
+
+	// Events may have been missed while the stream was down.
+	s.errs <- errors.New("daemon down")
+	send(t, h.connect(t), events.ImageEventType)
+	h.wantStale(t, "")
+}
+
+// wantStale reads the invalidated IDs and checks that no more came.
+func (h *harness) wantStale(t *testing.T, want ...string) {
+	t.Helper()
+	for _, id := range want {
+		select {
+		case got := <-h.stale:
+			if got != id {
+				t.Fatalf("invalidated %q, want %q", got, id)
+			}
+		case <-time.After(waitTimeout):
+			t.Fatalf("%q was not invalidated", id)
+		}
+	}
+	select {
+	case got := <-h.stale:
+		t.Fatalf("unexpectedly invalidated %q", got)
+	case <-time.After(20 * time.Millisecond):
+	}
 }
 
 func TestHubNeverEmitsEmptyChange(t *testing.T) {
