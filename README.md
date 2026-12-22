@@ -31,6 +31,10 @@ the official Docker Go SDK.
 - Per project: running count, Stop all or Start all, open the project
   folder, copy the compose file path; Restart all, Up all, the project's
   scenarios and Remove… in its ⋯ menu.
+- Hide stopped in a compose project's ⋯ menu folds its stopped containers
+  into one row, "3 stopped · Show", and is remembered. Only the view
+  changes: a search and the filters still find them, and the project's
+  actions still include them.
 - A Dockerfile app shows as a group with a `Dockerfile` badge and its
   Dockerfile path; its ⋯ menu has Rebuild & restart (marked when the
   Dockerfile changed since the last build), Build image (the container

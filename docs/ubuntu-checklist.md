@@ -95,6 +95,13 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
       scenario are green only while something of theirs is stopped.
 - [ ] Filter chips (All, Running, Stopped) and search by name, image and
       port (`18080`) work.
+- [ ] Hide stopped in the `berth-dev` ⋯ menu folds `seed` into a last row
+      "1 stopped · Show"; the header still says "4 of 5 running" and Stop
+      all has no number. Searching `seed` and the Stopped filter still show
+      it. Restart Berth: still folded. Tab to Show and press Enter: the row
+      opens, the focus is on `seed`, and the menu says Hide stopped again.
+      With every container stopped, only the one row is left and Start all
+      starts them all.
 - [ ] CPU and memory fill in for running containers; the port link for
       `web` opens `http://localhost:18080` in the browser.
 - [ ] CPU reads `0.4% / 1600%` (cores of the machine x 100). Start
