@@ -75,17 +75,17 @@ func TestImageSource(t *testing.T) {
 			img: docker.Image{Labels: map[string]string{
 				labelProject: "shop", labelService: "app", labelApp: "id1", LabelAppDockerfile: appDockerfile,
 			}},
-			want: Source{Kind: "compose", Path: appDockerfile},
+			want: Source{Kind: "local", Path: appDockerfile},
 		},
 		{
 			name: "dockerfile app label wins over the compose files",
 			img: docker.Image{Labels: map[string]string{
 				labelProject: "fixture", labelService: "string-build", LabelAppDockerfile: appDockerfile,
 			}},
-			want: Source{Kind: "compose", Path: appDockerfile},
+			want: Source{Kind: "local", Path: appDockerfile},
 		},
 		{
-			name: "dockerfile app built with docker build",
+			name: "dockerfile app without the compose labels",
 			img: docker.Image{Labels: map[string]string{
 				labelApp: "id1", LabelAppDockerfile: appDockerfile, labelOCISource: "https://github.com/x/y",
 			}},

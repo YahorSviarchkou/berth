@@ -183,9 +183,9 @@ export interface Source {
     "host": string;
 
     /**
-     * Path is the Dockerfile path for Kind "compose" (empty when neither the
-     * compose files nor LabelAppDockerfile tell it) and for Kind "local"
-     * (empty unless the image carries LabelAppDockerfile), or the
+     * Path is the Dockerfile path for Kind "compose" (empty when the compose
+     * files do not tell it) and for Kind "local" (empty unless the image
+     * carries LabelAppDockerfile), or the
      * org.opencontainers.image.source value for Kind "label".
      */
     "path": string;

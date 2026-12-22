@@ -24,9 +24,9 @@ type Source struct {
 	// Host is the registry host of Registry, its first path segment:
 	// docker.io, ghcr.io, localhost:5000.
 	Host string `json:"host"`
-	// Path is the Dockerfile path for Kind "compose" (empty when neither the
-	// compose files nor LabelAppDockerfile tell it) and for Kind "local"
-	// (empty unless the image carries LabelAppDockerfile), or the
+	// Path is the Dockerfile path for Kind "compose" (empty when the compose
+	// files do not tell it) and for Kind "local" (empty unless the image
+	// carries LabelAppDockerfile), or the
 	// org.opencontainers.image.source value for Kind "label".
 	Path string `json:"path"`
 }
@@ -38,9 +38,10 @@ type Source struct {
 // A repo digest means the image came from (or went to) a registry. Without
 // one, compose labels point at the Dockerfile of the service, then the OCI
 // source label is used, and anything else counts as built locally. The
-// image of a Dockerfile app names its Dockerfile in LabelAppDockerfile,
-// which wins over the compose files (its spec came on stdin, so there are
-// none) and the OCI label.
+// image of a Dockerfile app names its Dockerfile in LabelAppDockerfile and
+// always counts as built locally: its spec came on stdin, so there are no
+// compose files to read, and whether the image carries compose's own labels
+// depends on the compose version.
 func ImageSource(img docker.Image, projects map[string]Project) Source {
 	return imageSource(img, projects, newFiles())
 }
@@ -66,19 +67,14 @@ func imageSource(img docker.Image, projects map[string]Project, fs *files) Sourc
 		host, _, _ := strings.Cut(full, "/")
 		return Source{Kind: kindRegistry, Registry: full, Host: host}
 	}
-	app := img.Labels[LabelAppDockerfile]
+	if app := img.Labels[LabelAppDockerfile]; app != "" {
+		return Source{Kind: kindLocal, Path: app}
+	}
 	project, service := img.Labels[labelProject], img.Labels[labelService]
 	if project != "" && service != "" {
-		if app != "" {
-			return Source{Kind: kindCompose, Path: app}
-		}
 		// An unknown path stays empty; the UI shows the source without it.
 		path, _ := dockerfilePath(projects[project], service, fs)
 		return Source{Kind: kindCompose, Path: path}
-	}
-	if app != "" {
-		// Built with the docker build command Berth shows for an app.
-		return Source{Kind: kindLocal, Path: app}
 	}
 	if src := img.Labels[labelOCISource]; src != "" {
 		return Source{Kind: kindLabel, Path: src}
