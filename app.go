@@ -183,6 +183,8 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 	go a.checkUpdate(ctx, true)
 	if a.events != nil {
 		hub := events.NewHub(a.events, eventsWindow, a.onChange, a.onState)
+		// docker update changes a CPU limit live.
+		hub.Invalidate = a.stats.ForgetLimits
 		go hub.Run(ctx)
 	}
 	return nil
