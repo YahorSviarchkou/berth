@@ -97,6 +97,18 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
       port (`18080`) work.
 - [ ] CPU and memory fill in for running containers; the port link for
       `web` opens `http://localhost:18080` in the browser.
+- [ ] CPU reads `0.4% / 1600%` (cores of the machine x 100). Start
+      `docker run -d --name berth-dev-limit --cpus 0.5 --memory 64m
+      alpine:3.20 sh -c 'while :; do :; done'`: it shows about
+      `50% / 50%` in red, with the tooltip "Near its limit: 0.5 of 0.5
+      cores". `docker update --cpus 2 berth-dev-limit` turns it to
+      `100% / 200%`, no longer red, within one refresh (about 5 s); its
+      details screen follows within a second or two. Remove it with
+      `docker rm -f berth-dev-limit`.
+- [ ] The status bar shows Container CPU and Container memory, the sums of
+      the rows. At the minimum window size, with the "Update: X.Y.Z" chip
+      shown, it stays on one line: only the Docker address is cut, and its
+      tooltip has it whole. No column of the table wraps.
 - [ ] `docker compose ... up -d` or `docker stop` from a terminal updates
       the list within a second, without a manual refresh.
 

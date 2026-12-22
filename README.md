@@ -39,8 +39,12 @@ the official Docker Go SDK.
   settings were saved without a run), Edit run settings… and Remove….
 - Start, stop, restart and remove each container; Remove stopped for the list.
 - Filter by state (all, running, stopped) and search by name, image or port.
-- CPU and memory per container while the list is on screen; published ports
-  as links.
+- CPU and memory per container while the list is on screen. CPU is a
+  percentage of one core next to the most the container can use: its own
+  limit, or every core of the machine (`106% / 1600%` on 16 cores). CPU or
+  memory at 90 % or more of its limit turns red, and the tooltip says how
+  much of the limit is used. The status bar adds up all containers.
+- Published ports as links.
 - Updates live from Docker events: no polling.
 - Dependencies in a project's ⋯ menu: its services in start order, which
   waits for which (started, healthy or completed, optional ones dashed),
