@@ -374,7 +374,7 @@ func TestBuildOnlyIntegration(t *testing.T) {
 			continue
 		}
 		found = true
-		if got, want := compose.ImageSource(i, nil), (compose.Source{Kind: "compose", Path: df}); got != want {
+		if got, want := compose.ImageSource(i, nil), (compose.Source{Kind: "local", Path: df}); got != want {
 			t.Errorf("source of the built image = %+v, want %+v", got, want)
 		}
 	}
