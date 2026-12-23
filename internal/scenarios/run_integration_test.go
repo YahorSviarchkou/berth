@@ -51,7 +51,7 @@ func TestRunnerIntegration(t *testing.T) {
 		}
 		states, origins := make(map[string]string), make(map[string]origin)
 		for _, c := range cs {
-			if c.Labels["com.docker.compose.project"] == p.Name {
+			if docker.ContainerProject(c.Labels) == p.Name {
 				svc := c.Labels["com.docker.compose.service"]
 				states[svc] = c.State
 				origins[svc] = origin{c.Labels["com.docker.compose.project.working_dir"], c.Labels["com.docker.compose.project.config_files"]}

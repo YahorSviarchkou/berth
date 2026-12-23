@@ -167,7 +167,7 @@ func (l *Launcher) takenNames(ctx context.Context) (map[string]bool, error) {
 		return nil, err
 	}
 	for _, c := range cs {
-		if p := c.Labels[compose.LabelProject]; p != "" {
+		if p := docker.ContainerProject(c.Labels); p != "" {
 			names[p] = true
 		}
 	}
@@ -710,15 +710,12 @@ func checkSelection(name string, sel AppRemoval, res AppResources) error {
 }
 
 // appContainers are the containers of app a: its label and its project, on
-// a container compose created. The image carries both labels too, so a
+// a container compose created. The image can carry both labels too, so a
 // container someone ran from it has them without being the app's.
 func appContainers(cs []docker.Container, a apps.App) []docker.Container {
 	var out []docker.Container
 	for _, c := range cs {
-		if _, ok := c.Labels[compose.LabelOneoff]; !ok {
-			continue
-		}
-		if c.Labels[apps.Label] == a.ID && c.Labels[compose.LabelProject] == a.Name {
+		if c.Labels[apps.Label] == a.ID && docker.ContainerProject(c.Labels) == a.Name {
 			out = append(out, c)
 		}
 	}

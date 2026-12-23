@@ -112,7 +112,7 @@ func (f *fakeFiles) CheckSpec(context.Context, compose.Project, []byte) error {
 // appContainer is a container compose created in project, of app when
 // app is set.
 func appContainer(id, name, app, project, state string, ports ...docker.Port) docker.Container {
-	labels := map[string]string{compose.LabelProject: project, compose.LabelOneoff: "False"}
+	labels := map[string]string{docker.ProjectLabel: project, docker.OneoffLabel: "False"}
 	if app != "" {
 		labels[apps.Label] = app
 	}
@@ -424,7 +424,7 @@ func TestLauncherRemoveAppImageInUse(t *testing.T) {
 	user := appContainer("c5", "debug-1", "", "debug", "exited")
 	user.ImageID = "sha256:img"
 	// docker run of the app's image: the image's labels, not compose's.
-	run := docker.Container{ID: "c6", Name: "by-hand", State: "exited", ImageID: "sha256:img", Labels: map[string]string{apps.Label: web.ID, compose.LabelProject: "web"}}
+	run := docker.Container{ID: "c6", Name: "by-hand", State: "exited", ImageID: "sha256:img", Labels: map[string]string{apps.Label: web.ID, docker.ProjectLabel: "web"}}
 	d.containers = []docker.Container{app, user, run}
 	d.res = docker.ProjectResources{Containers: []docker.ProjectContainer{{ID: "c1", Name: "web-app-1"}, {ID: "c6", Name: "by-hand"}}}
 	d.images = map[string][2]string{"web-app": {"sha256:img", web.ID}}
