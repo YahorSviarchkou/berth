@@ -403,3 +403,37 @@ func TestRunnerUpAll(t *testing.T) {
 	r.Shutdown()
 	rec.wait(t)
 }
+
+// Whoever has to know what Berth does itself learns of a run before its
+// first command, and not at all of one that is refused.
+func TestOnStartComesFirst(t *testing.T) {
+	f := &fakeCompose{block: true, started: make(chan struct{})}
+	r, rec := newRunner(t, f)
+	var got []Run
+	r.OnStart = func(run Run) {
+		f.record("start " + run.Project)
+		got = append(got, run)
+	}
+	a := dockerApp(t, "notes")
+	run, err := r.RunApp(a, AppRun{Action: AppStop, Steps: func(ctx context.Context, _ func(string)) error {
+		f.record("stop")
+		return f.specRun(ctx)
+	}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-f.started
+	if _, err := r.UpAll(compose.Project{Name: "notes"}); err == nil {
+		t.Error("a second run of the project was let in")
+	}
+	r.Cancel(run.ID)
+	rec.wait(t)
+	if len(got) != 1 || got[0] != run {
+		t.Errorf("told of %+v, want %+v", got, run)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if want := []string{"start notes", "stop"}; !slices.Equal(f.calls, want) {
+		t.Errorf("order %v, want %v", f.calls, want)
+	}
+}

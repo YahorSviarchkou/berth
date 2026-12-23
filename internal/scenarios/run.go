@@ -76,6 +76,10 @@ type Runner struct {
 	onOutput func(Output)
 	onDone   func(Done)
 
+	// OnStart, when set before the first run, gets every run before it does
+	// anything; its Done follows.
+	OnStart func(Run)
+
 	// Unexported so tests can make batching deterministic.
 	flushEvery time.Duration
 	batchSize  int
@@ -234,6 +238,9 @@ func (r *Runner) start(run Run, steps func(ctx context.Context, line func(string
 	r.byProject[project] = a
 	r.wg.Add(1)
 	r.mu.Unlock()
+	if r.OnStart != nil {
+		r.OnStart(run)
+	}
 
 	go func() {
 		defer r.wg.Done()
