@@ -13,10 +13,34 @@ import (
 	"github.com/moby/moby/client"
 )
 
-// projectLabel holds the compose project of a container, network or volume.
-// Everything that carries it belongs to the project, orphans of services
-// removed from the compose file included.
-const projectLabel = "com.docker.compose.project"
+// ProjectLabel holds the compose project of a container, network, volume or
+// image. A network or volume that carries it belongs to the project; for a
+// container ask ContainerProject.
+const ProjectLabel = "com.docker.compose.project"
+
+// OneoffLabel is set by compose on the containers of services ("False") and
+// of docker compose run ("True"), never on an image, a network or a volume.
+const OneoffLabel = "com.docker.compose.oneoff"
+
+// ContainerProject returns the compose project a container with these
+// labels belongs to, orphans of services removed from the compose file
+// included, or "" for a standalone container.
+//
+// The project label alone does not tell: a container started with docker
+// run from an image compose built inherits the image's project and service
+// labels. OneoffLabel, whatever its value, says compose made the container.
+//
+// TODO(discuss): two kinds of container now count as standalone though they
+// were grouped before: the pre_start hook containers of Compose 5, which
+// have com.docker.compose.hook and no oneoff label and stay only when the
+// hook fails, and containers of other tools that set the project label
+// themselves. Should the hook label count as well?
+func ContainerProject(labels map[string]string) string {
+	if _, ok := labels[OneoffLabel]; !ok {
+		return ""
+	}
+	return labels[ProjectLabel]
+}
 
 // ProjectContainer is a container of a compose project.
 type ProjectContainer struct {
@@ -52,7 +76,7 @@ type ProjectResources struct {
 }
 
 // ProjectResources finds the containers, networks and candidate volumes of
-// the compose project by its label, so a project whose compose files are
+// the compose project by its labels, so a project whose compose files are
 // gone is found as well.
 func (s *Service) ProjectResources(ctx context.Context, project string) (ProjectResources, error) {
 	if project == "" {
@@ -62,7 +86,7 @@ func (s *Service) ProjectResources(ctx context.Context, project string) (Project
 	if err != nil {
 		return ProjectResources{}, err
 	}
-	byLabel := make(client.Filters).Add("label", projectLabel+"="+project)
+	byLabel := make(client.Filters).Add("label", ProjectLabel+"="+project)
 	nets, err := s.api.NetworkList(ctx, client.NetworkListOptions{Filters: byLabel})
 	if err != nil {
 		return ProjectResources{}, fmt.Errorf("list networks: %w", err)
@@ -82,7 +106,7 @@ func (s *Service) ProjectResources(ctx context.Context, project string) (Project
 	others := make(map[string][]string)
 	for _, c := range cs {
 		name := containerName(c.Names)
-		mine := c.Labels[projectLabel] == project
+		mine := ContainerProject(c.Labels) == project
 		var mounted []string
 		for _, m := range c.Mounts {
 			if m.Type != mount.TypeVolume || m.Name == "" {
@@ -103,13 +127,13 @@ func (s *Service) ProjectResources(ctx context.Context, project string) (Project
 	// The filters already match the label; checking it again keeps an
 	// Engine that ignores a filter from widening what gets deleted.
 	for _, n := range nets.Items {
-		if n.Labels[projectLabel] != project || isBuiltinNetwork(n.Name) {
+		if n.Labels[ProjectLabel] != project || isBuiltinNetwork(n.Name) {
 			continue
 		}
 		res.Networks = append(res.Networks, ProjectNetwork{ID: n.ID, Name: n.Name})
 	}
 	for _, v := range vols.Items {
-		if v.Labels[projectLabel] == project {
+		if v.Labels[ProjectLabel] == project {
 			candidates[v.Name] = true
 		}
 	}

@@ -15,27 +15,38 @@ import (
 )
 
 func projectLabels(p string) map[string]string {
-	return map[string]string{projectLabel: p}
+	return map[string]string{ProjectLabel: p}
+}
+
+// containerLabels are the labels of a container compose created in p.
+func containerLabels(p, oneoff string) map[string]string {
+	return map[string]string{ProjectLabel: p, OneoffLabel: oneoff}
 }
 
 func projectAPI() *listAPI {
 	return &listAPI{
 		containers: client.ContainerListResult{Items: []container.Summary{
-			{ID: "w1", Names: []string{"/shop-web-1"}, State: "running", Labels: projectLabels("shop"), Mounts: []container.MountPoint{
+			{ID: "w1", Names: []string{"/shop-web-1"}, State: "running", Labels: containerLabels("shop", "False"), Mounts: []container.MountPoint{
 				{Type: mount.TypeVolume, Name: "shop_data"},
 				{Type: mount.TypeVolume, Name: anon},
 				{Type: mount.TypeBind, Source: "/host"},
 			}},
 			// An orphan: its service is gone from the compose file.
-			{ID: "o1", Names: []string{"/shop-old-1"}, State: "exited", Labels: projectLabels("shop"), Mounts: []container.MountPoint{
+			{ID: "o1", Names: []string{"/shop-old-1"}, State: "exited", Labels: containerLabels("shop", "False"), Mounts: []container.MountPoint{
 				{Type: mount.TypeVolume, Name: "external"},
 			}},
-			{ID: "x1", Names: []string{"/blog-web-1"}, State: "running", Labels: projectLabels("blog"), Mounts: []container.MountPoint{
+			{ID: "x1", Names: []string{"/blog-web-1"}, State: "running", Labels: containerLabels("blog", "False"), Mounts: []container.MountPoint{
 				{Type: mount.TypeVolume, Name: "shop_data"},
 				{Type: mount.TypeVolume, Name: anon2},
 			}},
 			{ID: "s1", Names: []string{"/tool"}, State: "exited", Mounts: []container.MountPoint{
 				{Type: mount.TypeVolume, Name: anon},
+			}},
+			{ID: "r1", Names: []string{"/shop-web-run-1"}, State: "exited", Labels: containerLabels("shop", "True")},
+			// docker run of an image compose built: the image's labels only.
+			{ID: "h1", Names: []string{"/by-hand"}, State: "running", Labels: projectLabels("shop"), Mounts: []container.MountPoint{
+				{Type: mount.TypeVolume, Name: "shop_cache"},
+				{Type: mount.TypeVolume, Name: anon2},
 			}},
 		}},
 		networks: client.NetworkListResult{Items: []network.Summary{
@@ -53,6 +64,25 @@ func projectAPI() *listAPI {
 	}
 }
 
+func TestContainerProject(t *testing.T) {
+	tests := []struct {
+		name   string
+		labels map[string]string
+		want   string
+	}{
+		{"no labels", nil, ""},
+		{"service container", containerLabels("shop", "False"), "shop"},
+		{"compose run", containerLabels("shop", "True"), "shop"},
+		{"docker run of a compose-built image", projectLabels("shop"), ""},
+		{"oneoff label alone", map[string]string{OneoffLabel: "False"}, ""},
+	}
+	for _, tt := range tests {
+		if got := ContainerProject(tt.labels); got != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
+	}
+}
+
 func TestProjectResources(t *testing.T) {
 	api := projectAPI()
 	got, err := NewService(api).ProjectResources(context.Background(), "shop")
@@ -64,13 +94,14 @@ func TestProjectResources(t *testing.T) {
 		Containers: []ProjectContainer{
 			{ID: "o1", Name: "shop-old-1", State: "exited", Volumes: []string{"external"}},
 			{ID: "w1", Name: "shop-web-1", State: "running", Volumes: []string{"shop_data", anon}},
+			{ID: "r1", Name: "shop-web-run-1", State: "exited", Volumes: []string{}},
 		},
 		Networks: []ProjectNetwork{
 			{ID: "n2", Name: "shop_back"},
 			{ID: "n1", Name: "shop_default"},
 		},
 		Volumes: []ProjectVolume{
-			{Name: "shop_cache", UsedByOthers: []string{}},
+			{Name: "shop_cache", UsedByOthers: []string{"by-hand"}},
 			{Name: "shop_data", UsedByOthers: []string{"blog-web-1"}},
 			{Name: anon, Anonymous: true, UsedByOthers: []string{"tool"}},
 		},
@@ -78,7 +109,7 @@ func TestProjectResources(t *testing.T) {
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
-	byLabel := make(client.Filters).Add("label", projectLabel+"=shop")
+	byLabel := make(client.Filters).Add("label", ProjectLabel+"=shop")
 	if len(api.networkOpts) != 1 || !reflect.DeepEqual(api.networkOpts[0].Filters, byLabel) {
 		t.Errorf("network list options = %+v, want the project label filter", api.networkOpts)
 	}
