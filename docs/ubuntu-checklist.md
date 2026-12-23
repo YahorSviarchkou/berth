@@ -527,6 +527,20 @@ Needs a build with a version older than the newest release, for example
       stream only), and with Berth open on a container's Logs tab (more).
 - [ ] After showing the window again, the streams come back (logs follow,
       stats update).
+- [ ] Winter look (0.2.5): the logo wears a hat, and when the window opens
+      snow falls slowly in the header only, behind its text; within 20 s
+      every flake comes to rest where it is. With another window focused
+      the flakes stand still, and go on from there when Berth has the focus
+      again.
+- [ ] Its cost, as the CPU of `berth` and `WebKitWebProcess` in `top`, with
+      the Images screen open and nothing else going on. At rest, or without
+      the focus, it is about the same as with Winter look off (click the
+      version in the status bar). While the snow falls it is clearly
+      higher, and WebKitGTK may paint without a GPU: note that number (on
+      the Windows development machine, about 12 % of a core at 144 Hz).
+- [ ] The Winter look choice survives Quit Berth and a start. With GNOME's
+      Enable Animations off (Settings, Accessibility) the hat stays and no
+      snow shows.
 
 ## Open TODO(linux) items in the code
 
