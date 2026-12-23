@@ -9,7 +9,6 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
-	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/services/notifications"
@@ -70,9 +69,19 @@ func (platform) DownloadsDir() (string, error) {
 	return downloadsDir(string(out), home), nil
 }
 
-// TODO(linux): check on Ubuntu that the notification shows in GNOME.
-func (p platform) Notify(title, body string) error {
-	return p.notifier.send(title, body)
+func (platform) CanNotify() bool {
+	return true
+}
+
+func (p platform) OnNotificationClick(click func(id string)) {
+	p.notifier.click = click
+}
+
+// TODO(linux): check on Ubuntu that a second notification with the same ID
+// replaces the first in GNOME and shows its banner again, and that a click
+// on one comes back with its ID, also from the notification list.
+func (p platform) Notify(n Notification) error {
+	return p.notifier.send(n)
 }
 
 // notifier sends notifications through the Wails notifications service over
@@ -80,35 +89,47 @@ func (p platform) Notify(title, body string) error {
 // the first notification, since most runs never send one, and its D-Bus
 // connection then lives until the process exits.
 type notifier struct {
+	// click is set before the first send and only read after it.
+	click func(id string)
 	once  sync.Once
 	svc   *notifications.NotificationService
 	err   error
-	count atomic.Uint64
 }
 
-func (n *notifier) send(title, body string) error {
+func (n *notifier) send(msg Notification) error {
 	n.once.Do(func() {
 		svc := notifications.New()
 		if err := svc.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
 			n.err = fmt.Errorf("start notifications: %w", err)
 			return
 		}
+		svc.OnNotificationResponse(func(r notifications.NotificationResult) {
+			if n.click != nil && isClick(r) {
+				n.click(r.Response.ID)
+			}
+		})
 		n.svc = svc
 	})
 	if n.err != nil {
 		return n.err
 	}
 	err := n.svc.SendNotification(notifications.NotificationOptions{
-		// Each notification gets its own ID, so a new one never replaces an
-		// earlier one still on screen.
-		ID:    fmt.Sprintf("berth-%d", n.count.Add(1)),
-		Title: title,
-		Body:  body,
+		// Wails passes the notification it still tracks under this ID as
+		// replaces_id.
+		ID:    msg.ID,
+		Title: msg.Title,
+		Body:  msg.Body,
 	})
 	if err != nil {
 		return fmt.Errorf("send notification: %w", err)
 	}
 	return nil
+}
+
+// isClick tells a click on a notification from an error; Berth's
+// notifications have no other action.
+func isClick(r notifications.NotificationResult) bool {
+	return r.Error == nil && r.Response.ActionIdentifier == notifications.DefaultActionIdentifier
 }
 
 // openFolderCommand is the command line that shows path in the file

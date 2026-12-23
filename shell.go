@@ -122,8 +122,11 @@ func (s *shell) quit() {
 // notifyStillRunning tells the user that closing the window left Berth
 // running in the tray. Only Linux shows it.
 func (s *shell) notifyStillRunning() {
-	err := s.berth.desktop.Notify("Berth is still running",
-		"It lives in the tray now. Open it from the tray icon, or choose Quit there to exit.")
+	err := s.berth.desktop.Notify(desktop.Notification{
+		ID:    "still-running",
+		Title: "Berth is still running",
+		Body:  "It lives in the tray now. Open it from the tray icon, or choose Quit there to exit.",
+	})
 	if err != nil && !errors.Is(err, desktop.ErrUnsupported) {
 		log.Printf("notification: %v", err)
 	}
