@@ -64,6 +64,28 @@ func TestRunnerIntegration(t *testing.T) {
 		s, _ := containers()
 		return s
 	}
+	// The list can trail a stop or start that has already returned (seen on
+	// Docker 28 on CI), so each step waits a little for the states it wants
+	// and returns the last ones it saw. A service may be missing when the
+	// state wanted is "down"; "down" is any state but running.
+	waitStates := func(want map[string]string) map[string]string {
+		t.Helper()
+		deadline := time.Now().Add(5 * time.Second)
+		for {
+			got, ok := state(), true
+			for svc, w := range want {
+				if w == "down" {
+					ok = ok && got[svc] != "running"
+				} else {
+					ok = ok && got[svc] == w
+				}
+			}
+			if ok || time.Now().After(deadline) {
+				return got
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
 	dcIn := func(o origin, args ...string) {
 		full := []string{"compose", "--project-name=" + p.Name, "--project-directory=" + o.dir}
 		for _, f := range strings.Split(o.files, ",") {
@@ -178,7 +200,9 @@ func TestRunnerIntegration(t *testing.T) {
 	}
 	wait("Up")
 
-	got := state()
+	got := waitStates(map[string]string{
+		"worker": "running", "cache": "running", "web": "down", "app": "down", "logger": "down",
+	})
 	for svc, want := range map[string]string{"worker": "running", "cache": "running"} {
 		if got[svc] != want {
 			t.Errorf("%s is %q, want %s; all: %v", svc, got[svc], want, got)
@@ -198,7 +222,7 @@ func TestRunnerIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("Stop")
-	got = state()
+	got = waitStates(map[string]string{"worker": "exited", "cache": "running"})
 	if got["worker"] != "exited" || got["cache"] != "running" {
 		t.Errorf("after Stop: %v, want worker exited and cache still running", got)
 	}
@@ -209,7 +233,9 @@ func TestRunnerIntegration(t *testing.T) {
 		t.Fatal(err)
 	}
 	wait("Up all")
-	got = state()
+	got = waitStates(map[string]string{
+		"web": "running", "app": "running", "logger": "running", "cache": "running", "worker": "down",
+	})
 	for _, svc := range []string{"web", "app", "logger", "cache"} {
 		if got[svc] != "running" {
 			t.Errorf("%s is %q after Up all; all: %v", svc, got[svc], got)
