@@ -95,6 +95,11 @@ type Hub struct {
 	// called from the goroutine running Run.
 	Invalidate func(containerID string)
 
+	// Observe, when set before Run, gets every container event as it arrives,
+	// unbatched, after a possible Invalidate. It must not block. It is called
+	// from the goroutine running Run.
+	Observe func(events.Message)
+
 	// Unexported so tests can shorten them without widening NewHub.
 	backoffBase time.Duration
 	backoffMax  time.Duration
@@ -191,6 +196,9 @@ func (h *Hub) subscribe(ctx context.Context, b *batch, resync bool) (bool, error
 			markConnected()
 			if outdatesInspect(m) {
 				h.invalidate(m.Actor.ID)
+			}
+			if h.Observe != nil && m.Type == events.ContainerEventType {
+				h.Observe(m)
 			}
 			b.add(changeFor(m))
 		case err, ok := <-res.Err:

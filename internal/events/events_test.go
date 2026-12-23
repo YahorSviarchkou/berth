@@ -55,6 +55,7 @@ type harness struct {
 	changes chan Change
 	states  chan stateCall
 	stale   chan string
+	seen    chan events.Action
 	cancel  context.CancelFunc
 	done    chan struct{}
 }
@@ -68,6 +69,7 @@ func start(t *testing.T, window, confirmAfter time.Duration) *harness {
 		changes: make(chan Change, 64),
 		states:  make(chan stateCall, 64),
 		stale:   make(chan string, 64),
+		seen:    make(chan events.Action, 64),
 		done:    make(chan struct{}),
 	}
 	hub := NewHub(h.src, window,
@@ -77,6 +79,7 @@ func start(t *testing.T, window, confirmAfter time.Duration) *harness {
 	hub.backoffMax = 4 * time.Millisecond
 	hub.confirmAfter = confirmAfter
 	hub.Invalidate = func(id string) { h.stale <- id }
+	hub.Observe = func(m events.Message) { h.seen <- m.Action }
 
 	ctx, cancel := context.WithCancel(context.Background())
 	h.cancel = cancel
@@ -235,6 +238,32 @@ func TestHubIgnoresExecEvents(t *testing.T) {
 		}
 	}
 	h.noChange(t, 50*time.Millisecond)
+}
+
+func TestHubObservesContainers(t *testing.T) {
+	h := start(t, time.Hour, time.Hour)
+	s := h.connect(t)
+	for _, m := range []events.Message{
+		{Type: events.ContainerEventType, Action: events.ActionKill},
+		{Type: events.ImageEventType, Action: events.ActionPull},
+		{Type: events.ContainerEventType, Action: events.ActionDie},
+	} {
+		select {
+		case s.msgs <- m:
+		case <-time.After(waitTimeout):
+			t.Fatal("Hub did not read the event")
+		}
+	}
+	for _, want := range []events.Action{events.ActionKill, events.ActionDie} {
+		select {
+		case got := <-h.seen:
+			if got != want {
+				t.Fatalf("observed %q, want %q", got, want)
+			}
+		case <-time.After(waitTimeout):
+			t.Fatalf("%q was not observed", want)
+		}
+	}
 }
 
 func TestHubInvalidatesContainers(t *testing.T) {
