@@ -9,6 +9,7 @@ import { href, router } from './router.svelte'
 import { panelSize } from './runpanel.svelte'
 import { scenarios } from './scenarios.svelte'
 import { attempt, layout, toasts } from './ui.svelte'
+import { winter } from './winter.svelte'
 
 // Dot and text colour as the lists mark a failed and an unhealthy container
 // (stateTone in containers.ts).
@@ -45,6 +46,7 @@ class Notices {
       const n = added ? this.items.find((i) => i.id === added) : undefined
       if (n) this.tell(n, toast)
       if (n && this.panel) void this.seen()
+      if (n?.kind === Kind.KindRun && !n.problem) winter.celebrate()
     })
     Events.On(NoticesOpen, (ev) => {
       const n = this.items.find((i) => i.id === ev.data)
