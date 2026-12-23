@@ -131,7 +131,7 @@
   {@const tone = stateTone(d.state, issue)}
   <span class="pill {tone}" title={statusNote(d.state, d.exitCode, issue) || undefined}>
     <StatusDot {tone} size={7} />
-    <span
+    <span class:failed-text={issue === 'failed'}
       >{detailStatus(d.state, d.startedAt, d.finishedAt, d.exitCode, now)}{#if issue === 'unhealthy'}{' · unhealthy'}{:else if issue === 'failed'}<span
           class="sr-only">, failed</span
         >{/if}</span
@@ -351,7 +351,6 @@
 
   .pill.failed {
     background: var(--bg-danger);
-    color: var(--error-text);
   }
 
   .meta {

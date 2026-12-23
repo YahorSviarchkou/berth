@@ -144,6 +144,8 @@ button {
 
 /* A container that failed or is unhealthy; the words beside it say so too. */
 .failed-text {
+  /* Keeps its .sr-only note inside the scroller. */
+  position: relative;
   color: var(--error-text);
 }
 
