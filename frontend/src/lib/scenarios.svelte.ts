@@ -6,6 +6,7 @@ import type { Project, Service } from '../../bindings/github.com/YahorSviarchkou
 import type { Run, Scenario } from '../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
 import { composeProject, composeService, isRunning } from './containers'
 import { docker } from './docker.svelte'
+import { panelSize } from './runpanel.svelte'
 import { confirm, errorText, layout, toasts } from './ui.svelte'
 
 // Lines a run keeps; a long build prints thousands.
@@ -314,6 +315,7 @@ class Scenarios {
   show(id: string) {
     const prev = this.shown ? this.runs[this.shown] : undefined
     if (prev && prev.id !== id && prev.done) this.drop(prev.id)
+    if (this.shown !== id) panelSize.expanded = false
     this.shown = id
     this.panelCollapsed = false
   }
@@ -330,6 +332,7 @@ class Scenarios {
   closePanel() {
     const run = this.shown ? this.runs[this.shown] : undefined
     this.shown = null
+    panelSize.expanded = false
     if (run?.done) this.drop(run.id)
   }
 

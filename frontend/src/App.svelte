@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { untrack } from 'svelte'
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte'
   import DependencyGraph from './lib/components/DependencyGraph.svelte'
   import ErrorScreen from './lib/components/ErrorScreen.svelte'
@@ -17,6 +18,7 @@
   import { href, router } from './lib/router.svelte'
   import Spinner from './lib/components/Spinner.svelte'
   import { projects } from './lib/projects.svelte'
+  import { panelSize } from './lib/runpanel.svelte'
   import { runTitle, scenarios } from './lib/scenarios.svelte'
   import { layout } from './lib/ui.svelte'
   import { update } from './lib/update.svelte'
@@ -40,6 +42,22 @@
 
   // A run the panel does not show: the footer leads back to it.
   const hiddenRun = $derived(scenarios.hiddenRun)
+
+  // The run panel takes the whole room of the screen.
+  const covered = $derived(
+    !!scenarios.shown && !scenarios.panelCollapsed && panelSize.fills && !layout.logsFullScreen,
+  )
+
+  function uncover() {
+    if (covered) panelSize.restore()
+  }
+
+  // Going to a screen brings it into view. The links in the navigation call
+  // uncover too: the one of the current screen changes no route.
+  $effect(() => {
+    void route
+    untrack(uncover)
+  })
 
   const containerUsage = $derived(totalUsage(Object.values(docker.listStats)))
 
@@ -93,39 +111,43 @@
         <span>Berth</span>
       </div>
       <nav>
-        <a href={href.containers} class:active={section === 'containers'}>Containers</a>
-        <a href={href.images} class:active={section === 'images'}>Images</a>
-        <a href={href.volumes} class:active={section === 'volumes'}>Volumes</a>
-        <a href={href.projects} class:active={section === 'projects'}>Projects</a>
+        <a href={href.containers} class:active={section === 'containers'} onclick={uncover}>Containers</a>
+        <a href={href.images} class:active={section === 'images'} onclick={uncover}>Images</a>
+        <a href={href.volumes} class:active={section === 'volumes'} onclick={uncover}>Volumes</a>
+        <a href={href.projects} class:active={section === 'projects'} onclick={uncover}>Projects</a>
       </nav>
     </header>
   {/if}
 
-  <div class="content" data-scroller>
-    {#if docker.connection === 'down' && route.name === 'projects'}
-      <!-- Scenarios and apps live in Berth's own store: the screen lists them and says what waits for Docker. -->
-      <Projects />
-    {:else if docker.connection === 'down'}
-      <ErrorScreen error={docker.downError} onretry={() => docker.connect()} />
-    {:else if docker.connection === 'connected'}
-      {#if route.name === 'containers'}
-        <Containers />
-      {:else if route.name === 'container'}
-        {#key route.id}
-          <ContainerDetails id={route.id} tab={route.tab} />
-        {/key}
-      {:else if route.name === 'images'}
-        <Images />
-      {:else if route.name === 'volumes'}
-        <Volumes />
-      {:else if route.name === 'projects'}
+  <div class="main" bind:clientHeight={panelSize.room}>
+    <div class="content" data-scroller inert={covered}>
+      {#if docker.connection === 'down' && route.name === 'projects'}
+        <!-- Scenarios and apps live in Berth's own store: the screen lists them and says what waits for Docker. -->
         <Projects />
+      {:else if docker.connection === 'down'}
+        <ErrorScreen error={docker.downError} onretry={() => docker.connect()} />
+      {:else if docker.connection === 'connected'}
+        {#if route.name === 'containers'}
+          <Containers />
+        {:else if route.name === 'container'}
+          {#key route.id}
+            <ContainerDetails id={route.id} tab={route.tab} />
+          {/key}
+        {:else if route.name === 'images'}
+          <Images />
+        {:else if route.name === 'volumes'}
+          <Volumes />
+        {:else if route.name === 'projects'}
+          <Projects />
+        {/if}
       {/if}
+    </div>
+    {#if !layout.logsFullScreen}
+      <RunPanel />
     {/if}
   </div>
 
   {#if !layout.logsFullScreen}
-    <RunPanel />
     <footer>
       <span class="engine">
         {#if version}
@@ -274,6 +296,13 @@
   nav a.active {
     color: var(--text-strong);
     border-bottom-color: var(--accent);
+  }
+
+  .main {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
   }
 
   .content {
