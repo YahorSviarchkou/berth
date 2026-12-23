@@ -128,8 +128,9 @@ class Docker {
   volumeSizes = new VolumeSizes(() => this.visible)
 
   listStats: Record<string, Sample> = $state.raw({})
-  // When the last round of list stats arrived: the list's uptimes count on
-  // from its load to here, with no timer of their own.
+  // When the last round of list stats arrived, empty while nothing runs: the
+  // list's uptimes and exit ages count on from its load to here, with no
+  // timer of their own.
   listStatsAt = $state(0)
 
   containers: Container[] = $derived(this.groups.items.flatMap((g) => g.containers ?? []))
@@ -164,7 +165,7 @@ class Docker {
     Events.On(StatsList, (ev) => {
       const next = { ...this.listStats }
       for (const s of ev.data ?? []) next[s.id] = s
-      this.listStats = next
+      this.listStats = this.runningOnly(next)
       this.listStatsAt = Date.now()
     })
 
@@ -200,11 +201,16 @@ class Docker {
 
   async loadContainers() {
     await this.groups.load()
-    // Drop samples of containers that stopped or went away.
+    this.listStats = this.runningOnly(this.listStats)
+  }
+
+  // Drops samples of containers that stopped or went away; a round that was
+  // under way when one stopped can still bring its sample.
+  private runningOnly(samples: Record<string, Sample>): Record<string, Sample> {
     const running = new Set(this.containers.filter((c) => isRunning(c.state)).map((c) => c.id))
     const kept: Record<string, Sample> = {}
-    for (const [id, s] of Object.entries(this.listStats)) if (running.has(id)) kept[id] = s
-    this.listStats = kept
+    for (const [id, s] of Object.entries(samples)) if (running.has(id)) kept[id] = s
+    return kept
   }
 
   // Seconds from the last containers load to the last stats round.
