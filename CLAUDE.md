@@ -30,7 +30,7 @@ Planned layout; folders appear as the stages of the plan land.
 | `internal/compose` | Compose project paths from labels, Dockerfile paths from `build.context` and `build.dockerfile`, the `docker compose` CLI for scenarios, compose files opened with Open… and Dockerfile apps (spec on stdin) |
 | `internal/apps` | Dockerfile apps: parsing a Dockerfile (stages, `EXPOSE`, `ARG`), the run settings, the one-service compose spec and the equivalent `docker build && docker run` |
 | `internal/scenarios` | The store in the user's config folder (scenarios, which carry their compose project, and Dockerfile apps), the runner that runs them through the compose CLI, and the Launcher behind the Projects screen (Open…, saving, running and removing Dockerfile apps) |
-| `internal/notices` | The Notifications panel: runs that ended, containers that failed or became unhealthy, read from the events stream; batching, repeats, and whether each shows as a toast or a desktop notification |
+| `internal/notices` | The Notifications panel: runs that ended, containers that failed or became unhealthy, compose projects started or stopped outside Berth, read from the events stream; batching, repeats, and whether each shows as a toast or a desktop notification |
 | `internal/desktop` | Linux only: open a folder, open a terminal, desktop notifications, the Downloads folder, tray (`_linux.go`; `_other.go` stub for development builds) |
 | `frontend/` | Svelte + TypeScript + Vite UI (no SvelteKit), one route per screen of the design |
 | `.claude/` | Agent rules (`rules/`) and reference context (`context/`) |
