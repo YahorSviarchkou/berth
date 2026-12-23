@@ -427,15 +427,19 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
 
 Put another window in front of Berth for the desktop ones; each also adds
 an entry under the bell. Remove the containers afterwards with
-`docker rm -f note note2`.
+`docker rm -f note note2 note3`.
 
 - [ ] `docker run -d --name note alpine sh -c 'exit 1'`: after about two
       seconds a desktop notification "note failed (exit code 1)". A click
       on it brings Berth to the front, on the container's Logs. On Wayland
       GNOME may only say "Berth is ready": note it.
 - [ ] The same with Berth closed to the tray: the click shows the window.
-- [ ] `docker start note`: the entry becomes "note failed 2 times (exit code
-      1)" with no second notification.
+- [ ] `docker start note`: a new entry, and a second notification that
+      replaces the first one in GNOME's list.
+- [ ] `docker run -d --name note3 --restart always alpine sh -c 'sleep 5;
+      exit 1'`: one notification, and one entry that counts, "note3 failed 4
+      times (exit code 1)". After `docker stop note3` and `docker start
+      note3` its next failure is a new entry with a notification.
 - [ ] `docker run -d --name note2 --health-cmd false --health-interval 2s
       --health-retries 1 alpine sleep 600`: "note2 is unhealthy", once.
 - [ ] A container started with a small `--memory` that fills it: "… ran out
@@ -444,7 +448,8 @@ an entry under the bell. Remove the containers afterwards with
       notification, "<project>: 2 containers failed", their names in it.
 - [ ] A build or a scenario started in Berth, then another window in front:
       a notification when it is done and when it fails; a click opens its
-      output. A cancelled one gives none.
+      output. A cancelled one gives none, nor does a Stop or a Remove that
+      worked.
 - [ ] A second build of the same app replaces the notification of the first
       in GNOME's list, and its banner shows again.
 - [ ] A notification clicked later from GNOME's list still leads to its

@@ -168,15 +168,16 @@ the official Docker Go SDK.
 
 **Notifications**
 
-- The bell in the header opens what happened, newest first: a run started
-  in Berth ended, a container failed or ran out of memory, a container
-  became unhealthy. The badge counts the problems that are new since you
-  last looked.
+- The bell in the header opens what happened, newest first: a build or a
+  start from Berth is done, a run failed, a container failed or ran out of
+  memory, a container became unhealthy. The badge counts the problems that
+  are new since you last looked.
 - An entry leads to the container's logs, the project or the run's output.
 - Containers of one project that fail together are one entry, and a
-  container in a restart loop keeps one entry that counts ("failed 5
-  times"). A container you stop, and one that runs in your terminal
-  (`--rm`, `-it`, `docker compose run`), gives none.
+  container that Docker restarts in a loop keeps one entry that counts
+  ("failed 5 times"); one you start again yourself is reported anew. A
+  container you stop, and one that runs in your terminal (`--rm`, `-it`,
+  `docker compose run`), gives none.
 - While you look at another window, or Berth is in the tray, it also shows
   as a desktop notification, with names and exit codes only; a click opens
   it in Berth. The switch is in the panel, on by default. The entries are
