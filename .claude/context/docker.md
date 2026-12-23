@@ -12,7 +12,7 @@ What Berth reads from the Docker Engine API and how. Check the SDK docs before u
 | Stats | `GET /containers/{id}/stats` | `stream=false` returns after a second sample (about a second), so CPU % can use `precpu_stats`; do not use `one-shot`. The list refreshes running containers about every 5 s while the Containers screen is visible and the window is shown, with at most 4 containers in flight. The memory limit is in the answer (the machine's memory when the container has none), the CPU limit is not |
 | Logs | `GET /containers/{id}/logs` | `follow`, `tail`, `timestamps`; non-TTY output is multiplexed with 8-byte headers (`stdcopy`) |
 | Events | `GET /events` | Filter `type=container,image,volume`; one subscription for the app. `docker update` sends a container `update` event |
-| Images | `GET /images/json` | Empty `RepoDigests` usually means built locally (a local build that was pushed has a digest too). Dangling means untagged (`dangling=true`), whether or not a container uses it |
+| Images | `GET /images/json` | `identity=1` for the origin (Image store, below). With overlay2, empty `RepoDigests` usually means built locally (a local build that was pushed has a digest too). Dangling means untagged (`dangling=true`), whether or not a container uses it |
 | Volumes | `GET /volumes` (`VolumeList`) | Fast; "Used by" comes from the mounts in the containers list |
 | Volume sizes | `GET /system/df` (`DiskUsage`, volumes only) | Slow on large data: a separate call, only while the Volumes screen is open; a missing size is `-1` |
 | Prune | `POST /images/prune`, `POST /volumes/prune` | Image prune removes dangling images that no container uses; show what will go before calling |
@@ -22,7 +22,7 @@ What Berth reads from the Docker Engine API and how. Check the SDK docs before u
 
 | Label | Used for |
 |---|---|
-| `com.docker.compose.project` | Group containers by project; removing a project takes every network and named volume with this label, and every container of the project, orphans included. On a container it counts only together with `com.docker.compose.oneoff` (`docker.ContainerProject`): `docker run` of an image compose built inherits the project and service labels from the image, and such a container is standalone |
+| `com.docker.compose.project` | Group containers by project; removing a project takes every network and named volume with this label, and every container of the project, orphans included. On a container it counts only together with `com.docker.compose.oneoff` or `com.docker.compose.hook` (`docker.ContainerProject`): `docker run` of an image compose built inherits the project and service labels from the image, and such a container is standalone |
 | `com.docker.compose.project.working_dir` | Folder of the compose project |
 | `com.docker.compose.project.config_files` | Compose files, comma-separated; `-` for a project run from a spec on stdin (Dockerfile apps), which Berth skips |
 | `berth.app` | Set by Berth on a Dockerfile app's container and image: the app's ID in `scenarios.json`. The group's actions go by it, not by the compose files |
@@ -30,12 +30,19 @@ What Berth reads from the Docker Engine API and how. Check the SDK docs before u
 | `berth.app.dockerfile` | Set by Berth on a Dockerfile app's image (`build.labels`, and `--label` in the docker build command it shows): the Dockerfile's absolute host path. The spec comes on stdin, so there is no compose file to read the path from; the Images screen takes it from here and counts the image as built locally, whether or not it carries compose's own labels, which depends on the compose version (5.6.0 sets them, the one on the CI runner does not). Images built before Berth set it show the path as unknown. Left out of the `berth.app.settings` hash, so containers stamped before it stay current |
 | `com.docker.compose.service` | Service name; its `build.context` and `build.dockerfile` in the compose files give the Dockerfile path. Read from the image, or, when the compose version did not label the image it built, from the compose containers that run it; then the image counts as built by compose only when the service's Dockerfile path is found |
 | `com.docker.compose.depends_on` | The service's `depends_on` when compose created the container, for the dependency graph when `config` fails (below) |
-| `com.docker.compose.oneoff` | `False` on service containers, `True` on `docker compose run` ones, which stay in the project but not in the dependency graph; never on an image, network or volume. The `pre_start` hook containers of Compose 5 lack it (they have `com.docker.compose.hook`; seen in the v5.6.0 source) |
+| `com.docker.compose.oneoff` | `False` on service containers, `True` on `docker compose run` ones, which stay in the project but not in the dependency graph; never on an image, network or volume. |
+| `com.docker.compose.hook` | On the container of a `pre_start` hook (Compose 5), which stays only when the hook failed and has no `oneoff` and no path labels: it belongs to the project but, like `docker compose run`, does not speak for its service (`docker.IsReplica`) |
 | `org.opencontainers.image.source` | Image source when set by the build. Ranks below both ways of finding a compose build, because an image inherits it from its base image |
 
 ## Image store
 
-Docker Engine 29 uses the containerd image store by default on new installs; upgraded installs keep the `overlay2` graph driver. `docker info` shows which (`Storage Driver`, and `driver-type: io.containerd.snapshotter.v1` for containerd). With containerd, `system df` sizes can differ, and every tagged image has a repo digest, one built locally too (moby `daemon/containerd/image_list.go`), so `compose.ImageSource` reads local builds as `registry` there (open question in the code).
+Docker Engine 29 uses the containerd image store by default on new installs; upgraded installs keep the `overlay2` graph driver. `docker info` shows which (`Storage Driver`, and `driver-type: io.containerd.snapshotter.v1` for containerd). With containerd, `system df` sizes can differ, and image sizes count the compressed content too (`alpine:3.20` is 12.2 MB there, 7.8 MB with overlay2).
+
+Where an image came from (checked on 29.10.2 with containerd and 29.8.2 with overlay2):
+
+- containerd: every tagged image has a repo digest, one built locally too, so digests prove nothing. `GET /images/json?identity=1&manifests=1` (API 1.54, Engine 29.3) gives each image manifest an `Identity`: `Build` for a BuildKit build, `Pull` for the repositories it was pulled from or pushed to, without the registry's port and whatever it was tagged since. It has neither for `docker commit` and the classic builder. The list costs the same with and without it (about 60 ms for 73 images). `docker.Image.Origin` holds it, and `compose.ImageSource` takes an image that was built here or never pulled as no registry image.
+- overlay2: no manifests and no `Identity`, in the list or in inspect; a repo digest means pulled or pushed. Engines before API 1.54 with containerd give no origin in the list either, so local builds read as `registry` there.
+- containerd drops an untagged image from the list when a rebuild takes its tag, even while a container runs it.
 
 Root filesystem path (`docker.rootFS`, Files card):
 
