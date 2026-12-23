@@ -30,11 +30,17 @@ type fakeDocker struct {
 	answers map[string]client.ContainerInspectResult
 	errs    map[string]error
 	asked   []string
+	// policy is the restart policy of the containers without an answer.
+	policy container.RestartPolicyMode
 }
 
 func (f *fakeDocker) ContainerInspect(_ context.Context, id string, _ client.ContainerInspectOptions) (client.ContainerInspectResult, error) {
 	f.asked = append(f.asked, id)
-	return f.answers[id], f.errs[id]
+	res, ok := f.answers[id]
+	if !ok {
+		res.Container.HostConfig = &container.HostConfig{RestartPolicy: container.RestartPolicy{Name: f.policy}}
+	}
+	return res, f.errs[id]
 }
 
 type fakeDesktop struct {
@@ -221,6 +227,7 @@ func TestInspectDecides(t *testing.T) {
 
 func TestProjectFailsTogether(t *testing.T) {
 	run(t, func(t *testing.T, b *bench) {
+		b.docker.policy = container.RestartPolicyAlways
 		b.die("broker-1", 1, inProject("brokers")...)
 		time.Sleep(time.Second)
 		b.die("broker-2", 1, inProject("brokers")...)
@@ -246,6 +253,7 @@ func TestProjectFailsTogether(t *testing.T) {
 
 func TestRestartLoop(t *testing.T) {
 	run(t, func(t *testing.T, b *bench) {
+		b.docker.policy = container.RestartPolicyUnlessStopped
 		attempt := func(ran string) {
 			b.event("c", events.ActionStart)
 			b.event("c", events.ActionDie, "exitCode=1", "execDuration="+ran)
@@ -290,6 +298,74 @@ func TestRestartLoop(t *testing.T) {
 	})
 }
 
+// A failure after a start by hand is news at once: a new entry, counted on
+// the badge and shown again.
+func TestFailsAfterStartByHand(t *testing.T) {
+	stop := func(b *bench) {
+		b.event("c", events.ActionKill, "signal=15")
+		b.event("c", events.ActionStop)
+		b.die("c", 1)
+	}
+	fail := func(b *bench) { b.event("c", events.ActionStart); b.die("c", 1) }
+	const once, twice = "c failed (exit code 1)", "c failed 2 times (exit code 1)"
+	tests := []struct {
+		name   string
+		policy container.RestartPolicyMode
+		do     func(b *bench)
+		want   []string
+		news   int
+	}{
+		{"docker start, no policy", "no", fail, []string{once, once}, 2},
+		{"docker start, policy left empty", "", fail, []string{once, once}, 2},
+		{"docker restart, no policy", "no", func(b *bench) { b.event("c", events.ActionStart); stop(b); fail(b) }, []string{once, once}, 2},
+		{"docker restart, policy", "always", func(b *bench) { b.event("c", events.ActionStart); stop(b); fail(b) }, []string{once, once}, 2},
+		{"the policy restarts it", "always", fail, []string{twice}, 1},
+		{"on-failure used up, docker start", "on-failure", fail, []string{twice}, 1},
+		{"loop stopped while it runs, docker start", "always",
+			func(b *bench) {
+				fail(b)
+				settle()
+				b.event("c", events.ActionStart)
+				stop(b)
+				time.Sleep(time.Hour)
+				fail(b)
+			},
+			[]string{once, twice}, 2},
+		{"loop stopped between attempts, docker start", "always",
+			func(b *bench) { fail(b); settle(); b.event("c", events.ActionStop); fail(b) },
+			[]string{once, twice}, 2},
+		{"the loop goes on after the start by hand", "always",
+			func(b *bench) { b.event("c", events.ActionStop); fail(b); settle(); fail(b) },
+			[]string{twice, once}, 2},
+		{"docker update takes the policy away", "always", func(b *bench) {
+			b.docker.policy = "no"
+			b.event("c", events.ActionUpdate)
+			fail(b)
+		}, []string{once, once}, 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			run(t, func(t *testing.T, b *bench) {
+				b.docker.policy = tt.policy
+				b.die("c", 1)
+				settle()
+				tt.do(b)
+				settle()
+				b.want(t, tt.want...)
+				if b.added() != tt.news || len(b.desktop.sent) != tt.news || b.State().Unread != tt.news {
+					t.Errorf("%d news, %d notifications, %d unread; want %d of each",
+						b.added(), len(b.desktop.sent), b.State().Unread, tt.news)
+				}
+				for _, n := range b.desktop.sent {
+					if n.ID != b.desktop.sent[0].ID {
+						t.Errorf("notification %q does not replace %q", n.ID, b.desktop.sent[0].ID)
+					}
+				}
+			})
+		})
+	}
+}
+
 func TestUnhealthyOnceUntilHealthy(t *testing.T) {
 	run(t, func(t *testing.T, b *bench) {
 		sick := func(id string, attrs ...string) { b.event(id, events.ActionHealthStatusUnhealthy, attrs...) }
@@ -332,6 +408,9 @@ func TestRuns(t *testing.T) {
 		{scenarios.Run{Name: "notes-app", Project: "notes-app", Action: scenarios.AppBuild}, "", "notes-app: image built"},
 		{scenarios.Run{Name: "notes-app", Project: "notes-app", Action: scenarios.AppBuild}, secret, "notes-app: image build failed"},
 		{scenarios.Run{Name: "notes-app", Project: "notes-app", Action: scenarios.AppUp}, secret, "notes-app: Build & Run failed"},
+		{scenarios.Run{Name: "notes-app", Project: "notes-app", Action: scenarios.AppStart}, "", "notes-app: started"},
+		{scenarios.Run{Name: "auth only", Project: "shop", Action: "stop"}, secret, "shop: auth only failed to stop"},
+		{scenarios.Run{Name: "notes-app", Project: "notes-app", Action: scenarios.AppRemove}, secret, "notes-app: failed to remove"},
 		{scenarios.Run{Name: strings.Repeat("é", 50), Project: "p", Action: "up"}, "", "p: " + strings.Repeat("é", 39) + "… is up"},
 	}
 	for _, tt := range tests {
@@ -355,9 +434,12 @@ func TestRuns(t *testing.T) {
 	}
 	run(t, func(t *testing.T, b *bench) {
 		b.RunEnded(scenarios.Done{RunID: "1", Error: scenarios.ErrCancelled.Error()})
+		for _, action := range []string{"stop", scenarios.AppStop, scenarios.AppRemove} {
+			b.RunEnded(scenarios.Done{RunID: "2", Run: scenarios.Run{ID: "2", Project: "shop", Action: action}})
+		}
 		synctest.Wait()
-		if len(b.updates) != 0 || len(b.State().Items) != 0 {
-			t.Error("a cancelled run gave a notice")
+		if len(b.updates) != 0 || len(b.desktop.sent) != 0 || len(b.State().Items) != 0 {
+			t.Errorf("a cancelled run, a stop or a removal gave a notice: %q", b.texts())
 		}
 	})
 }

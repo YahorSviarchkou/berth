@@ -18,14 +18,18 @@ const (
 	// into one entry. It opens with the first of them and is not extended,
 	// so a restart loop cannot hold a report back.
 	batchWindow = 2 * time.Second
-	// recoveredAfter is how long a container must have run for its next
-	// failure to be news again. It is longer than Docker's longest wait
-	// between restarts (a minute) and than the usual start-up timeouts
-	// (30 to 60 s), so a container that dies each time it gives up on its
-	// database stays one entry; Docker's own measure, 10 s, would not do.
+	// recoveredAfter is how long a container that Docker restarts by itself
+	// must have run for its next failure to be news again. It is longer than
+	// Docker's longest wait between restarts (a minute) and than the usual
+	// start-up timeouts (30 to 60 s), so a container that dies each time it
+	// gives up on its database stays one entry; Docker's own measure, 10 s,
+	// would not do.
 	//
-	// TODO(discuss): it also keeps a failure quiet that follows a start or a
-	// restart by hand; the owner may want those to be news at once.
+	// After a start by hand the next failure is news at once. Docker does
+	// not say who started a container; somebody did when it has no restart
+	// policy, or when its last exit was on request, which ends a policy's
+	// restarts. A start by hand after on-failure used up its retries looks
+	// like one more retry, so that failure stays quiet.
 	recoveredAfter = 5 * time.Minute
 	// stopGrace bounds how long a signal sent to a container explains its
 	// exit: one that ignores the signal and fails days later has failed.
@@ -80,17 +84,37 @@ type watched struct {
 	// it started; oom says it ran out of memory since then.
 	stopAt time.Time
 	oom    bool
+	// stopped says that it was stopped on request, so the next start is by
+	// hand.
+	stopped bool
 	// unhealthy holds from an unhealthy event to the next healthy one.
 	unhealthy bool
 
-	// failures counts since the container last ran well, failedAt is the
-	// last of them, and entry the entry that reports them, empty before.
+	// failures counts since the container last ran well or was started by
+	// hand, failedAt is the last of them, and entry the entry that reports
+	// them, empty before.
 	failures int
 	failedAt time.Time
 	entry    string
 
-	// checked and ignored hold the answer of the one inspect.
-	checked, ignored bool
+	// checked says that the container was inspected, and kind what that
+	// told.
+	checked bool
+	kind    containerKind
+}
+
+// containerKind is what the inspect of a container decides.
+type containerKind struct {
+	// ignored gives it no notice: it is gone, or in the user's terminal.
+	ignored bool
+	// restarts says that Docker starts it again by itself.
+	restarts bool
+}
+
+// startedByHand reports whether every start of the container is by hand:
+// it is known to have no restart policy.
+func (w *watched) startedByHand() bool {
+	return w.checked && !w.kind.restarts
 }
 
 // batchKey names what one entry gathers: containers of a project, or one
@@ -141,7 +165,8 @@ func (s *Service) Handle(m events.Message) {
 			s.watchLocked(id).stopAt = now
 		}
 	case events.ActionStop:
-		s.watchLocked(id).stopAt = now
+		w = s.watchLocked(id)
+		w.stopAt, w.stopped = now, true
 		// Its die came first: that was no failure.
 		s.dropLocked(id, KindFailed)
 	case events.ActionOOM:
@@ -149,6 +174,17 @@ func (s *Service) Handle(m events.Message) {
 	case events.ActionStart:
 		if w != nil {
 			w.stopAt, w.oom = time.Time{}, false
+			if w.stopped {
+				w.stopped, w.failures, w.entry = false, 0, ""
+				// Whoever started it again has dealt with what is not
+				// reported yet.
+				s.dropLocked(id, KindFailed)
+			}
+		}
+	case events.ActionUpdate:
+		// docker update --restart changes the policy.
+		if w != nil {
+			w.checked = false
 		}
 	case events.ActionDie:
 		s.dieLocked(m, now)
@@ -178,7 +214,7 @@ func (s *Service) Missed() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, w := range s.containers {
-		w.stopAt, w.oom = time.Time{}, false
+		w.stopAt, w.oom, w.stopped = time.Time{}, false, false
 	}
 }
 
@@ -201,6 +237,7 @@ func (s *Service) dieLocked(m events.Message, now time.Time) {
 	if w := s.containers[id]; w != nil {
 		stopping, oom = w.stopping(now), w.oom
 		w.stopAt, w.oom = time.Time{}, false
+		w.stopped = w.stopped || stopping
 	}
 	code, err := strconv.Atoi(m.Actor.Attributes["exitCode"])
 	if err != nil || stopping || !failed(code, oom) {
@@ -292,12 +329,12 @@ func (s *Service) reportBatches(ctx context.Context) {
 		}
 		s.mu.Unlock()
 
-		ignored := s.inspect(ctx, ask)
+		kinds := s.inspect(ctx, ask)
 
 		s.mu.Lock()
-		for id, ig := range ignored {
+		for id, kind := range kinds {
 			if w := s.containers[id]; w != nil {
-				w.checked, w.ignored = true, ig
+				w.checked, w.kind = true, kind
 			}
 		}
 		updated := s.recordLocked(b, time.Now())
@@ -309,29 +346,36 @@ func (s *Service) reportBatches(ctx context.Context) {
 	}
 }
 
-// inspect asks Docker once about each container and returns which ones to
-// ignore: those that are gone, and those the user has in a terminal, started
-// with --rm or with -it. A container Docker does not answer for in time is
-// left out, and so reported: it did fail.
-func (s *Service) inspect(ctx context.Context, ids []string) map[string]bool {
+// inspect asks Docker once about each container. To ignore are those that
+// are gone, and those the user has in a terminal, started with --rm or with
+// -it. A container Docker does not answer for in time is left out, and so
+// reported: it did fail.
+func (s *Service) inspect(ctx context.Context, ids []string) map[string]containerKind {
 	if s.docker == nil || len(ids) == 0 {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, inspectTimeout)
 	defer cancel()
-	ignored := make(map[string]bool, len(ids))
+	kinds := make(map[string]containerKind, len(ids))
 	for _, id := range ids {
 		res, err := s.docker.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 		if err != nil {
 			if errdefs.IsNotFound(err) {
-				ignored[id] = true
+				kinds[id] = containerKind{ignored: true}
 			}
 			continue
 		}
-		hc, cfg := res.Container.HostConfig, res.Container.Config
-		ignored[id] = hc != nil && hc.AutoRemove || cfg != nil && cfg.Tty && cfg.OpenStdin
+		var kind containerKind
+		if hc := res.Container.HostConfig; hc != nil {
+			kind.ignored = hc.AutoRemove
+			kind.restarts = !hc.RestartPolicy.IsNone()
+		}
+		if cfg := res.Container.Config; cfg != nil && cfg.Tty && cfg.OpenStdin {
+			kind.ignored = true
+		}
+		kinds[id] = kind
 	}
-	return ignored
+	return kinds
 }
 
 // recordLocked puts the containers of b into entries: a container that is
@@ -343,8 +387,12 @@ func (s *Service) recordLocked(b *batch, now time.Time) bool {
 	for _, m := range b.members {
 		w := s.containers[m.id]
 		// Removed while Docker was asked about it.
-		if w == nil || b.kind == KindFailed && w.ignored {
+		if w == nil || b.kind == KindFailed && w.kind.ignored {
 			continue
+		}
+		// Its policy was not known, or was another, when it was reported.
+		if b.kind == KindFailed && w.entry != "" && w.startedByHand() {
+			w.entry, m.failures = "", 1
 		}
 		switch {
 		case b.kind != KindFailed || w.entry == "":
@@ -382,7 +430,12 @@ func (s *Service) reportLocked(b *batch, members []member, now time.Time, quiet 
 	s.addLocked(e, now, quiet)
 	if b.kind == KindFailed {
 		for _, m := range members {
-			s.containers[m.id].entry = e.ID
+			w := s.containers[m.id]
+			w.entry = e.ID
+			// The next failure follows a start by hand: it starts anew.
+			if w.startedByHand() {
+				w.entry, w.failures = "", 0
+			}
 		}
 	}
 }

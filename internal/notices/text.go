@@ -11,13 +11,15 @@ import (
 // maxName cuts scenario names, which the user can make as long as they like.
 const maxName = 40
 
-// RunEnded takes the end of a run started in Berth. A cancelled one is no
-// news: the user did it.
+// RunEnded takes the end of a run started in Berth. A cancelled one, and a
+// stop or a removal that worked, are no news: the user asked for it, and the
+// frontend confirms it with a toast (settle in scenarios.svelte.ts, which
+// goes by the same actions).
 func (s *Service) RunEnded(d scenarios.Done) {
-	if d.Error == scenarios.ErrCancelled.Error() {
+	run := d.Run
+	if d.Error == scenarios.ErrCancelled.Error() || d.Error == "" && takesDown(run.Action) {
 		return
 	}
-	run := d.Run
 	e := &entry{
 		Notice: Notice{
 			Kind:    KindRun,
@@ -36,10 +38,18 @@ func (s *Service) RunEnded(d scenarios.Done) {
 	s.poke()
 }
 
+// takesDown reports whether a run of action stops or removes, rather than
+// builds or brings up.
+func takesDown(action string) bool {
+	switch action {
+	case "stop", scenarios.AppStop, scenarios.AppRemove:
+		return true
+	}
+	return false
+}
+
 // runText says how a run ended, without its error, which can quote output.
-//
-// TODO(discuss): every run gives a notice, a finished Stop, Start and
-// Remove included; the owner may want only those that build or bring up.
+// takesDown actions only get here when they failed.
 func runText(run scenarios.Run, failed bool) string {
 	name := run.Name
 	if r := []rune(name); len(r) > maxName {
@@ -50,7 +60,7 @@ func runText(run scenarios.Run, failed bool) string {
 	case "up":
 		done, bad = name+" is up", name+" failed to come up"
 	case "stop":
-		done, bad = name+" stopped", name+" failed to stop"
+		bad = name + " failed to stop"
 	case "up-all":
 		done, bad = "project is up", "Up all failed"
 	case scenarios.AppUp:
@@ -62,9 +72,9 @@ func runText(run scenarios.Run, failed bool) string {
 	case scenarios.AppRunImage, scenarios.AppStart:
 		done, bad = "started", "failed to start"
 	case scenarios.AppStop:
-		done, bad = "stopped", "failed to stop"
+		bad = "failed to stop"
 	case scenarios.AppRemove:
-		done, bad = "removed", "failed to remove"
+		bad = "failed to remove"
 	default:
 		done, bad = "done", "failed"
 	}
