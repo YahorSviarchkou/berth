@@ -527,20 +527,29 @@ Needs a build with a version older than the newest release, for example
       stream only), and with Berth open on a container's Logs tab (more).
 - [ ] After showing the window again, the streams come back (logs follow,
       stats update).
-- [ ] Winter look (0.2.5): the logo wears a hat, and when the window opens
-      snow falls slowly in the header only, behind its text; within 20 s
-      every flake comes to rest where it is. With another window focused
-      the flakes stand still, and go on from there when Berth has the focus
-      again.
+- [ ] Winter look (0.2.5): the logo wears a hat, and drifts and a small
+      tree stand in the header between the navigation and the bell. At the
+      start snow falls for about 10 s and piles up. It falls again after
+      the window was hidden for more than 30 minutes, not after a short
+      time, and after a click on the hat.
+- [ ] A click on the tree shakes its snow off. Dragging over a drift
+      pushes the snow aside; the heap then slides to a gentle slope.
+      Nothing covers the navigation, the bell or its panel.
+- [ ] Two or three strokes that push the snow to one spot make a snowman; a
+      click on it makes it fall apart, and another can be built.
+- [ ] Dragging quickly to and fro over a wide part of the drifts throws the
+      snow up, and it falls again; slow or one-way strokes never do.
+- [ ] A scenario or an app started in Berth that comes up makes the lights
+      on the tree twinkle for about 3 s; with another window focused they
+      wait for the focus. Stop, Remove and failures do not.
 - [ ] Its cost, as the CPU of `berth` and `WebKitWebProcess` in `top`, with
       the Images screen open and nothing else going on. At rest, or without
-      the focus, it is about the same as with Winter look off (click the
-      version in the status bar). While the snow falls it is clearly
-      higher, and WebKitGTK may paint without a GPU: note that number (on
-      the Windows development machine, about 12 % of a core at 144 Hz).
+      the focus, it is the same as with Winter look off (click the version
+      in the status bar). While something moves it is higher, and
+      WebKitGTK may paint without a GPU: note the number during a shower.
 - [ ] The Winter look choice survives Quit Berth and a start. With GNOME's
-      Enable Animations off (Settings, Accessibility) the hat stays and no
-      snow shows.
+      Enable Animations off (Settings, Accessibility) no snow falls and
+      nothing twinkles, and dragging still moves the snow.
 
 ## Open TODO(linux) items in the code
 
