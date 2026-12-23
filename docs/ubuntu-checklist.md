@@ -84,8 +84,8 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
       `up -d` command above.
 - [ ] Remove stopped asks first and lists what it will remove.
 - [ ] Action colours: Start, Start all, Up and Up all have green icons at
-      rest; Stop and Stop all turn amber and every trash button red on hover
-      and on Tab focus; while a row is busy, or Docker is stopped, those
+      rest; Restart (the row and the details screen) turns blue, Stop and
+      Stop all amber and every trash button red on hover and on Tab focus; while a row is busy, or Docker is stopped, those
       buttons are grey like any disabled control. A green icon never sits
       on a running row: a running container shows Restart and Stop, a
       running group Stop all. On Projects, the berth-dev card with every
@@ -102,6 +102,23 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
       opens, the focus is on `seed`, and the menu says Hide stopped again.
       With every container stopped, only the one row is left and Start all
       starts them all.
+- [ ] Failed and unhealthy: `docker run -d --name berth-dev-fail
+      alpine:3.20 sh -c 'exit 1'` shows a hollow red dot and `Exited (1) ·
+      just now` in red; `docker run -d --name berth-dev-sick --health-cmd
+      false --health-interval 2s --health-retries 1 alpine:3.20 sleep 600`
+      turns to `Running · … · unhealthy` in amber within a few seconds, with
+      no reload; the header of Standalone counts both. The details screens
+      say the same in the same colours. `docker stop berth-dev-sick` ends as
+      `Exited (137)` in grey, with a tooltip that explains it. Remove them
+      with `docker rm -f berth-dev-fail berth-dev-sick`.
+- [ ] With the list left open and at least one container running, "just now"
+      of a stopped container turns to "1 minute ago", "2 minutes ago" by
+      itself.
+- [ ] `docker run -d --name berth-dev-loose berth-dev-app` (an image compose
+      built) shows under Standalone, not in `berth-dev`; Remove… of
+      `berth-dev` does not list it (cancel the dialog), and its details
+      screen names no project. Remove it with `docker rm -f
+      berth-dev-loose`.
 - [ ] CPU and memory fill in for running containers; the port link for
       `web` opens `http://localhost:18080` in the browser.
 - [ ] CPU reads `0.4% / 1600%` (cores of the machine x 100). Start

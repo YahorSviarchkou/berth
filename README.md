@@ -42,6 +42,10 @@ the official Docker Go SDK.
   it is recreated, or Restart to apply the new settings after run
   settings were saved without a run), Edit run settings… and Remove….
 - Start, stop, restart and remove each container; Remove stopped for the list.
+- A container that ended with an error shows its exit code in red, and one
+  whose health check fails is marked "unhealthy" in amber; the project's
+  header counts both. The codes an ordinary stop leaves (130, 137, 143)
+  stay grey.
 - Filter by state (all, running, stopped) and search by name, image or port.
 - CPU and memory per container while the list is on screen. CPU is a
   percentage of one core next to the most the container can use: its own
@@ -164,15 +168,16 @@ the official Docker Go SDK.
 
 - Closing the window keeps Berth in the tray; the first close says so in a
   notification.
-- The tray tooltip counts running and stopped containers; the menu has Open
-  Berth and Quit Berth.
+- The tray tooltip counts running and stopped containers; the menu has
+  Check for updates…, Open Berth and Quit Berth.
 - While the window is hidden, only the Docker events stream stays open.
 
 Destructive actions always ask first and say what will be deleted.
 
 ## Requirements
 
-- Ubuntu 22.04 (GNOME). Berth uses WebKit2GTK 4.1 through Wails' GTK3 build.
+- Ubuntu 22.04 (GNOME) is the target; 24.04 works too. Berth uses
+  WebKit2GTK 4.1 through Wails' GTK3 build.
 - Docker Engine (`docker-ce`) running locally.
 - Your user in the `docker` group: `sudo usermod -aG docker $USER`, then log
   out and back in.
@@ -188,7 +193,8 @@ Destructive actions always ask first and say what will be deleted.
 
 Download a release from the
 [Releases](https://github.com/YahorSviarchkou/berth/releases) page. Each
-release has two packages, both for Ubuntu 22.04 on amd64, and an
+release has two packages, both for Ubuntu 22.04 on amd64 (24.04 works
+too), and a
 [Windows build for developers](#windows-for-developers):
 
 | File | Installs |
