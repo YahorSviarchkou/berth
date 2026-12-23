@@ -191,7 +191,7 @@
   <div class="notes">
     <p>
       Source: an image with a registry digest was pulled from that registry. An image with none was built on this machine; its
-      Dockerfile is known when it was built by compose or carries an OCI source label.
+      Dockerfile is known when it was built by compose or as a Dockerfile app, or carries an OCI source label.
     </p>
     <p>An image used by a container, even an exited one, can be removed only after that container is removed.</p>
   </div>
