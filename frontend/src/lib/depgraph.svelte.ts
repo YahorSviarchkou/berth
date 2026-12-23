@@ -1,12 +1,11 @@
 import type { GraphEdge, Project } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
 import type { Container } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
+import { exitCodeOf, healthOf, issueOf, type Health } from './containers'
 
 // Conditions as compose names them; mirrors the constants in internal/compose.
 export const conditionStarted = 'service_started'
 export const conditionHealthy = 'service_healthy'
 export const conditionCompleted = 'service_completed_successfully'
-
-export type Health = 'healthy' | 'unhealthy' | 'starting' | null
 
 // What a service shows in the graph, from its container in the live list.
 export type Phase =
@@ -18,8 +17,8 @@ export type Phase =
   | 'healthy'
   | 'unhealthy'
   | 'completed' // a one-shot dependency that exited 0
-  | 'exited' // exited 0, or paused, removing: not a failure
-  | 'failed' // exited with a code other than 0, or dead
+  | 'exited' // exited 0 or by a stop, or paused, removing: not a failure
+  | 'failed' // failed as in the containers list, or a one-shot that did not exit 0
 
 export type Live = {
   container: Container | null
@@ -28,20 +27,6 @@ export type Live = {
   phase: Phase
   health: Health
   exitCode: number | null
-}
-
-// Docker puts health in the status text: "Up 5 seconds (health: starting)".
-// The list has no other field for it on every Engine version Berth supports.
-export function healthOf(status: string): Health {
-  const m = /\((healthy|unhealthy|health: starting)\)/.exec(status)
-  if (!m) return null
-  return m[1] === 'health: starting' ? 'starting' : (m[1] as Health)
-}
-
-// "Exited (137) 5 minutes ago" → 137.
-export function exitCodeOf(status: string): number | null {
-  const m = /^Exited \((-?\d+)\)/.exec(status)
-  return m ? Number(m[1]) : null
 }
 
 // oneShot says other services wait for this one to complete.
@@ -61,7 +46,8 @@ export function phaseOf(c: Container | null, oneShot: boolean): Phase {
     }
     case 'exited': {
       const code = exitCodeOf(c.status)
-      if (code !== null && code !== 0) return 'failed'
+      // Services that wait for a one-shot take any code but 0 as a failure.
+      if (issueOf(c.state, code, null) === 'failed' || (oneShot && code)) return 'failed'
       return oneShot ? 'completed' : 'exited'
     }
     case 'dead':

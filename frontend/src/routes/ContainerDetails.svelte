@@ -10,7 +10,7 @@
   import Sparkline from '../lib/components/Sparkline.svelte'
   import Spinner from '../lib/components/Spinner.svelte'
   import StatusDot from '../lib/components/StatusDot.svelte'
-  import { detailStatus, isStopped, publishedPorts, stateTone } from '../lib/containers'
+  import { detailStatus, healthOf, issueOf, isStopped, publishedPorts, stateTone, statusNote } from '../lib/containers'
   import { docker, serial } from '../lib/docker.svelte'
   import { abbreviateHome, formatBytes, formatPercent, shortId } from '../lib/format'
   import { href, router, type Tab } from '../lib/router.svelte'
@@ -77,6 +77,10 @@
     }
   })
 
+  // The details from Go carry no health; the container's entry in the list does.
+  const health = $derived(healthOf(docker.containers.find((c) => sameContainer(c.id))?.status ?? ''))
+  const issue = $derived(detail ? issueOf(detail.state, detail.exitCode, health) : null)
+
   const running = $derived(detail ? !isStopped(detail.state) : false)
   const project = $derived(detail?.labels?.['com.docker.compose.project'] ?? '')
   const composeFiles = $derived(
@@ -114,6 +118,18 @@
   }
 </script>
 
+{#snippet statusPill(d: ContainerDetail)}
+  {@const tone = stateTone(d.state, issue)}
+  <span class="pill {tone}" title={statusNote(d.state, d.exitCode, issue) || undefined}>
+    <StatusDot {tone} size={7} />
+    <span
+      >{detailStatus(d.state, d.startedAt, d.finishedAt, d.exitCode, now)}{#if issue === 'unhealthy'}{' · unhealthy'}{:else if issue === 'failed'}<span
+          class="sr-only">, failed</span
+        >{/if}</span
+    >
+  </span>
+{/snippet}
+
 {#snippet nearNote(near: boolean)}{#if near}<span class="sr-only">, near its limit</span>{/if}{/snippet}
 
 <div class="details">
@@ -133,10 +149,7 @@
           <div class="titles">
             <div class="title-line">
               <h1>{detail.name}</h1>
-              <span class="pill {stateTone(detail.state)}">
-                <StatusDot tone={stateTone(detail.state)} size={7} />
-                {detailStatus(detail.state, detail.startedAt, detail.finishedAt, detail.exitCode, now)}
-              </span>
+              {@render statusPill(detail)}
             </div>
             <div class="meta">
               <span>Image <span class="mono value">{detail.image}</span></span>
@@ -224,10 +237,7 @@
 
     {#snippet heading()}
       <span class="compact-name">{d.name}</span>
-      <span class="pill {stateTone(d.state)}">
-        <StatusDot tone={stateTone(d.state)} size={7} />
-        {detailStatus(d.state, d.startedAt, d.finishedAt, d.exitCode, now)}
-      </span>
+      {@render statusPill(d)}
     {/snippet}
 
     <div class="panel" class:full={layout.logsFullScreen}>
@@ -328,6 +338,11 @@
   .pill.busy {
     background: var(--badge-amber-bg);
     color: var(--badge-amber);
+  }
+
+  .pill.failed {
+    background: var(--bg-danger);
+    color: var(--error-text);
   }
 
   .meta {

@@ -16,7 +16,16 @@
   import SearchBox from '../lib/components/SearchBox.svelte'
   import StatusDot from '../lib/components/StatusDot.svelte'
   import VirtualRows from '../lib/components/VirtualRows.svelte'
-  import { isRunning, isStopped, listStatus, publishedPorts, stateTone } from '../lib/containers'
+  import {
+    countIssues,
+    isRunning,
+    isStopped,
+    listIssue,
+    listStatus,
+    listStatusTitle,
+    publishedPorts,
+    stateTone,
+  } from '../lib/containers'
   import { docker } from '../lib/docker.svelte'
   import { formatBytes } from '../lib/format'
   import { projects } from '../lib/projects.svelte'
@@ -215,6 +224,7 @@
         state={group.standalone
           ? `${rows.length} ${rows.length === 1 ? 'container' : 'containers'}`
           : `${running.length} of ${(group.containers ?? []).length} running`}
+        issues={countIssues(group.standalone ? rows : (group.containers ?? []))}
         files={group.standalone ? [] : files}
         workingDir={group.standalone ? '' : group.project.workingDir}
         collapse={{
@@ -284,7 +294,7 @@
                 <!-- Numbers and buttons keep their size, so those columns are fixed; the image takes what is left. -->
                 <th scope="col" style:width="21%">Name</th>
                 <th scope="col">Image</th>
-                <th scope="col" style:width="19%">Status</th>
+                <th scope="col" style:width="22%">Status</th>
                 <th scope="col" style:width="11%">Ports</th>
                 <th scope="col" style:width="126px" title="Percent of one core / the most the container can use">CPU</th>
                 <th scope="col" style:width="80px">Memory</th>
@@ -296,13 +306,20 @@
                 {#snippet row(c: Container)}
                   {@const off = isStopped(c.state)}
                   {@const ports = publishedPorts(c.ports)}
+                  {@const issue = listIssue(c)}
+                  {@const status = listStatus(c.state, c.status, docker.sinceLoad)}
                   {@const s = off ? undefined : docker.listStats[c.id]}
                   <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
                   <tr class="row" class:off data-id={c.id} onclick={(e) => openRow(e, c)}>
                     <th scope="row" class="ellipsis"><a class="name" href={href.container(c.id)} title={c.name}>{c.name}</a></th>
                     <td class="mono ellipsis image" title={c.image}>{c.image}</td>
-                    <td class="ellipsis" title={c.status}>
-                      <span class="status"><StatusDot tone={stateTone(c.state)} /><span class="ellipsis">{listStatus(c.state, c.status, docker.sinceLoad)}</span></span>
+                    <td class="ellipsis" title={listStatusTitle(c, status)}>
+                      <span class="status">
+                        <StatusDot tone={stateTone(c.state, issue)} />
+                        <span class="ellipsis" class:failed-text={issue === 'failed'}
+                          >{status}{#if issue === 'failed'}<span class="sr-only">, failed</span>{/if}</span
+                        >{#if issue === 'unhealthy'}<span class="mark">· <span class="unhealthy-text">unhealthy</span></span>{/if}
+                      </span>
                     </td>
                     <td class="mono ellipsis" title={ports.map((p) => p.text).join(', ')}>
                       {#if ports.length > 0}<PortLinks {ports} />{:else}<span class="muted">—</span>{/if}
@@ -439,5 +456,12 @@
     display: flex;
     align-items: center;
     gap: 6px;
+  }
+
+  /* A narrow column cuts the uptime, never the mark. The margin turns the
+     gap into a word space. */
+  .mark {
+    flex: none;
+    margin-left: -3px;
   }
 </style>

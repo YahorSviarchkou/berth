@@ -142,6 +142,15 @@ button {
   color: var(--text-muted);
 }
 
+/* A container that failed or is unhealthy; the words beside it say so too. */
+.failed-text {
+  color: var(--error-text);
+}
+
+.unhealthy-text {
+  color: var(--warn-text);
+}
+
 /* The weight carries the mark where the colour does not show. */
 .near-limit {
   /* Keeps its .sr-only note inside the scroller. */

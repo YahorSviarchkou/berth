@@ -17,7 +17,7 @@
   import PortLinks from '../lib/components/PortLinks.svelte'
   import ProjectMenu from '../lib/components/ProjectMenu.svelte'
   import Spinner from '../lib/components/Spinner.svelte'
-  import { isRunning, publishedPorts } from '../lib/containers'
+  import { countIssues, isRunning, publishedPorts, type IssueCounts } from '../lib/containers'
   import { docker } from '../lib/docker.svelte'
   import { collapsedFolders } from '../lib/collapsed.svelte'
   import { abbreviateHome, relativeTime } from '../lib/format'
@@ -42,13 +42,13 @@
   const offlineTitle = 'Docker is not connected'
 
   // "2 of 5 running", or "not created".
-  function projectState(name: string): { text: string; up: number; total: number } {
+  function projectState(name: string): { text: string; up: number; total: number; issues?: IssueCounts } {
     if (offline) return { text: 'state unknown', up: 0, total: 0 }
     const cs = projects.containersOf(name)
     const up = cs.filter((c) => isRunning(c.state)).length
     if (cs.length === 0) return { text: 'not created', up, total: 0 }
     // As the group on Containers says it.
-    return { text: `${up} of ${cs.length} running`, up, total: cs.length }
+    return { text: `${up} of ${cs.length} running`, up, total: cs.length, issues: countIssues(cs) }
   }
 
   function appPorts(name: string) {
@@ -284,7 +284,7 @@
          which would only apply changes then, moves into the menu. -->
     {@const allUp = st.total > 0 && st.up === st.total}
     <section>
-      <GroupHeader name={p.name} state={st.text} files={p.configFiles ?? []} workingDir={p.workingDir} {base}>
+      <GroupHeader name={p.name} state={st.text} issues={st.issues} files={p.configFiles ?? []} workingDir={p.workingDir} {base}>
         {#snippet actions()}
           {#if allUp}
             <button
@@ -388,6 +388,7 @@
         name={app.name}
         kind="dockerfile"
         state={builtOnly ? `Built ${relativeTime(new Date(app.builtAt))} · not running` : st.text}
+        issues={st.issues}
         files={[app.dockerfile]}
         workingDir={app.context}
         {base}

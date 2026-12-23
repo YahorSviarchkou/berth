@@ -1,7 +1,7 @@
-import type { Port } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
+import type { Container, Port } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
 import { agoSeconds, compactSeconds, compactSince, relativeTime } from './format'
 
-export type Tone = 'running' | 'busy' | 'stopped'
+export type Tone = 'running' | 'busy' | 'stopped' | 'failed'
 
 // Running as Go and the tray count it: paused and restarting containers are not.
 export function isRunning(state: string): boolean {
@@ -13,10 +13,70 @@ export function isStopped(state: string): boolean {
   return state === 'exited' || state === 'created' || state === 'dead'
 }
 
-export function stateTone(state: string): Tone {
+export type Health = 'healthy' | 'unhealthy' | 'starting' | null
+
+// Docker puts health in the status text: "Up 5 seconds (health: starting)".
+// The list has no other field for it on every Engine version Berth supports.
+export function healthOf(status: string): Health {
+  const m = /\((healthy|unhealthy|health: starting)\)/.exec(status)
+  if (!m) return null
+  return m[1] === 'health: starting' ? 'starting' : (m[1] as Health)
+}
+
+// "Exited (137) 5 minutes ago" → 137.
+export function exitCodeOf(status: string): number | null {
+  const m = /^Exited \((-?\d+)\)/.exec(status)
+  return m ? Number(m[1]) : null
+}
+
+// 128 + SIGINT, SIGKILL and SIGTERM: an ordinary docker stop ends this way,
+// so these codes alone do not say that the container failed.
+const stopCodes: Partial<Record<number, string>> = {
+  130: 'Stopped by an interrupt (Ctrl+C)',
+  137: 'Stopped by force, or out of memory',
+  143: 'Stopped on request (SIGTERM)',
+}
+
+// What is wrong with a container, if anything.
+export type Issue = 'failed' | 'unhealthy' | null
+
+export function issueOf(state: string, exitCode: number | null, health: Health): Issue {
+  if (state === 'dead') return 'failed'
+  if (state === 'exited' && exitCode && !(exitCode in stopCodes)) return 'failed'
+  if (state === 'running' && health === 'unhealthy') return 'unhealthy'
+  return null
+}
+
+// The same for a container of the list, from Docker's status text.
+export function listIssue(c: Container): Issue {
+  return issueOf(c.state, exitCodeOf(c.status), healthOf(c.status))
+}
+
+export type IssueCounts = { failed: number; unhealthy: number }
+
+export function countIssues(containers: Container[]): IssueCounts {
+  const n: IssueCounts = { failed: 0, unhealthy: 0 }
+  for (const c of containers) {
+    const issue = listIssue(c)
+    if (issue) n[issue]++
+  }
+  return n
+}
+
+export function stateTone(state: string, issue: Issue): Tone {
+  if (issue === 'failed') return 'failed'
+  if (issue === 'unhealthy') return 'busy'
   if (state === 'running') return 'running'
   if (isStopped(state)) return 'stopped'
   return 'busy'
+}
+
+// A short sentence for the tooltip; empty when the status text says it all.
+export function statusNote(state: string, exitCode: number | null, issue: Issue): string {
+  if (issue === 'unhealthy') return 'Its health check fails'
+  if (state === 'dead') return 'Docker could not remove it completely'
+  if (state !== 'exited' || !exitCode) return ''
+  return stopCodes[exitCode] ?? 'It ended with an error'
 }
 
 const unitSeconds: Record<string, number> = {
@@ -61,7 +121,7 @@ function exitedAgo(status: string, elapsed: number): string {
 
 // The list's status text. The list holds Docker's status text from its last
 // load, so an uptime or the time since an exit adds `elapsed`, the seconds
-// since that load.
+// since that load. An exit code shows unless it is 0.
 export function listStatus(state: string, status: string, elapsed = 0): string {
   switch (state) {
     case 'running': {
@@ -73,8 +133,9 @@ export function listStatus(state: string, status: string, elapsed = 0): string {
     case 'paused':
       return 'Paused'
     case 'exited': {
+      const code = exitCodeOf(status)
       const ago = exitedAgo(status, Math.max(0, elapsed))
-      return ago ? `Exited · ${ago}` : 'Exited'
+      return `Exited${code ? ` (${code})` : ''}${ago ? ` · ${ago}` : ''}`
     }
     case 'created':
       return 'Created'
@@ -85,6 +146,16 @@ export function listStatus(state: string, status: string, elapsed = 0): string {
     default:
       return status || state
   }
+}
+
+// The tooltip of the list's status; `text` is what listStatus gave.
+export function listStatusTitle(c: Container, text: string): string {
+  const issue = listIssue(c)
+  const note = statusNote(c.state, exitCodeOf(c.status), issue)
+  if (issue === 'unhealthy') return `${text} · unhealthy. ${note}.`
+  // The age in Docker's own text would stay as old as the last load.
+  if (isStopped(c.state)) return note ? `${text}. ${note}.` : text
+  return c.status
 }
 
 export function detailStatus(

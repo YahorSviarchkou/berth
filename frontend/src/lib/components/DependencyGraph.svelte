@@ -642,7 +642,7 @@
           >
             <span class="line">
               {#if l.container}
-                <StatusDot tone={stateTone(l.container.state)} />
+                <StatusDot tone={stateTone(l.container.state, l.phase === 'failed' || l.phase === 'unhealthy' ? l.phase : null)} />
               {:else}
                 <span class="nodot"></span>
               {/if}

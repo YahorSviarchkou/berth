@@ -6,6 +6,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte'
   import { App } from '../../../bindings/github.com/YahorSviarchkou/berth'
+  import type { IssueCounts } from '../containers'
   import { abbreviateHome, relativeTo } from '../format'
   import { attempt, copyText } from '../ui.svelte'
   import Icon from './Icon.svelte'
@@ -14,6 +15,7 @@
     name,
     kind = 'compose',
     state,
+    issues,
     files = [],
     workingDir = '',
     base = '',
@@ -27,6 +29,8 @@
     kind?: 'compose' | 'dockerfile' | 'none'
     // "2 of 5 running", "stopped"; plain text after the kind.
     state: string
+    // Failed and unhealthy containers, named after the state when there are any.
+    issues?: IssueCounts
     // Compose files, or the Dockerfile of an app.
     files?: string[]
     workingDir?: string
@@ -72,7 +76,9 @@
       <span class="muted small">
         {#if kind === 'dockerfile'}<span class="badge blue kind" title="Built from a Dockerfile by Berth">Dockerfile</span
           >{:else if kind === 'compose'}<span class="badge teal kind" title="A docker compose project">compose</span>{/if}
-        {state}
+        {state}{#if issues?.failed}{' · '}<span class="failed-text">{issues.failed} failed</span>{/if}{#if issues?.unhealthy}{' · '}<span
+            class="unhealthy-text">{issues.unhealthy} unhealthy</span
+          >{/if}
       </span>
       {@render extra?.()}
     </div>

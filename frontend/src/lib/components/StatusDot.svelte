@@ -25,4 +25,9 @@
   .stopped {
     border: 1.5px solid var(--hollow);
   }
+
+  /* Hollow like every stopped container, so red never reads as running. */
+  .failed {
+    border: 1.5px solid var(--error-text);
+  }
 </style>
