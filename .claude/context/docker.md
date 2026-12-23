@@ -22,20 +22,20 @@ What Berth reads from the Docker Engine API and how. Check the SDK docs before u
 
 | Label | Used for |
 |---|---|
-| `com.docker.compose.project` | Group containers by project; removing a project takes every container, network and named volume with this label, orphans included |
+| `com.docker.compose.project` | Group containers by project; removing a project takes every network and named volume with this label, and every container of the project, orphans included. On a container it counts only together with `com.docker.compose.oneoff` (`docker.ContainerProject`): `docker run` of an image compose built inherits the project and service labels from the image, and such a container is standalone |
 | `com.docker.compose.project.working_dir` | Folder of the compose project |
 | `com.docker.compose.project.config_files` | Compose files, comma-separated; `-` for a project run from a spec on stdin (Dockerfile apps), which Berth skips |
 | `berth.app` | Set by Berth on a Dockerfile app's container and image: the app's ID in `scenarios.json`. The group's actions go by it, not by the compose files |
 | `berth.app.settings` | Set by Berth on a Dockerfile app's container: a hash of the compose spec it was created from. Differs from the saved settings' hash after Build only with new settings; absent on containers from before 0.2.2, which count as current |
 | `berth.app.dockerfile` | Set by Berth on a Dockerfile app's image (`build.labels`, and `--label` in the docker build command it shows): the Dockerfile's absolute host path. The spec comes on stdin, so there is no compose file to read the path from; the Images screen takes it from here and counts the image as built locally, whether or not it carries compose's own labels, which depends on the compose version (5.6.0 sets them, the one on the CI runner does not). Images built before Berth set it show the path as unknown. Left out of the `berth.app.settings` hash, so containers stamped before it stay current |
-| `com.docker.compose.service` | Service name; its `build.context` and `build.dockerfile` in the compose files give the Dockerfile path |
+| `com.docker.compose.service` | Service name; its `build.context` and `build.dockerfile` in the compose files give the Dockerfile path. Read from the image, or, when the compose version did not label the image it built, from the compose containers that run it; then the image counts as built by compose only when the service's Dockerfile path is found |
 | `com.docker.compose.depends_on` | The service's `depends_on` when compose created the container, for the dependency graph when `config` fails (below) |
-| `com.docker.compose.oneoff` | `True` on `docker compose run` containers; the dependency graph leaves them out |
-| `org.opencontainers.image.source` | Image source when set by the build |
+| `com.docker.compose.oneoff` | `False` on service containers, `True` on `docker compose run` ones, which stay in the project but not in the dependency graph; never on an image, network or volume. The `pre_start` hook containers of Compose 5 lack it (they have `com.docker.compose.hook`; seen in the v5.6.0 source) |
+| `org.opencontainers.image.source` | Image source when set by the build. Ranks below both ways of finding a compose build, because an image inherits it from its base image |
 
 ## Image store
 
-Docker Engine 29 uses the containerd image store by default on new installs; upgraded installs keep the `overlay2` graph driver. `docker info` shows which (`Storage Driver`, and `driver-type: io.containerd.snapshotter.v1` for containerd). With containerd, `RepoDigests` and `system df` sizes can differ.
+Docker Engine 29 uses the containerd image store by default on new installs; upgraded installs keep the `overlay2` graph driver. `docker info` shows which (`Storage Driver`, and `driver-type: io.containerd.snapshotter.v1` for containerd). With containerd, `system df` sizes can differ, and every tagged image has a repo digest, one built locally too (moby `daemon/containerd/image_list.go`), so `compose.ImageSource` reads local builds as `registry` there (open question in the code).
 
 Root filesystem path (`docker.rootFS`, Files card):
 
