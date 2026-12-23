@@ -423,6 +423,39 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
 - [ ] The first close in a run shows the notification "Berth is still
       running"; later closes in the same run do not.
 
+## Notifications
+
+Put another window in front of Berth for the desktop ones; each also adds
+an entry under the bell. Remove the containers afterwards with
+`docker rm -f note note2`.
+
+- [ ] `docker run -d --name note alpine sh -c 'exit 1'`: after about two
+      seconds a desktop notification "note failed (exit code 1)". A click
+      on it brings Berth to the front, on the container's Logs. On Wayland
+      GNOME may only say "Berth is ready": note it.
+- [ ] The same with Berth closed to the tray: the click shows the window.
+- [ ] `docker start note`: the entry becomes "note failed 2 times (exit code
+      1)" with no second notification.
+- [ ] `docker run -d --name note2 --health-cmd false --health-interval 2s
+      --health-retries 1 alpine sleep 600`: "note2 is unhealthy", once.
+- [ ] A container started with a small `--memory` that fills it: "… ran out
+      of memory".
+- [ ] Two services of a compose project that exit 1 together: one
+      notification, "<project>: 2 containers failed", their names in it.
+- [ ] A build or a scenario started in Berth, then another window in front:
+      a notification when it is done and when it fails; a click opens its
+      output. A cancelled one gives none.
+- [ ] A second build of the same app replaces the notification of the first
+      in GNOME's list, and its banner shows again.
+- [ ] A notification clicked later from GNOME's list still leads to its
+      entry; after `docker rm note` the entry says Removed instead.
+- [ ] `docker stop` of a running container gives none, and with Berth in
+      front there is a toast and no desktop notification.
+- [ ] The switch Desktop notifications under the bell is on at first. Off,
+      nothing shows on the desktop and the entries still come; it stays off
+      after Quit Berth and a new start. `~/.config/berth/notifications.json`
+      has mode `600`.
+
 ## Minimise
 
 - [ ] Minimise the window, then restore it from the dock: the screen comes
@@ -502,8 +535,9 @@ one. Tick each one and remove the TODO in the code once it is confirmed.
       interactive in it.
 - [ ] `internal/desktop/desktop_linux.go:59`: `xdg-user-dir DOWNLOAD`
       resolves a localised Downloads folder.
-- [ ] `internal/desktop/desktop_linux.go:73`: the first-close notification
-      shows in GNOME.
+- [ ] `internal/desktop/desktop_linux.go:80`: a notification with the ID of
+      an earlier one replaces it in GNOME and shows its banner again, and a
+      click comes back with the ID (Notifications section above).
 - [ ] `shell.go:40`: the tray icon shows in the GNOME top bar (AppIndicator
       extension) and a click opens Berth.
 - [ ] `shell.go:65`: the GTK3 build reports no minimise or restore, so a
