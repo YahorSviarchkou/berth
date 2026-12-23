@@ -137,6 +137,7 @@
           <input
             type="checkbox"
             role="switch"
+            class="switch"
             checked={notices.desktop && notices.desktopSupported}
             disabled={!notices.desktopSupported}
             aria-describedby={notices.desktopSupported ? undefined : 'notifications-note'}
@@ -293,49 +294,5 @@
   label.off {
     color: var(--text-muted);
     cursor: default;
-  }
-
-  input {
-    appearance: none;
-    flex: none;
-    position: relative;
-    width: 28px;
-    height: 16px;
-    margin: 0;
-    box-sizing: border-box;
-    border: 1px solid var(--border-segment-on);
-    border-radius: 8px;
-    background: var(--bg-input);
-    cursor: inherit;
-  }
-
-  input::before {
-    content: '';
-    position: absolute;
-    top: 2px;
-    left: 2px;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    background: var(--text-muted);
-  }
-
-  input:checked {
-    border-color: var(--accent);
-    background: var(--accent);
-  }
-
-  input:checked::before {
-    left: 14px;
-    background: var(--bg);
-  }
-
-  input:disabled {
-    opacity: 0.45;
-  }
-
-  input:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 2px;
   }
 </style>

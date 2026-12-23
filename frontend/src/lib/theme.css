@@ -597,3 +597,48 @@ dialog.confirm::backdrop {
   background: #4a2529;
   color: #ffb1b1;
 }
+
+/* An on/off setting: a checkbox with role="switch". */
+input.switch {
+  appearance: none;
+  flex: none;
+  position: relative;
+  width: 28px;
+  height: 16px;
+  margin: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--border-segment-on);
+  border-radius: 8px;
+  background: var(--bg-input);
+  cursor: inherit;
+}
+
+input.switch::before {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--text-muted);
+}
+
+input.switch:checked {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
+input.switch:checked::before {
+  left: 14px;
+  background: var(--bg);
+}
+
+input.switch:disabled {
+  opacity: 0.45;
+}
+
+input.switch:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
