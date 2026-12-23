@@ -7,6 +7,7 @@
   import { tick } from 'svelte'
   import { relativeTime } from '../format'
   import { update } from '../update.svelte'
+  import { winter } from '../winter.svelte'
   import Spinner from './Spinner.svelte'
 
   let { version }: { version: string } = $props()
@@ -104,6 +105,15 @@
           {#if update.checking}<Spinner size={10} label="Checking" />{/if}Check for updates
         </button>
       </div>
+      <label class="winter">
+        <input
+          type="checkbox"
+          role="switch"
+          class="switch"
+          checked={winter.on}
+          onchange={(e) => winter.set(e.currentTarget.checked)}
+        />Winter look
+      </label>
     </div>
   {/if}
 </div>
@@ -193,5 +203,15 @@
     margin-top: 12px;
     padding-top: 10px;
     border-top: 1px solid var(--border-control);
+  }
+
+  .winter {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    width: fit-content;
+    margin-top: 10px;
+    color: var(--text-secondary);
+    cursor: pointer;
   }
 </style>

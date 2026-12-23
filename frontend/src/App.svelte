@@ -12,6 +12,7 @@
   import UpdateChip from './lib/components/UpdateChip.svelte'
   import UpdateToast from './lib/components/UpdateToast.svelte'
   import VersionPopover from './lib/components/VersionPopover.svelte'
+  import Winter from './lib/components/Winter.svelte'
   import { App as Backend } from '../bindings/github.com/YahorSviarchkou/berth'
   import { dependencyGraph } from './lib/depgraph.svelte'
   import { docker } from './lib/docker.svelte'
@@ -95,6 +96,7 @@
 <div class="shell" data-file-drop-target>
   {#if !layout.logsFullScreen}
     <header>
+      <Winter />
       <div class="brand">
         <!-- The anchor of build/appicon.png on a 24 grid. -->
         <svg
@@ -265,6 +267,7 @@
   }
 
   header {
+    position: relative;
     flex: none;
     display: flex;
     flex-wrap: wrap;
@@ -274,6 +277,11 @@
     min-height: 52px;
     border-bottom: 1px solid var(--border);
     background: var(--bg-bar);
+  }
+
+  /* Above the snow of Winter.svelte. */
+  header > :global(*) {
+    position: relative;
   }
 
   .brand {
