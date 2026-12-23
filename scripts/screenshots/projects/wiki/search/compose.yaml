@@ -1,0 +1,13 @@
+# A compose project that is not created yet.
+name: wiki-search
+
+services:
+  engine:
+    image: alpine:3.20
+    command: ["sleep", "infinity"]
+
+  indexer:
+    image: alpine:3.20
+    command: ["sleep", "infinity"]
+    depends_on:
+      - engine

@@ -1,0 +1,24 @@
+# The project with problems: importer fails, scheduler is unhealthy.
+services:
+  importer:
+    image: alpine:3.20
+    command: ["sh", "-c", "echo reading stock.csv; sleep 5; echo 'line 214: missing column quantity' >&2; exit 1"]
+
+  scheduler:
+    image: alpine:3.20
+    command: ["sleep", "infinity"]
+    init: true
+    volumes:
+      - exports:/exports
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9000/health"]
+      interval: 3s
+      retries: 2
+
+  ui:
+    image: nginx:1.27-alpine
+    ports:
+      - "8082:80"
+
+volumes:
+  exports:

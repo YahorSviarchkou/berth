@@ -1,0 +1,61 @@
+name: Screenshots
+
+# Takes the pictures of docs/screenshots from a release, on Ubuntu with the
+# runner's Docker and the demo projects in scripts/screenshots. Started by
+# hand; it commits nothing: download the artifact, look at every picture and
+# copy them to docs/screenshots.
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Release to show, X.Y.Z. Empty for the newest one.
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+
+jobs:
+  take:
+    name: Take the screenshots
+    runs-on: ubuntu-22.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check the scripts
+        run: shellcheck scripts/screenshots/*.sh
+
+      - name: Download the .deb of the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          # Every release so far is a pre-release, which "latest" skips.
+          tag="${VERSION:+v$VERSION}"
+          tag="${tag:-$(gh release list --limit 1 --json tagName --jq '.[0].tagName')}"
+          gh release download "$tag" --pattern '*_amd64.deb' --dir dist
+          ls -l dist
+
+      - name: Install Berth and a virtual display
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./dist/*.deb xvfb xdotool imagemagick dbus-x11 \
+            openbox x11-xserver-utils at-spi2-core python3-gi gir1.2-atspi-2.0
+          berth --version
+
+      - name: Set up the demo projects
+        run: scripts/screenshots/prepare.sh
+
+      - name: Take the pictures
+        run: scripts/screenshots/run.sh shots
+
+      - name: Upload the pictures
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: screenshots
+          path: shots
+          if-no-files-found: error

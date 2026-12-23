@@ -1,0 +1,53 @@
+# The main project of the screenshots: a small web shop.
+services:
+  web:
+    image: nginx:1.27-alpine
+    ports:
+      - "8080:80"
+    depends_on:
+      api:
+        condition: service_started
+      assets:
+        condition: service_completed_successfully
+
+  api:
+    build: ./api
+    environment:
+      DATABASE_URL: postgres://shop@db:5432/shop
+      LOG_LEVEL: info
+    volumes:
+      - uploads:/app/uploads
+    init: true
+    depends_on:
+      db:
+        condition: service_healthy
+
+  # Healthy only at its first check, 10 s after the start: long enough for
+  # the picture of the Dependencies view while api waits.
+  db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: shop
+      POSTGRES_PASSWORD: demo-only
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "shop"]
+      interval: 10s
+
+  assets:
+    image: alpine:3.20
+    command: ["sh", "-c", "echo building assets; sleep 1; echo done"]
+
+  worker:
+    image: shop-api
+    command: ["sleep", "infinity"]
+    init: true
+    profiles:
+      - jobs
+    depends_on:
+      - db
+
+volumes:
+  db-data:
+  uploads:

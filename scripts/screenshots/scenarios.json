@@ -1,0 +1,67 @@
+{
+  "version": 3,
+  "scenarios": [
+    {
+      "id": "demo-api",
+      "name": "API only",
+      "project": {
+        "name": "shop",
+        "workingDir": "@PROJECTS@/shop",
+        "configFiles": ["@PROJECTS@/shop/compose.yaml"]
+      },
+      "services": ["api"],
+      "stopOthers": true
+    },
+    {
+      "id": "demo-jobs",
+      "name": "Background jobs",
+      "project": {
+        "name": "shop",
+        "workingDir": "@PROJECTS@/shop",
+        "configFiles": ["@PROJECTS@/shop/compose.yaml"]
+      },
+      "services": ["worker"],
+      "stopOthers": false
+    },
+    {
+      "id": "demo-storefront",
+      "name": "Storefront",
+      "project": {
+        "name": "shop",
+        "workingDir": "@PROJECTS@/shop",
+        "configFiles": ["@PROJECTS@/shop/compose.yaml"]
+      },
+      "services": ["api", "db", "web"],
+      "stopOthers": false
+    },
+    {
+      "id": "demo-search",
+      "name": "Rebuild the index",
+      "project": {
+        "name": "wiki-search",
+        "workingDir": "@PROJECTS@/wiki/search",
+        "configFiles": ["@PROJECTS@/wiki/search/compose.yaml"]
+      },
+      "services": ["indexer"],
+      "stopOthers": false
+    }
+  ],
+  "apps": [
+    {
+      "id": "demo-thumbnails",
+      "name": "thumbnails",
+      "dockerfile": "@PROJECTS@/shop/services/thumbnails/Dockerfile",
+      "context": "@PROJECTS@/shop/services/thumbnails",
+      "ports": [{ "host": "8090", "container": "8080", "protocol": "tcp" }],
+      "restart": "no"
+    },
+    {
+      "id": "demo-wiki",
+      "name": "wiki",
+      "dockerfile": "@PROJECTS@/wiki/Dockerfile",
+      "context": "@PROJECTS@/wiki",
+      "ports": [{ "host": "4000", "container": "4000", "protocol": "tcp" }],
+      "restart": "unless-stopped"
+    }
+  ]
+}
