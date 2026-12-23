@@ -47,6 +47,8 @@ type Output struct {
 type Done struct {
 	RunID string `json:"runId"`
 	Error string `json:"error"`
+	// Run is the run that ended, for Go only: the frontend knows it by ID.
+	Run Run `json:"-"`
 }
 
 // Run names a started run.
@@ -253,7 +255,7 @@ func (r *Runner) start(run Run, steps func(ctx context.Context, line func(string
 		delete(r.byProject, project)
 		r.mu.Unlock()
 
-		d := Done{RunID: a.run.ID}
+		d := Done{RunID: a.run.ID, Run: a.run}
 		if cancelled {
 			d.Error = ErrCancelled.Error()
 		} else if err != nil {

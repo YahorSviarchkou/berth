@@ -161,7 +161,7 @@ func TestRunnerUp(t *testing.T) {
 				t.Errorf("Run = %+v", run)
 			}
 			d := rec.wait(t)
-			if d.RunID != run.ID || d.Error != "" {
+			if d.RunID != run.ID || d.Error != "" || d.Run != run {
 				t.Errorf("Done = %+v", d)
 			}
 			if !reflect.DeepEqual(f.calls, tt.calls) {
