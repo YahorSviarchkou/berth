@@ -1,5 +1,5 @@
 import type { Container, Port } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
-import { agoSeconds, compactSeconds, compactSince, relativeTime } from './format'
+import { compactAgo, compactSeconds, compactSince, toDate } from './format'
 
 export type Tone = 'running' | 'busy' | 'stopped' | 'failed'
 
@@ -116,7 +116,7 @@ function exitedAgo(status: string, elapsed: number): string {
   const m = /\)\s+(.+)$/.exec(status)
   if (!m) return ''
   const s = durationSeconds(m[1].replace(/\s+ago$/, ''))
-  return s === null ? m[1] : agoSeconds(s + elapsed)
+  return s === null ? m[1] : compactAgo(s + elapsed)
 }
 
 // The list's status text. The list holds Docker's status text from its last
@@ -171,8 +171,8 @@ export function detailStatus(
       return up ? `Running · ${up}` : 'Running'
     }
     case 'exited': {
-      const ago = relativeTime(finishedAt, now)
-      return `Exited (${exitCode})${ago === '—' ? '' : ` · ${ago}`}`
+      const at = toDate(finishedAt)
+      return `Exited (${exitCode})${at ? ` · ${compactAgo((now - at.getTime()) / 1000)}` : ''}`
     }
     default:
       return listStatus(state, '')

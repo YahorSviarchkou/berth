@@ -291,11 +291,12 @@
           <table class="t">
             <thead>
               <tr>
-                <!-- Numbers and buttons keep their size, so those columns are fixed; the image takes what is left. -->
-                <th scope="col" style:width="21%">Name</th>
+                <!-- Numbers, buttons and the status keep their size, so those columns are fixed; the image takes what
+                     is left. The status holds "Running · 11mo · unhealthy". -->
+                <th scope="col" style:width="20%">Name</th>
                 <th scope="col">Image</th>
-                <th scope="col" style:width="22%">Status</th>
-                <th scope="col" style:width="11%">Ports</th>
+                <th scope="col" style:width="196px">Status</th>
+                <th scope="col" style:width="10%">Ports</th>
                 <th scope="col" style:width="126px" title="Percent of one core / the most the container can use">CPU</th>
                 <th scope="col" style:width="80px">Memory</th>
                 <th scope="col" style:width="128px" class="right">Actions</th>
@@ -402,6 +403,12 @@
   /* The fixed widths include the padding. */
   .t thead th {
     box-sizing: border-box;
+  }
+
+  /* Texts that can be cut: a smaller gap on the right leaves the image name
+     readable at the minimum window width. */
+  .t tr > :nth-child(-n + 4) {
+    padding-right: 4px;
   }
 
   .row {

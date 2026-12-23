@@ -34,11 +34,7 @@ export function plural(n: number, word: string): string {
 export function relativeTime(t: number | string | Date, now = Date.now()): string {
   const d = toDate(t)
   if (!d) return '—'
-  return agoSeconds((now - d.getTime()) / 1000)
-}
-
-export function agoSeconds(seconds: number): string {
-  const s = Math.max(0, Math.round(seconds))
+  const s = Math.max(0, Math.round((now - d.getTime()) / 1000))
   if (s < 60) return 'just now'
   const m = Math.floor(s / 60)
   if (m < 60) return `${plural(m, 'minute')} ago`
@@ -69,6 +65,12 @@ export function compactSeconds(seconds: number): string {
   if (days < 30) return `${Math.floor(days / 7)}w`
   if (days < 365) return `${Math.floor(days / 30)}mo`
   return `${Math.floor(days / 365)}y`
+}
+
+// "11m ago". Seconds are left out: the clocks of the screens that show this
+// move in steps, or stand still for a stopped container.
+export function compactAgo(seconds: number): string {
+  return Math.round(seconds) < 60 ? 'just now' : `${compactSeconds(seconds)} ago`
 }
 
 export function shortId(id: string): string {
