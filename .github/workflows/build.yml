@@ -1,9 +1,10 @@
 name: Check and build
 
-# The one check-and-build job, called by ci.yml on every push and pull
-# request and by release.yml for a release. It runs every check on the
-# target release (Ubuntu 22.04), builds the tarball and the .deb, and
-# uploads each as an artifact named after the file.
+# The check-and-build jobs, called by ci.yml on every push and pull
+# request and by release.yml for a release. They run every check on the
+# target release (Ubuntu 22.04), build the tarball and the .deb, upload
+# each as an artifact named after the file, and start the installed .deb
+# on 22.04 and 24.04.
 on:
   workflow_call:
     inputs:
@@ -151,6 +152,77 @@ jobs:
           path: bin/${{ steps.names.outputs.deb }}
           archive: false
           if-no-files-found: error
+
+  # The .deb built on 22.04 has to install and open its window on both
+  # releases people run it on. The screenshot shows what it drew.
+  start:
+    name: Install and start (Ubuntu ${{ matrix.ubuntu }})
+    needs: build
+    runs-on: ubuntu-${{ matrix.ubuntu }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        ubuntu: ['22.04', '24.04']
+    steps:
+      - name: Download the .deb
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ needs.build.outputs.deb }}
+          path: dist
+
+      - name: Install the .deb and a virtual display
+        env:
+          DEB: ${{ needs.build.outputs.deb }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y "./dist/$DEB" xvfb xdotool imagemagick dbus-x11
+          berth --version
+          if ldd "$(command -v berth)" | grep 'not found'; then
+            echo "::error::berth misses shared libraries"
+            exit 1
+          fi
+
+      - name: Start Berth and wait for its window
+        env:
+          BERTH_NO_UPDATE_CHECK: '1'
+        run: |
+          docker run -d --name berth-dev-ci --label berth.test=true alpine:3.20 sleep 600
+          cat > start.sh <<'EOS'
+          berth > berth.log 2>&1 &
+          pid=$!
+          window=
+          for _ in $(seq 30); do
+            window=$(xdotool search --onlyvisible --name '^Berth$' | head -n 1)
+            [ -n "$window" ] && break
+            kill -0 "$pid" || break
+            sleep 1
+          done
+          # Time for the page to load and list the container.
+          sleep 8
+          import -window root berth.png
+          if [ -z "$window" ]; then
+            echo "::error::no Berth window"
+            exit 1
+          fi
+          if ! kill -0 "$pid"; then
+            echo "::error::berth exited"
+            exit 1
+          fi
+          kill "$pid"
+          EOS
+          code=0
+          xvfb-run -a -s '-screen 0 1280x800x24' dbus-run-session -- bash start.sh || code=$?
+          cat berth.log
+          exit "$code"
+
+      - name: Upload the screenshot
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: berth-window-ubuntu-${{ matrix.ubuntu }}
+          path: berth.png
+          if-no-files-found: warn
 
   # The Windows build for developers, to look at the UI on Windows with
   # Docker Desktop (the development host), with the Linux-only features showing
