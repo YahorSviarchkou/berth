@@ -196,10 +196,10 @@ the official Docker Go SDK.
   Check for updates…, Open Berth and Quit Berth.
 - While the window is hidden, only the Docker events stream stays open.
 
-Winter look, a seasonal extra of this version: a hat on the logo, a small
-tree and snow to play with in the header. It moves only when Berth opens, a
-run ends well or you touch it; click the version in the status bar to turn
-it off.
+Winter look, a seasonal extra of this version: a hat on the logo, and ice, a
+sleigh, a small tree and snow to play with in the header. It moves only when
+Berth opens, a run ends well or you touch it; click the version in the status
+bar to turn it off.
 
 Destructive actions always ask first and say what will be deleted.
 

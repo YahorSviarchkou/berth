@@ -537,18 +537,21 @@ Needs a build with a version older than the newest release, for example
       stream only), and with Berth open on a container's Logs tab (more).
 - [ ] After showing the window again, the streams come back (logs follow,
       stats update).
-- [ ] Winter look (0.2.5): the logo wears a hat, and drifts and a small
-      tree stand in the header between the navigation and the bell. At the
-      start snow falls for about 10 s and piles up. It falls again after
-      the window was hidden for more than 30 minutes, not after a short
-      time, and after a click on the hat.
-- [ ] A click on the tree shakes its snow off. Dragging over a drift
-      pushes the snow aside; the heap then slides to a gentle slope.
-      Nothing covers the navigation, the bell or its panel.
+- [ ] Winter look (0.2.5): the logo wears a hat; a strip of ice lies under
+      the tabs, and a sleigh, snow and a small tree with lights stand
+      between them and the bell. The underline of the open tab is easy to
+      see on the ice. At the start snow falls for about 10 s and piles up.
+      It falls again after the window was hidden for more than 30 minutes,
+      not after a short time, and after a click on the hat; ten showers in
+      a row leave the snow low and uneven.
+- [ ] A click on the tree shakes its snow off. Dragging over the snow pushes
+      it into a round hill up to about half the header, never cut off, and
+      stops at the sleigh. Nothing covers the tabs, the bell or its panel.
 - [ ] Two or three strokes that push the snow to one spot make a snowman; a
       click on it makes it fall apart, and another can be built.
-- [ ] Dragging quickly to and fro over a wide part of the drifts throws the
-      snow up, and it falls again; slow or one-way strokes never do.
+- [ ] Dragging quickly to and fro over a wide part of the snow throws all of
+      it up, and only a thin layer comes down; slow or one-way strokes
+      never do.
 - [ ] A scenario or an app started in Berth that comes up makes the lights
       on the tree twinkle for about 3 s; with another window focused they
       wait for the focus. Stop, Remove and failures do not.
