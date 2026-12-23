@@ -1,6 +1,8 @@
 package compose
 
 import (
+	"cmp"
+	"slices"
 	"strings"
 
 	"github.com/YahorSviarchkou/berth/internal/docker"
@@ -31,36 +33,85 @@ type Source struct {
 	Path string `json:"path"`
 }
 
-// ImageSource detects where img comes from; projects maps compose project
-// names to projects, so images built by compose can point at their
-// Dockerfile.
+// ImageSource detects where img comes from; cs are the containers on
+// Docker, whose labels tell the compose files of a project.
 //
 // A repo digest means the image came from (or went to) a registry. Without
-// one, compose labels point at the Dockerfile of the service, then the OCI
-// source label is used, and anything else counts as built locally. The
-// image of a Dockerfile app names its Dockerfile in LabelAppDockerfile and
-// always counts as built locally: its spec came on stdin, so there are no
-// compose files to read, and whether the image carries compose's own labels
-// depends on the compose version.
-func ImageSource(img docker.Image, projects map[string]Project) Source {
-	return imageSource(img, projects, newFiles())
+// one, compose labels point at the Dockerfile of the service. Some compose
+// versions do not label the images they build: then the compose containers
+// that run the image name the service, and the image counts as built by
+// compose only when the compose files give that service's Dockerfile, since
+// a service can also run an image someone built with docker build. After
+// that the OCI source label is used, and anything else counts as built
+// locally. The OCI label comes after the containers because an image
+// inherits it from its base image, where it names the base's repository.
+//
+// The image of a Dockerfile app names its Dockerfile in LabelAppDockerfile
+// and always counts as built locally: its spec came on stdin, so there are
+// no compose files to read, and whether the image carries compose's own
+// labels depends on the compose version.
+func ImageSource(img docker.Image, cs []docker.Container) Source {
+	return ImageSources([]docker.Image{img}, cs)[0]
 }
 
 // ImageSources is ImageSource for every image of imgs, in order. It reads
 // each compose file at most once.
-func ImageSources(imgs []docker.Image, projects map[string]Project) []Source {
-	return imageSources(imgs, projects, newFiles())
+func ImageSources(imgs []docker.Image, cs []docker.Container) []Source {
+	return imageSources(imgs, cs, newFiles())
 }
 
-func imageSources(imgs []docker.Image, projects map[string]Project, fs *files) []Source {
+func imageSources(imgs []docker.Image, cs []docker.Container, fs *files) []Source {
+	projects, runs := projectsAndRuns(cs)
 	out := make([]Source, len(imgs))
 	for i, img := range imgs {
-		out[i] = imageSource(img, projects, fs)
+		out[i] = imageSource(img, projects, runs[imageKey(img.ID)], fs)
 	}
 	return out
 }
 
-func imageSource(img docker.Image, projects map[string]Project, fs *files) Source {
+// serviceRun is a compose container seen from the image it runs.
+type serviceRun struct {
+	project Project
+	service string
+}
+
+// projectsAndRuns reads the labels of the compose containers in cs: the
+// projects by name, and what runs each image, by imageKey. Neither depends
+// on the order of cs when several containers disagree.
+func projectsAndRuns(cs []docker.Container) (map[string]Project, map[string][]serviceRun) {
+	cs = slices.Clone(cs)
+	slices.SortFunc(cs, func(a, b docker.Container) int {
+		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
+	})
+	projects := make(map[string]Project)
+	runs := make(map[string][]serviceRun)
+	for _, c := range cs {
+		p, ok := ProjectFromLabels(c.Labels)
+		if !ok {
+			continue
+		}
+		if known, ok := projects[p.Name]; !ok || len(known.ConfigFiles) == 0 {
+			projects[p.Name] = p
+		}
+		if service := c.Labels[labelService]; service != "" && c.ImageID != "" {
+			key := imageKey(c.ImageID)
+			runs[key] = append(runs[key], serviceRun{project: p, service: service})
+		}
+	}
+	return projects, runs
+}
+
+// imageKey is an image ID without its algorithm, which not every source of
+// IDs carries.
+func imageKey(id string) string {
+	return strings.TrimPrefix(id, "sha256:")
+}
+
+func imageSource(img docker.Image, projects map[string]Project, runs []serviceRun, fs *files) Source {
+	// TODO(discuss): with the containerd image store, the default of new
+	// Docker 29 installs, moby gives every tagged image a repo digest, so an
+	// image built locally reads as "registry" here and never gets further.
+	// What should tell a local build from a pull there?
 	if len(img.RepoDigests) > 0 {
 		repo, _, _ := strings.Cut(img.RepoDigests[0], "@")
 		full := normalizeRepository(repo)
@@ -75,6 +126,11 @@ func imageSource(img docker.Image, projects map[string]Project, fs *files) Sourc
 		// An unknown path stays empty; the UI shows the source without it.
 		path, _ := dockerfilePath(projects[project], service, fs)
 		return Source{Kind: kindCompose, Path: path}
+	}
+	for _, r := range runs {
+		if path, err := dockerfilePath(r.project, r.service, fs); err == nil {
+			return Source{Kind: kindCompose, Path: path}
+		}
 	}
 	if src := img.Labels[labelOCISource]; src != "" {
 		return Source{Kind: kindLabel, Path: src}

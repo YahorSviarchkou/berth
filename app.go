@@ -460,13 +460,7 @@ func (a *App) Images(ctx context.Context) ([]ImageView, error) {
 	if err != nil {
 		return nil, err
 	}
-	projects := make(map[string]compose.Project)
-	for _, c := range cs {
-		if p, ok := compose.ProjectFromLabels(c.Labels); ok {
-			projects[p.Name] = p
-		}
-	}
-	sources := compose.ImageSources(imgs, projects)
+	sources := compose.ImageSources(imgs, cs)
 	views := make([]ImageView, len(imgs))
 	for i, img := range imgs {
 		views[i] = ImageView{Image: img, Source: sources[i]}
