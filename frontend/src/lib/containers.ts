@@ -1,5 +1,5 @@
 import type { Port } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
-import { compactSeconds, compactSince, relativeTime } from './format'
+import { agoSeconds, compactSeconds, compactSince, relativeTime } from './format'
 
 export type Tone = 'running' | 'busy' | 'stopped'
 
@@ -29,12 +29,10 @@ const unitSeconds: Record<string, number> = {
   year: 365 * 86400,
 }
 
-// Reads the uptime from the "Up 2 hours (healthy)" text of the containers
-// list, as precise as Docker's wording; null when the text says no uptime.
-export function upSeconds(status: string): number | null {
-  const m = /^Up\s+(.*?)(\s+\(.*\))?$/.exec(status)
-  if (!m) return null
-  const body = m[1].toLowerCase()
+// Reads Docker's wording of a duration, "2 hours" or "About a minute", as
+// precise as it is; null when the text is something else.
+function durationSeconds(text: string): number | null {
+  const body = text.toLowerCase()
   if (body === 'less than a second') return 0
   if (body === 'about a minute') return 60
   if (body === 'about an hour') return 3600
@@ -46,9 +44,24 @@ export function upSeconds(status: string): number | null {
   return Number(n[1]) * unitSeconds[n[2]] - round
 }
 
+// The uptime in "Up 2 hours (healthy)".
+function upSeconds(status: string): number | null {
+  const m = /^Up\s+(.*?)(\s+\(.*\))?$/.exec(status)
+  return m ? durationSeconds(m[1]) : null
+}
+
+// The time since the exit in "Exited (0) 2 hours ago", in the words of the
+// details screen.
+function exitedAgo(status: string, elapsed: number): string {
+  const m = /\)\s+(.+)$/.exec(status)
+  if (!m) return ''
+  const s = durationSeconds(m[1].replace(/\s+ago$/, ''))
+  return s === null ? m[1] : agoSeconds(s + elapsed)
+}
+
 // The list's status text. The list holds Docker's status text from its last
-// load, so a running container's uptime adds `elapsed`, the seconds since
-// that load.
+// load, so an uptime or the time since an exit adds `elapsed`, the seconds
+// since that load.
 export function listStatus(state: string, status: string, elapsed = 0): string {
   switch (state) {
     case 'running': {
@@ -60,8 +73,8 @@ export function listStatus(state: string, status: string, elapsed = 0): string {
     case 'paused':
       return 'Paused'
     case 'exited': {
-      const ago = /\)\s+(.+)$/.exec(status)
-      return ago ? `Exited · ${ago[1]}` : 'Exited'
+      const ago = exitedAgo(status, Math.max(0, elapsed))
+      return ago ? `Exited · ${ago}` : 'Exited'
     }
     case 'created':
       return 'Created'

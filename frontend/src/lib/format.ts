@@ -34,7 +34,11 @@ export function plural(n: number, word: string): string {
 export function relativeTime(t: number | string | Date, now = Date.now()): string {
   const d = toDate(t)
   if (!d) return '—'
-  const s = Math.max(0, Math.round((now - d.getTime()) / 1000))
+  return agoSeconds((now - d.getTime()) / 1000)
+}
+
+export function agoSeconds(seconds: number): string {
+  const s = Math.max(0, Math.round(seconds))
   if (s < 60) return 'just now'
   const m = Math.floor(s / 60)
   if (m < 60) return `${plural(m, 'minute')} ago`
