@@ -374,7 +374,7 @@ The manual test plan for Ubuntu is [docs/ubuntu-checklist.md](docs/ubuntu-checkl
 | `internal/` | Docker SDK access, events, stats, logs, compose paths and CLI, Dockerfile apps, scenarios and known projects, desktop integration |
 | `frontend/` | Svelte + TypeScript UI, one route per screen |
 | `build/` | Wails build config; `build/linux` has the desktop entry, icon and `.deb` config |
-| `scripts/` | `install.sh` and `uninstall.sh` for the user install |
+| `scripts/` | `install.sh` and `uninstall.sh` for the user install; `screenshots/` takes the pictures below, through the Screenshots workflow |
 | `testdata/compose/` | The `berth-dev` test stand |
 
 [CLAUDE.md](CLAUDE.md) has the full map, commands and working agreements.
@@ -383,19 +383,23 @@ The manual test plan for Ubuntu is [docs/ubuntu-checklist.md](docs/ubuntu-checkl
 
 | Containers | Container logs |
 |---|---|
-| ![Containers grouped by compose project and Dockerfile app, with CPU against its maximum and stopped containers folded](docs/screenshots/containers.png) | ![Container details with CPU against its maximum, Logs tab](docs/screenshots/details-logs.png) |
+| ![Containers grouped by compose project and Dockerfile app, with CPU against its maximum, stopped containers folded, and a failed and an unhealthy container marked](docs/screenshots/containers.png) | ![Container details with CPU against its maximum, Logs tab](docs/screenshots/details-logs.png) |
 
 | Project menu | Dependencies |
 |---|---|
-| ![A compose project's ⋯ menu with Hide stopped and its scenarios](docs/screenshots/group-menu.png) | ![The dependency graph of a compose project while it starts](docs/screenshots/dependencies.png) |
+| ![A compose project's ⋯ menu with Hide stopped and its scenarios](docs/screenshots/group-menu.png) | ![The dependency graph of a compose project while it starts, one service waiting for health](docs/screenshots/dependencies.png) |
 
 | Projects | Build & Run |
 |---|---|
-| ![Projects grouped by folder: compose projects with scenarios and Dockerfile apps](docs/screenshots/projects.png) | ![The run form of a Dockerfile with ports and an env file preview](docs/screenshots/build-run.png) |
+| ![Projects grouped by folder: compose projects with scenarios and Dockerfile apps](docs/screenshots/projects.png) | ![The run form of a Dockerfile with ports and an env file preview, secrets hidden](docs/screenshots/build-run.png) |
 
 | Images | Volumes |
 |---|---|
-| ![Images with the Dockerfile paths of compose builds and a Dockerfile app](docs/screenshots/images.png) | ![Volumes with sizes](docs/screenshots/volumes.png) |
+| ![Images with their registry or Dockerfile path, the containers that use them, and a dangling one](docs/screenshots/images.png) | ![Volumes with sizes, mountpoints and the containers that use them](docs/screenshots/volumes.png) |
+
+| Notifications |
+|---|
+| ![The notifications panel: an unhealthy and a failed container, projects started from a terminal, a Dockerfile app built and started, and the switch for desktop notifications](docs/screenshots/notifications.png) |
 
 ## License
 
