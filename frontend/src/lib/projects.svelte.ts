@@ -5,6 +5,7 @@ import type { App as AppModel, Info } from '../../bindings/github.com/YahorSviar
 import type { Project } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
 import type { Container } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
 import type { AppResources, AppView, Opened } from '../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
+import { composeProject } from './containers'
 import { docker } from './docker.svelte'
 import { href, router } from './router.svelte'
 import { scenarios, type AppAction } from './scenarios.svelte'
@@ -96,7 +97,7 @@ class Projects {
 
   // The containers of a project, from the containers list.
   containersOf(name: string): Container[] {
-    return docker.containers.filter((c) => c.labels?.['com.docker.compose.project'] === name)
+    return docker.containers.filter((c) => composeProject(c.labels) === name)
   }
 
   // Goes to Containers, which brings the project's group into view.

@@ -1,6 +1,6 @@
 import type { GraphEdge, Project } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
 import type { Container } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
-import { exitCodeOf, healthOf, issueOf, type Health } from './containers'
+import { composeProject, composeService, exitCodeOf, healthOf, issueOf, type Health } from './containers'
 
 // Conditions as compose names them; mirrors the constants in internal/compose.
 export const conditionStarted = 'service_started'
@@ -82,15 +82,13 @@ export function phaseText(l: Live): string {
   }
 }
 
-// The project's containers by service, one-off `compose run` containers
-// left out; replicas in name order.
+// The project's containers by service, one-off `compose run` and hook
+// containers left out; replicas in name order.
 export function containersByService(project: string, containers: Container[]): Map<string, Container[]> {
   const out = new Map<string, Container[]>()
   for (const c of containers) {
-    const labels = c.labels ?? {}
-    if (labels['com.docker.compose.project'] !== project) continue
-    if (labels['com.docker.compose.oneoff'] === 'True') continue
-    const svc = labels['com.docker.compose.service']
+    if (composeProject(c.labels) !== project) continue
+    const svc = composeService(c.labels)
     if (!svc) continue
     const list = out.get(svc) ?? []
     list.push(c)

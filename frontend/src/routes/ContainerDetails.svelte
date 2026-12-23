@@ -10,7 +10,16 @@
   import Sparkline from '../lib/components/Sparkline.svelte'
   import Spinner from '../lib/components/Spinner.svelte'
   import StatusDot from '../lib/components/StatusDot.svelte'
-  import { detailStatus, healthOf, issueOf, isStopped, publishedPorts, stateTone, statusNote } from '../lib/containers'
+  import {
+    composeProject,
+    detailStatus,
+    healthOf,
+    issueOf,
+    isStopped,
+    publishedPorts,
+    stateTone,
+    statusNote,
+  } from '../lib/containers'
   import { docker, serial } from '../lib/docker.svelte'
   import { abbreviateHome, formatBytes, formatPercent, shortId } from '../lib/format'
   import { href, router, type Tab } from '../lib/router.svelte'
@@ -82,7 +91,7 @@
   const issue = $derived(detail ? issueOf(detail.state, detail.exitCode, health) : null)
 
   const running = $derived(detail ? !isStopped(detail.state) : false)
-  const project = $derived(detail?.labels?.['com.docker.compose.project'] ?? '')
+  const project = $derived(composeProject(detail?.labels ?? null))
   const composeFiles = $derived(
     (detail?.labels?.['com.docker.compose.project.config_files'] ?? '').split(',').filter(Boolean),
   )

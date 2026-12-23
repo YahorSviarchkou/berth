@@ -4,7 +4,7 @@ import { ScenarioDone, ScenarioOutput } from '../../bindings/events'
 import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
 import type { Project, Service } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
 import type { Run, Scenario } from '../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
-import { isRunning } from './containers'
+import { composeProject, composeService, isRunning } from './containers'
 import { docker } from './docker.svelte'
 import { confirm, errorText, layout, toasts } from './ui.svelte'
 
@@ -43,13 +43,12 @@ export function dependencyClosure(services: Service[], roots: string[]): Set<str
   return seen
 }
 
-// The project's containers by service, from the containers list.
+// The state of the project's services, from the containers list.
 export function serviceStates(project: string): Map<string, string> {
   const out = new Map<string, string>()
   for (const c of docker.containers) {
-    const labels = c.labels ?? {}
-    if (labels['com.docker.compose.project'] !== project) continue
-    const svc = labels['com.docker.compose.service']
+    if (composeProject(c.labels) !== project) continue
+    const svc = composeService(c.labels)
     if (svc) out.set(svc, c.state)
   }
   return out

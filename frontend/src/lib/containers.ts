@@ -179,6 +179,28 @@ export function detailStatus(
   }
 }
 
+type Labels = Container['labels']
+
+const projectLabel = 'com.docker.compose.project'
+const oneoffLabel = 'com.docker.compose.oneoff'
+const hookLabel = 'com.docker.compose.hook'
+
+// The compose project a container belongs to, or ''; the same rule as in Go
+// (internal/docker). Compose puts the project and service labels on the
+// images it builds too, and a docker run container inherits them; the
+// oneoff or hook label is only on containers compose created.
+export function composeProject(labels: Labels): string {
+  if (labels?.[oneoffLabel] === undefined && labels?.[hookLabel] === undefined) return ''
+  return labels[projectLabel] ?? ''
+}
+
+// The service a container is a replica of, or ''. The containers of
+// `compose run` and of hooks belong to the project, but stand for no service.
+export function composeService(labels: Labels): string {
+  if (!composeProject(labels) || labels?.[oneoffLabel] === 'True' || labels?.[hookLabel] !== undefined) return ''
+  return labels?.['com.docker.compose.service'] ?? ''
+}
+
 export type PublishedPort = { text: string; publicPort: number; tcp: boolean }
 
 // Docker lists a published port once per address family; show it once.
