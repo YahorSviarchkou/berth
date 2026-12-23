@@ -11,7 +11,7 @@ What Berth reads from the Docker Engine API and how. Check the SDK docs before u
 | Actions | `start`, `stop`, `restart`, `DELETE /containers/{id}` | Remove of a running container needs `force`; ask the user |
 | Stats | `GET /containers/{id}/stats` | `stream=false` returns after a second sample (about a second), so CPU % can use `precpu_stats`; do not use `one-shot`. The list refreshes running containers about every 5 s while the Containers screen is visible and the window is shown, with at most 4 containers in flight. The memory limit is in the answer (the machine's memory when the container has none), the CPU limit is not |
 | Logs | `GET /containers/{id}/logs` | `follow`, `tail`, `timestamps`; non-TTY output is multiplexed with 8-byte headers (`stdcopy`) |
-| Events | `GET /events` | Filter `type=container,image,volume`; one subscription for the app. `docker update` sends a container `update` event |
+| Events | `GET /events` | Filter `type=container,image,volume`; one subscription for the app. `docker update` sends a container `update` event. A container event's attributes hold its name and labels; `die` adds `exitCode` and `execDuration` (seconds it ran), `kill` adds `signal` (a number) |
 | Images | `GET /images/json` | `identity=1` for the origin (Image store, below). With overlay2, empty `RepoDigests` usually means built locally (a local build that was pushed has a digest too). Dangling means untagged (`dangling=true`), whether or not a container uses it |
 | Volumes | `GET /volumes` (`VolumeList`) | Fast; "Used by" comes from the mounts in the containers list |
 | Volume sizes | `GET /system/df` (`DiskUsage`, volumes only) | Slow on large data: a separate call, only while the Volumes screen is open; a missing size is `-1` |
