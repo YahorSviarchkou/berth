@@ -85,14 +85,15 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
 - [ ] Remove stopped asks first and lists what it will remove.
 - [ ] Action colours: Start, Start all, Up and Up all have green icons at
       rest; Restart (the row and the details screen) turns blue, Stop and
-      Stop all amber and every trash button red on hover and on Tab focus; while a row is busy, or Docker is stopped, those
-      buttons are grey like any disabled control. A green icon never sits
-      on a running row: a running container shows Restart and Stop, a
-      running group Stop all. On Projects, the berth-dev card with every
-      container up shows a neutral Stop all and offers Up all (applies
-      changes) in ⋯; a scenario whose services all run has a grey ▷ titled
-      Up again (applies changes); in the Containers ⋯ menu, Up all and a
-      scenario are green only while something of theirs is stopped.
+      Stop all amber and every trash button red on hover and on Tab focus;
+      while a row is busy, or Docker is stopped, those buttons are grey
+      like any disabled control. A green icon never sits on a running row:
+      a running container shows Restart and Stop, a running group Stop
+      all. On Projects, the berth-dev card with every container up shows a
+      neutral Stop all and offers Up all (applies changes) in ⋯; a
+      scenario whose services all run has a grey ▷ titled Up again
+      (applies changes); in the Containers ⋯ menu, Up all and a scenario
+      are green only while something of theirs is stopped.
 - [ ] Filter chips (All, Running, Stopped) and search by name, image and
       port (`18080`) work.
 - [ ] Hide stopped in the `berth-dev` ⋯ menu folds `seed` into a last row
@@ -111,9 +112,10 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
       say the same in the same colours. `docker stop berth-dev-sick` ends as
       `Exited (137)` in grey, with a tooltip that explains it. Remove them
       with `docker rm -f berth-dev-fail berth-dev-sick`.
-- [ ] With the list left open and at least one container running, "just now"
-      of a stopped container turns to "1 minute ago", "2 minutes ago" by
-      itself.
+- [ ] With the list left open, `just now` of a stopped container turns to
+      `1m ago`, `2m ago` by itself, also while no container runs.
+- [ ] At the minimum window size, with a failed container far down the list,
+      only the list scrolls: there is no second scrollbar beside it.
 - [ ] `docker run -d --name berth-dev-loose berth-dev-app` (an image compose
       built) shows under Standalone, not in `berth-dev`; Remove… of
       `berth-dev` does not list it (cancel the dialog), and its details
@@ -198,6 +200,9 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
       using each image.
 - [ ] The locally built `app` image shows its Dockerfile path
       (`testdata/compose/app/Dockerfile`), and Open build folder opens it.
+- [ ] On a fresh `docker-ce` install (Engine 29.3 or newer; `docker info`
+      shows `io.containerd.snapshotter.v1`), an image from `docker build`
+      shows as built locally, not as docker.io.
 - [ ] Filters (All, In use, Dangling) and search work.
 - [ ] Remove dangling and removing one image ask first and say what goes.
       Try removing an image a container uses and note what Berth says.
