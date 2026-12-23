@@ -93,7 +93,8 @@ func projectsAndRuns(cs []docker.Container) (map[string]Project, map[string][]se
 		if known, ok := projects[p.Name]; !ok || len(known.ConfigFiles) == 0 {
 			projects[p.Name] = p
 		}
-		if service := c.Labels[labelService]; service != "" && c.ImageID != "" {
+		// A hook can run another image than its service's.
+		if service := c.Labels[labelService]; service != "" && c.ImageID != "" && !docker.IsHook(c.Labels) {
 			key := imageKey(c.ImageID)
 			runs[key] = append(runs[key], serviceRun{project: p, service: service})
 		}

@@ -428,12 +428,12 @@ func ProjectGraph(ctx context.Context, sr ServiceReader, cl ContainerLister, p P
 // of its containers, for when docker compose config cannot resolve the
 // project. The labels carry no profiles and no required flag: every
 // dependency counts as required. Services without a container are known
-// only as dependencies of others. Containers of `docker compose run` are
-// left out.
+// only as dependencies of others. Containers of `docker compose run` and of
+// hooks are left out.
 func LabelServices(project string, cs []docker.Container) []Service {
 	byName := make(map[string]*Service)
 	for _, c := range cs {
-		if docker.ContainerProject(c.Labels) != project || c.Labels[docker.OneoffLabel] == "True" {
+		if docker.ContainerProject(c.Labels) != project || !docker.IsReplica(c.Labels) {
 			continue
 		}
 		name := c.Labels[labelService]

@@ -22,24 +22,39 @@ const ProjectLabel = "com.docker.compose.project"
 // of docker compose run ("True"), never on an image, a network or a volume.
 const OneoffLabel = "com.docker.compose.oneoff"
 
+// HookLabel is set by compose on the containers of pre_start hooks, which
+// carry their service's name and no OneoffLabel. They stay only when the
+// hook failed.
+const HookLabel = "com.docker.compose.hook"
+
 // ContainerProject returns the compose project a container with these
 // labels belongs to, orphans of services removed from the compose file
 // included, or "" for a standalone container.
 //
 // The project label alone does not tell: a container started with docker
 // run from an image compose built inherits the image's project and service
-// labels. OneoffLabel, whatever its value, says compose made the container.
-//
-// TODO(discuss): two kinds of container now count as standalone though they
-// were grouped before: the pre_start hook containers of Compose 5, which
-// have com.docker.compose.hook and no oneoff label and stay only when the
-// hook fails, and containers of other tools that set the project label
-// themselves. Should the hook label count as well?
+// labels. OneoffLabel, whatever its value, or HookLabel says compose made
+// the container.
 func ContainerProject(labels map[string]string) string {
-	if _, ok := labels[OneoffLabel]; !ok {
+	_, oneoff := labels[OneoffLabel]
+	if !oneoff && !IsHook(labels) {
 		return ""
 	}
 	return labels[ProjectLabel]
+}
+
+// IsHook reports whether a container with these labels ran a hook of its
+// service, maybe on another image than the service's.
+func IsHook(labels map[string]string) bool {
+	_, ok := labels[HookLabel]
+	return ok
+}
+
+// IsReplica reports whether a container with these labels is one of its
+// compose service's own, so that its state is the service's: not one of
+// docker compose run and not a hook.
+func IsReplica(labels map[string]string) bool {
+	return ContainerProject(labels) != "" && labels[OneoffLabel] != "True" && !IsHook(labels)
 }
 
 // ProjectContainer is a container of a compose project.

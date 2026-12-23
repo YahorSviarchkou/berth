@@ -74,11 +74,17 @@ func TestContainerProject(t *testing.T) {
 		{"service container", containerLabels("shop", "False"), "shop"},
 		{"compose run", containerLabels("shop", "True"), "shop"},
 		{"docker run of a compose-built image", projectLabels("shop"), ""},
+		{"pre_start hook", map[string]string{ProjectLabel: "shop", HookLabel: "pre_start"}, "shop"},
 		{"oneoff label alone", map[string]string{OneoffLabel: "False"}, ""},
+		{"hook label alone", map[string]string{HookLabel: "pre_start"}, ""},
 	}
 	for _, tt := range tests {
 		if got := ContainerProject(tt.labels); got != tt.want {
 			t.Errorf("%s: got %q, want %q", tt.name, got, tt.want)
+		}
+		// Only the service's own container speaks for the service.
+		if got, want := IsReplica(tt.labels), tt.name == "service container"; got != want {
+			t.Errorf("%s: IsReplica = %v, want %v", tt.name, got, want)
 		}
 	}
 }

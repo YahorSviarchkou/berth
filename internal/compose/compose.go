@@ -82,8 +82,8 @@ func GroupContainers(cs []docker.Container) []Group {
 			g = &Group{Project: p, Containers: []docker.Container{}}
 			byName[p.Name] = g
 		} else if g.Project.WorkingDir == "" && len(g.Project.ConfigFiles) == 0 {
-			// Containers compose made before 1.25 lack the path labels; take
-			// them from one that has them.
+			// Hook containers and those compose made before 1.25 lack the
+			// path labels; take them from one that has them.
 			g.Project = p
 		}
 		if g.App == "" {

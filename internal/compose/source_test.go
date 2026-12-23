@@ -167,6 +167,7 @@ func TestImageSourceFromContainers(t *testing.T) {
 		{"build section without a known path", img, []docker.Container{fixtureCtr(dir, "f-1", "inline", id)}, local},
 		{"container of another image", img, []docker.Container{fixtureCtr(dir, "f-1", "string-build", "sha256:other")}, local},
 		{"container not made by compose", img, []docker.Container{inherited}, local},
+		{"hook of a service with a build section", img, []docker.Container{fixtureCtr(dir, "f-1", "string-build", id, docker.HookLabel, "pre_start")}, local},
 		{"project on stdin", img, []docker.Container{stdin}, local},
 		{
 			"image-only service beside the one that builds it", img,

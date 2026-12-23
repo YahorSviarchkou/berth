@@ -293,7 +293,9 @@ func TestLauncherStartStopNeedNoFolder(t *testing.T) {
 	d.containers = []docker.Container{
 		appContainer("c1", "web-app-1", web.ID, "web", "running"),
 		appContainer("c2", "api-app-1", "other", "api", "running"),
+		appContainer("c3", "web-app-run-1", web.ID, "web", "exited"),
 	}
+	d.containers[2].Labels[docker.OneoffLabel] = "True"
 	if err := os.RemoveAll(web.Context); err != nil {
 		t.Fatal(err)
 	}

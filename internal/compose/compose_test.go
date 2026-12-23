@@ -75,6 +75,13 @@ func byHand(name, project, service string) docker.Container {
 	return docker.Container{Name: name, Labels: map[string]string{labelProject: project, labelService: service}}
 }
 
+// hook is the container of a pre_start hook of service.
+func hook(name, project, service string) docker.Container {
+	c := byHand(name, project, service)
+	c.Labels[docker.HookLabel] = "pre_start"
+	return c
+}
+
 func names(g Group) []string {
 	out := []string{}
 	for _, c := range g.Containers {
@@ -124,15 +131,16 @@ func TestGroupContainers(t *testing.T) {
 			},
 		},
 		{
-			name: "docker run of a compose-built image is standalone, compose run is not",
+			name: "docker run of a compose-built image is standalone, compose run and hooks are not",
 			in: []docker.Container{
 				byHand("a-by-hand", "shop", "web"),
 				ctr("shop-web-1", "shop", "web", labelWorkingDir, "/srv/shop"),
 				ctr("shop-web-run-1", "shop", "web", docker.OneoffLabel, "True"),
 				byHand("b-by-hand", "gone", "app"),
+				hook("a-hook", "shop", "web"),
 			},
 			want: []group{
-				{project: Project{Name: "shop", WorkingDir: "/srv/shop", ConfigFiles: []string{}}, names: []string{"shop-web-1", "shop-web-run-1"}},
+				{project: Project{Name: "shop", WorkingDir: "/srv/shop", ConfigFiles: []string{}}, names: []string{"a-hook", "shop-web-1", "shop-web-run-1"}},
 				{standalone: true, names: []string{"a-by-hand", "b-by-hand"}},
 			},
 		},

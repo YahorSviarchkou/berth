@@ -477,7 +477,7 @@ func (l *Launcher) appImage(ctx context.Context, a apps.App) (AppImage, error) {
 		return AppImage{}, err
 	}
 	out := AppImage{ID: id}
-	for _, c := range appContainers(cs, a) {
+	for _, c := range appReplicas(cs, a) {
 		if c.ImageID != "" && strings.TrimPrefix(c.ImageID, "sha256:") != strings.TrimPrefix(id, "sha256:") {
 			out.Outdated = true
 		}
@@ -499,7 +499,7 @@ func (l *Launcher) startStop(ctx context.Context, a apps.App, start bool, line f
 	if err != nil {
 		return err
 	}
-	mine := appContainers(cs, a)
+	mine := appReplicas(cs, a)
 	if len(mine) == 0 {
 		return fmt.Errorf("%s has no container: use Build & Run", a.Name)
 	}
@@ -720,6 +720,12 @@ func appContainers(cs []docker.Container, a apps.App) []docker.Container {
 		}
 	}
 	return out
+}
+
+// appReplicas are the containers of app a that run its service: what Start,
+// Stop and the outdated check are about.
+func appReplicas(cs []docker.Container, a apps.App) []docker.Container {
+	return slices.DeleteFunc(appContainers(cs, a), func(c docker.Container) bool { return !docker.IsReplica(c.Labels) })
 }
 
 func labelsOf(cs []docker.Container) []map[string]string {

@@ -254,6 +254,7 @@ func TestLabelServices(t *testing.T) {
 		{Labels: map[string]string{labelProject: "shop", labelService: "debug", docker.OneoffLabel: "True", labelDependsOn: "web:service_started:false"}},
 		// docker run of an image compose built, as above.
 		byHand("by-hand", "shop", "manual"),
+		hook("shop-setup-pre-start", "shop", "setup"),
 		{Labels: map[string]string{}},
 	}
 	got := LabelServices("shop", cs)
