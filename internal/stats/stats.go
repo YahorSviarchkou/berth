@@ -115,7 +115,8 @@ func NewService(api API) *Service {
 }
 
 // Once takes one sample of each container in ids, a few requests at a time,
-// and returns them in the order of ids. Containers that fail are left out.
+// and returns them in the order of ids. Containers that fail are left out;
+// the result is never nil.
 func (s *Service) Once(ctx context.Context, ids []string) []Sample {
 	samples := make([]Sample, len(ids))
 	ok := make([]bool, len(ids))
@@ -169,9 +170,10 @@ func (s *Service) one(ctx context.Context, id string) (Sample, error) {
 }
 
 // Poll calls Once for the containers ids returns, right away and then every
-// interval, and passes non-empty results to emit, until ctx is cancelled.
-// A round that outlasts the interval delays the next one instead of
-// overlapping it.
+// interval, and passes every result to emit, until ctx is cancelled. An empty
+// round, never nil, counts too: the frontend moves the ages in the containers
+// list on with each round, also while nothing runs. A round that outlasts the
+// interval delays the next one instead of overlapping it.
 func (s *Service) Poll(ctx context.Context, interval time.Duration, ids func() []string, emit func([]Sample)) {
 	timer := time.NewTimer(0)
 	defer timer.Stop()
@@ -182,7 +184,7 @@ func (s *Service) Poll(ctx context.Context, interval time.Duration, ids func() [
 		case <-timer.C:
 		}
 		started := time.Now()
-		if samples := s.Once(ctx, ids()); len(samples) > 0 && ctx.Err() == nil {
+		if samples := s.Once(ctx, ids()); ctx.Err() == nil {
 			emit(samples)
 		}
 		timer.Reset(max(interval-time.Since(started), 0))

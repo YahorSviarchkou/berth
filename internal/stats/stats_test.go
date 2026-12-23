@@ -295,27 +295,36 @@ func TestPollEmitsRoundsAndStopsOnCancel(t *testing.T) {
 	}
 }
 
-func TestPollSkipsEmptyRounds(t *testing.T) {
-	api := &fakeAPI{}
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	rounds := make(chan struct{}, 64)
-	emits := make(chan []Sample, 1)
-	go NewService(api).Poll(ctx, time.Millisecond,
-		func() []string { rounds <- struct{}{}; return []string{"gone"} },
-		func(s []Sample) { emits <- s })
+func TestPollEmitsEmptyRounds(t *testing.T) {
+	for name, ids := range map[string][]string{
+		"nothing runs":   nil,
+		"container gone": {"gone"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			emits := make(chan []Sample, 16)
+			go NewService(&fakeAPI{}).Poll(ctx, time.Millisecond,
+				func() []string { return ids },
+				func(s []Sample) {
+					select {
+					case emits <- s:
+					case <-ctx.Done():
+					}
+				})
 
-	for range 3 {
-		select {
-		case <-rounds:
-		case <-time.After(waitTimeout):
-			t.Fatal("no round ran")
-		}
-	}
-	select {
-	case s := <-emits:
-		t.Fatalf("emitted empty round result %+v", s)
-	default:
+			for range 3 {
+				select {
+				case s := <-emits:
+					// The frontend gets the round as JSON: a list, not null.
+					if b, err := json.Marshal(s); err != nil || string(b) != "[]" {
+						t.Fatalf("round = %s, %v, want []", b, err)
+					}
+				case <-time.After(waitTimeout):
+					t.Fatal("no round emitted")
+				}
+			}
+		})
 	}
 }
 
