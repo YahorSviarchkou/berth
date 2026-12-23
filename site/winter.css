@@ -1,0 +1,57 @@
+/* The winter look of the header, with winter.js. */
+
+/* Behind the header's content, on its background. */
+.winter-snow {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+}
+
+/* Both lie over the header and take no room in it. */
+.winter-hat,
+.winter-tree {
+  position: absolute;
+  user-select: none;
+}
+
+/* Only the hat itself takes the pointer; the logo under it stays a link. */
+.winter-hat {
+  width: 26px;
+  height: 26px;
+  overflow: visible;
+  pointer-events: none;
+}
+
+.winter-hat g {
+  cursor: pointer;
+  pointer-events: auto;
+}
+
+.winter-hat .cloth {
+  fill: #e5534b;
+}
+
+.winter-hat .fur {
+  fill: none;
+  stroke: #f0f3f6;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+}
+
+.winter-tree {
+  bottom: 4px;
+  width: 26px;
+  height: 38px;
+  cursor: pointer;
+}
+
+/* Nothing moves then, so nothing is to be clicked. */
+@media (prefers-reduced-motion: reduce) {
+  .winter-hat g,
+  .winter-tree {
+    pointer-events: none;
+  }
+}
