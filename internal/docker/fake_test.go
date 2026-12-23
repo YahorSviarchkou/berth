@@ -21,16 +21,19 @@ type listAPI struct {
 	infoCalls     int
 	images        client.ImageListResult
 	imagesErr     error
-	du            client.DiskUsageResult
-	duErr         error
-	duOpts        client.DiskUsageOptions
-	volumes       client.VolumeListResult
-	volumesErr    error
-	volumeOpts    []client.VolumeListOptions
-	networks      client.NetworkListResult
-	networksErr   error
-	networkOpts   []client.NetworkListOptions
-	actionErr     error
+	// identityErr fails the image lists that ask for identities, as the
+	// client does before API 1.54.
+	identityErr error
+	du          client.DiskUsageResult
+	duErr       error
+	duOpts      client.DiskUsageOptions
+	volumes     client.VolumeListResult
+	volumesErr  error
+	volumeOpts  []client.VolumeListOptions
+	networks    client.NetworkListResult
+	networksErr error
+	networkOpts []client.NetworkListOptions
+	actionErr   error
 	// failIDs fails the actions on the given container, network or volume
 	// IDs only, with the error stored for each.
 	failIDs map[string]error
@@ -70,6 +73,9 @@ func (f *listAPI) Info(context.Context, client.InfoOptions) (client.SystemInfoRe
 
 func (f *listAPI) ImageList(_ context.Context, o client.ImageListOptions) (client.ImageListResult, error) {
 	f.calls = append(f.calls, o)
+	if o.Identity && f.identityErr != nil {
+		return client.ImageListResult{}, f.identityErr
+	}
 	return f.images, f.imagesErr
 }
 

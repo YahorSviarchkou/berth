@@ -49,11 +49,72 @@ func TestServiceImages(t *testing.T) {
 	if len(api.calls) != 2 {
 		t.Errorf("calls = %v, want one image list and one container list", api.calls)
 	}
-	if opts := api.calls[0].(client.ImageListOptions); opts.All {
-		t.Error("ImageList with All lists intermediate layers")
+	if opts := api.calls[0].(client.ImageListOptions); opts.All || !opts.Identity {
+		t.Errorf("ImageList options = %+v, want identities and, without All, no intermediate layers", opts)
 	}
 	if opts := api.calls[1].(client.ContainerListOptions); !opts.All {
 		t.Error("UsedBy must count stopped containers too")
+	}
+}
+
+func TestServiceImagesOrigin(t *testing.T) {
+	manifest := func(kind image.ManifestKind, available bool, id *image.Identity) image.ManifestSummary {
+		return image.ManifestSummary{Kind: kind, Available: available, ImageData: &image.ImageProperties{Identity: id}}
+	}
+	pull := func(repos ...string) *image.Identity {
+		id := &image.Identity{}
+		for _, r := range repos {
+			id.Pull = append(id.Pull, image.PullIdentity{Repository: r})
+		}
+		return id
+	}
+	build := &image.Identity{Build: []image.BuildIdentity{{Ref: "r"}}}
+	attestation := image.ManifestSummary{Kind: image.ManifestKindAttestation, Available: true}
+	tests := []struct {
+		name      string
+		manifests []image.ManifestSummary
+		want      Origin
+	}{
+		{"no manifests: overlay2 or an older API", nil, Origin{}},
+		{"built", []image.ManifestSummary{manifest(image.ManifestKindImage, true, build), attestation}, Origin{Known: true, Built: true}},
+		{
+			"pulled, one platform of two",
+			[]image.ManifestSummary{manifest(image.ManifestKindImage, false, nil), manifest(image.ManifestKindImage, true, pull("docker.io/library/redis"))},
+			Origin{Known: true, Pulled: []string{"docker.io/library/redis"}},
+		},
+		{
+			"repositories sorted, each once",
+			[]image.ManifestSummary{manifest(image.ManifestKindImage, true, pull("ghcr.io/x/y", "docker.io/x/y")), manifest(image.ManifestKindImage, true, pull("ghcr.io/x/y"))},
+			Origin{Known: true, Pulled: []string{"docker.io/x/y", "ghcr.io/x/y"}},
+		},
+		{"neither built nor pulled", []image.ManifestSummary{manifest(image.ManifestKindImage, true, nil)}, Origin{Known: true}},
+		{"nothing of it here", []image.ManifestSummary{manifest(image.ManifestKindImage, false, nil), attestation}, Origin{}},
+	}
+	for _, tt := range tests {
+		api := &listAPI{images: client.ImageListResult{Items: []image.Summary{{ID: "sha256:i", Manifests: tt.manifests}}}}
+		got, _, err := NewService(api).Images(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !reflect.DeepEqual(got[0].Origin, tt.want) {
+			t.Errorf("%s: got %+v, want %+v", tt.name, got[0].Origin, tt.want)
+		}
+	}
+}
+
+// An engine that cannot give the identities still lists its images.
+func TestServiceImagesWithoutIdentity(t *testing.T) {
+	api := &listAPI{
+		images:      client.ImageListResult{Items: []image.Summary{{ID: "sha256:i"}}},
+		identityErr: errors.New("requires API version 1.54"),
+	}
+	got, _, err := NewService(api).Images(context.Background())
+	if err != nil || len(got) != 1 || got[0].Origin.Known {
+		t.Errorf("Images = %+v, %v; want the image without an origin", got, err)
+	}
+	api.imagesErr = errors.New("daemon down")
+	if _, _, err := NewService(api).Images(context.Background()); !errors.Is(err, api.imagesErr) {
+		t.Errorf("err = %v, want daemon down", err)
 	}
 }
 

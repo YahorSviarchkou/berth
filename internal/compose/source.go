@@ -36,8 +36,8 @@ type Source struct {
 // ImageSource detects where img comes from; cs are the containers on
 // Docker, whose labels tell the compose files of a project.
 //
-// A repo digest means the image came from (or went to) a registry. Without
-// one, compose labels point at the Dockerfile of the service. Some compose
+// An image that came from a registry says so first (registryName). For any
+// other, compose labels point at the Dockerfile of the service. Some compose
 // versions do not label the images they build: then the compose containers
 // that run the image name the service, and the image counts as built by
 // compose only when the compose files give that service's Dockerfile, since
@@ -109,13 +109,7 @@ func imageKey(id string) string {
 }
 
 func imageSource(img docker.Image, projects map[string]Project, runs []serviceRun, fs *files) Source {
-	// TODO(discuss): with the containerd image store, the default of new
-	// Docker 29 installs, moby gives every tagged image a repo digest, so an
-	// image built locally reads as "registry" here and never gets further.
-	// What should tell a local build from a pull there?
-	if len(img.RepoDigests) > 0 {
-		repo, _, _ := strings.Cut(img.RepoDigests[0], "@")
-		full := normalizeRepository(repo)
+	if full := registryName(img); full != "" {
 		host, _, _ := strings.Cut(full, "/")
 		return Source{Kind: kindRegistry, Registry: full, Host: host}
 	}
@@ -137,6 +131,38 @@ func imageSource(img docker.Image, projects map[string]Project, runs []serviceRu
 		return Source{Kind: kindLabel, Path: src}
 	}
 	return Source{Kind: kindLocal}
+}
+
+// registryName returns the full name of the repository img came from, or
+// "" for an image that did not come from a registry.
+//
+// When the Engine recorded the image's origin, that decides: built here, or
+// never pulled, is no registry image, whatever its digests say. Otherwise a
+// repo digest means the image came from (or went to) a registry.
+func registryName(img docker.Image) string {
+	o := img.Origin
+	if !o.Known {
+		if len(img.RepoDigests) == 0 {
+			return ""
+		}
+		repo, _, _ := strings.Cut(img.RepoDigests[0], "@")
+		return normalizeRepository(repo)
+	}
+	if o.Built || len(o.Pulled) == 0 {
+		return ""
+	}
+	// The origin lacks the registry's port, which a digest has; the digest
+	// can also carry a name the image was only tagged with.
+	for _, d := range img.RepoDigests {
+		repo, _, _ := strings.Cut(d, "@")
+		full := normalizeRepository(repo)
+		host, rest, _ := strings.Cut(full, "/")
+		host, _, _ = strings.Cut(host, ":")
+		if slices.Contains(o.Pulled, host+"/"+rest) {
+			return full
+		}
+	}
+	return o.Pulled[0]
 }
 
 // normalizeRepository expands a familiar repository name the way Docker

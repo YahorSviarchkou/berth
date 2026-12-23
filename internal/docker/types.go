@@ -95,6 +95,22 @@ type Image struct {
 	Labels      map[string]string `json:"labels"`
 	Dangling    bool              `json:"dangling"`
 	UsedBy      []string          `json:"usedBy"`
+	Origin      Origin            `json:"-"`
+}
+
+// Origin is what the Engine itself recorded about where an image came from.
+// Tagging the image does not change it.
+type Origin struct {
+	// Known is false when the Engine records no origins: with the graph
+	// drivers (overlay2), and before API 1.54. Then only the repo digests
+	// tell. With the containerd image store they do not: every tagged image
+	// has one, an image built locally too.
+	Known bool
+	// Built says the image was built here, even when it was pushed since.
+	Built bool
+	// Pulled are the repositories the image was pulled from or pushed to,
+	// by full name but without the registry's port.
+	Pulled []string
 }
 
 // Volume is one row of the volumes list. UsedBy holds the names of

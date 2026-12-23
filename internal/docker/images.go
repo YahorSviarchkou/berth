@@ -10,6 +10,7 @@ import (
 
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
+	"github.com/moby/moby/api/types/image"
 	"github.com/moby/moby/client"
 )
 
@@ -24,7 +25,11 @@ var (
 // returns the containers it listed for that, so callers need not list them
 // again.
 func (s *Service) Images(ctx context.Context) ([]Image, []Container, error) {
-	res, err := s.api.ImageList(ctx, client.ImageListOptions{})
+	// The client refuses Identity before API 1.54, without a request.
+	res, err := s.api.ImageList(ctx, client.ImageListOptions{Identity: true})
+	if err != nil {
+		res, err = s.api.ImageList(ctx, client.ImageListOptions{})
+	}
 	if err != nil {
 		return nil, nil, fmt.Errorf("list images: %w", err)
 	}
@@ -52,10 +57,35 @@ func (s *Service) Images(ctx context.Context) ([]Image, []Container, error) {
 			Labels:      orEmptyMap(img.Labels),
 			Dangling:    isDangling(img.RepoTags),
 			UsedBy:      orEmpty(users),
+			Origin:      origin(img.Manifests),
 		})
 	}
 	slices.SortFunc(out, compareImages)
 	return out, containers(cs), nil
+}
+
+// origin reads what the Engine recorded about an image from the identities
+// of its manifests, one per platform. Graph drivers list no manifests.
+func origin(manifests []image.ManifestSummary) Origin {
+	var o Origin
+	for _, m := range manifests {
+		if m.Kind != image.ManifestKindImage || !m.Available || m.ImageData == nil {
+			continue
+		}
+		// An image that was neither built by BuildKit nor pulled, such as
+		// one of docker commit or the classic builder, has no identity.
+		o.Known = true
+		if m.ImageData.Identity == nil {
+			continue
+		}
+		o.Built = o.Built || len(m.ImageData.Identity.Build) > 0
+		for _, p := range m.ImageData.Identity.Pull {
+			o.Pulled = append(o.Pulled, p.Repository)
+		}
+	}
+	slices.Sort(o.Pulled)
+	o.Pulled = slices.Compact(o.Pulled)
+	return o
 }
 
 // compareImages orders tagged images by name and puts dangling ones last,

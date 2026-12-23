@@ -191,6 +191,62 @@ func TestImageSourceFromContainers(t *testing.T) {
 	}
 }
 
+// With the containerd image store every tagged image has a repo digest: the
+// origin the Engine recorded tells a local build from a pull. The cases are
+// what Docker 29.10 answers.
+func TestImageSourceFromOrigin(t *testing.T) {
+	dir, err := filepath.Abs("testdata")
+	if err != nil {
+		t.Fatal(err)
+	}
+	digest := func(repos ...string) []string {
+		out := []string{}
+		for _, r := range repos {
+			out = append(out, r+"@sha256:abc")
+		}
+		return out
+	}
+	built := docker.Origin{Known: true, Built: true}
+	pulled := func(repos ...string) docker.Origin { return docker.Origin{Known: true, Pulled: repos} }
+	registry := func(host, repo string) Source {
+		return Source{Kind: "registry", Registry: host + "/" + repo, Host: host}
+	}
+	dockerfile := filepath.Join(dir, "app", "Dockerfile")
+	labels := map[string]string{labelProject: "fixture", labelService: "string-build"}
+	cs := []docker.Container{fixtureCtr(dir, "f-1", "string-build", "sha256:run")}
+
+	tests := []struct {
+		name string
+		img  docker.Image
+		want Source
+	}{
+		{"pulled", docker.Image{RepoDigests: digest("redis"), Origin: pulled("docker.io/library/redis")}, registry("docker.io", "library/redis")},
+		{"docker build", docker.Image{RepoDigests: digest("berth-dev-plain"), Origin: built}, Source{Kind: "local"}},
+		{"docker build on a registry's name", docker.Image{RepoDigests: digest("ghcr.io/berth-dev/x"), Origin: built}, Source{Kind: "local"}},
+		{"compose build", docker.Image{RepoDigests: digest("fixture-string-build"), Labels: labels, Origin: built}, Source{Kind: "compose", Path: dockerfile}},
+		{"compose build without labels", docker.Image{ID: "sha256:run", RepoDigests: digest("fixture-string-build"), Origin: built}, Source{Kind: "compose", Path: dockerfile}},
+		{
+			"dockerfile app",
+			docker.Image{RepoDigests: digest("web-app"), Labels: map[string]string{labelApp: "id1", LabelAppDockerfile: "/srv/web/Dockerfile"}, Origin: built},
+			Source{Kind: "local", Path: "/srv/web/Dockerfile"},
+		},
+		{"pulled, then only its new tag kept", docker.Image{RepoDigests: digest("berth-dev-only"), Origin: pulled("docker.io/library/alpine")}, registry("docker.io", "library/alpine")},
+		{"pulled and tagged", docker.Image{RepoDigests: digest("berth-dev-retag", "busybox"), Origin: pulled("docker.io/library/busybox")}, registry("docker.io", "library/busybox")},
+		{"pulled from a registry with a port", docker.Image{RepoDigests: digest("mine", "localhost:5000/app"), Origin: pulled("localhost/app")}, registry("localhost:5000", "app")},
+		{"pulled with compose labels", docker.Image{RepoDigests: digest("ghcr.io/x/y"), Labels: labels, Origin: pulled("ghcr.io/x/y")}, registry("ghcr.io", "x/y")},
+		{"built, then pushed", docker.Image{RepoDigests: digest("localhost:5000/app"), Origin: docker.Origin{Known: true, Built: true, Pulled: []string{"localhost/app"}}}, Source{Kind: "local"}},
+		{"docker commit or the classic builder", docker.Image{RepoDigests: digest("berth-dev-commit"), Origin: docker.Origin{Known: true}}, Source{Kind: "local"}},
+		{"origin not recorded", docker.Image{RepoDigests: digest("berth-dev-plain")}, registry("docker.io", "library/berth-dev-plain")},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := ImageSource(tt.img, cs); got != tt.want {
+				t.Errorf("got %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
 // Two services build the image: the answer does not depend on the order
 // the Engine lists the containers in.
 func TestImageSourceIsDeterministic(t *testing.T) {
