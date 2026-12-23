@@ -69,6 +69,8 @@ func newShell(app *application.App, window *application.WebviewWindow, berth *Ap
 	window.OnWindowEvent(events.Common.WindowRestore, shown)
 	window.OnWindowEvent(events.Common.WindowShow, shown)
 
+	berth.desktop.OnNotificationClick(s.openNotification)
+
 	return s
 }
 
@@ -105,6 +107,13 @@ func (s *shell) show() {
 func (s *shell) checkForUpdates() {
 	s.show()
 	s.berth.requestUpdateCheck()
+}
+
+// openNotification answers a click on the desktop notification id: it shows
+// the window and leads to what the notification was about.
+func (s *shell) openNotification(id string) {
+	s.show()
+	s.berth.openNotice(id)
 }
 
 func (s *shell) hide() {

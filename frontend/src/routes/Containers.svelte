@@ -39,11 +39,16 @@
   let query = $state('')
   const busy = new SvelteSet<string>()
 
-  // Show in Containers from the Projects screen: the group comes into view
-  // once the list has drawn it.
+  // Show in Containers from the Projects screen, or a notification: the
+  // group comes into view once the list has drawn it. A search or a filter
+  // that leaves the group out is cleared.
   $effect(() => {
     const name = projects.scrollTo
-    if (!name || groups.length === 0) return
+    if (!name || docker.groups.items.length === 0) return
+    if (!groups.some(({ group }) => !group.standalone && group.project.name === name)) {
+      query = ''
+      filter = 'all'
+    }
     void tick().then(() => {
       document.querySelector(`[data-group="${CSS.escape(name)}"]`)?.scrollIntoView({ block: 'start' })
       projects.scrollTo = null

@@ -34,6 +34,16 @@ export const FilesDropped = "files:dropped";
 export const LogsLines = "logs:lines";
 
 /**
+ * Name of the custom event "notices:changed".
+ */
+export const NoticesChanged = "notices:changed";
+
+/**
+ * Name of the custom event "notices:open".
+ */
+export const NoticesOpen = "notices:open";
+
+/**
  * Name of the custom event "scenario:done".
  */
 export const ScenarioDone = "scenario:done";

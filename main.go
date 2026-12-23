@@ -12,6 +12,7 @@ import (
 	"github.com/YahorSviarchkou/berth/internal/desktop"
 	"github.com/YahorSviarchkou/berth/internal/docker"
 	"github.com/YahorSviarchkou/berth/internal/events"
+	"github.com/YahorSviarchkou/berth/internal/notices"
 	"github.com/YahorSviarchkou/berth/internal/scenarios"
 	"github.com/YahorSviarchkou/berth/internal/stats"
 	"github.com/YahorSviarchkou/berth/internal/update"
@@ -44,6 +45,9 @@ func init() {
 	// true when the window is shown again, false when it hides to the tray
 	// or minimises.
 	application.RegisterEvent[bool]("app:visibility")
+	application.RegisterEvent[notices.Update]("notices:changed")
+	// A click on a desktop notification: open what the entry is about.
+	application.RegisterEvent[string]("notices:open")
 	application.RegisterEvent[update.Notice]("update:available")
 	// The tray's Check for updates…: open the version popover and check.
 	application.RegisterEvent[application.Void]("update:check")
@@ -73,7 +77,13 @@ func run() error {
 	if perr != nil {
 		log.Printf("scenarios: %v", perr)
 	}
-	berth := NewApp(cli, err, desktop.New(), scenarios.NewStore(path))
+	// Without it the switch for desktop notifications holds until Berth
+	// quits.
+	noticesPath, nerr := notices.DefaultPath()
+	if nerr != nil {
+		log.Printf("notifications: %v", nerr)
+	}
+	berth := NewApp(cli, err, desktop.New(), scenarios.NewStore(path), noticesPath)
 	app := application.New(application.Options{
 		Name:        "Berth",
 		Description: "Lightweight desktop GUI for the Docker Engine",

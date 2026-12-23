@@ -36,7 +36,7 @@ func (r *recorder) take() []emitted {
 }
 
 func TestSetVisible(t *testing.T) {
-	a := NewApp(nil, errors.New("no docker"), nil, scenarios.NewStore(""))
+	a := NewApp(nil, errors.New("no docker"), nil, scenarios.NewStore(""), "")
 	rec := &recorder{}
 	a.attach(rec.emit, func(string) {})
 
@@ -78,7 +78,7 @@ func TestSetVisible(t *testing.T) {
 }
 
 func TestStreamEnded(t *testing.T) {
-	a := NewApp(nil, errors.New("no docker"), nil, scenarios.NewStore(""))
+	a := NewApp(nil, errors.New("no docker"), nil, scenarios.NewStore(""), "")
 	rec := &recorder{}
 	a.attach(rec.emit, func(string) {})
 

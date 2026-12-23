@@ -13,7 +13,7 @@ export function errorText(err: unknown): string {
   return String(err)
 }
 
-export type ToastKind = 'info' | 'error'
+export type ToastKind = 'info' | 'warn' | 'error'
 export type Toast = { id: number; text: string; kind: ToastKind }
 
 class Toasts {
@@ -23,7 +23,7 @@ class Toasts {
   show(text: string, kind: ToastKind = 'info') {
     const id = this.next++
     this.items.push({ id, text, kind })
-    setTimeout(() => this.dismiss(id), kind === 'error' ? 6000 : 3000)
+    setTimeout(() => this.dismiss(id), kind === 'info' ? 3000 : 6000)
   }
 
   error(err: unknown) {

@@ -3,6 +3,7 @@
   import ConfirmDialog from './lib/components/ConfirmDialog.svelte'
   import DependencyGraph from './lib/components/DependencyGraph.svelte'
   import ErrorScreen from './lib/components/ErrorScreen.svelte'
+  import NotificationBell from './lib/components/NotificationBell.svelte'
   import RemoveProjectDialog from './lib/components/RemoveProjectDialog.svelte'
   import RunForm from './lib/components/RunForm.svelte'
   import RunPanel from './lib/components/RunPanel.svelte'
@@ -15,6 +16,7 @@
   import { dependencyGraph } from './lib/depgraph.svelte'
   import { docker } from './lib/docker.svelte'
   import { formatBytes } from './lib/format'
+  import { notices } from './lib/notices.svelte'
   import { href, router } from './lib/router.svelte'
   import Spinner from './lib/components/Spinner.svelte'
   import { projects } from './lib/projects.svelte'
@@ -33,6 +35,7 @@
   update.start()
   scenarios.start()
   projects.start()
+  notices.start()
 
   let version = $state('')
   Backend.Version().then((v) => (version = v))
@@ -116,6 +119,7 @@
         <a href={href.volumes} class:active={section === 'volumes'} onclick={uncover}>Volumes</a>
         <a href={href.projects} class:active={section === 'projects'} onclick={uncover}>Projects</a>
       </nav>
+      <NotificationBell />
     </header>
   {/if}
 
@@ -229,6 +233,10 @@
 {/if}
 <ConfirmDialog />
 <Toasts />
+<!-- New notifications that no toast shows; the toasts are announced on their own. -->
+<div class="sr-only" style:inset="0 auto auto 0" aria-live="polite">
+  {#key notices.announced}<span>{notices.announced?.text ?? ''}</span>{/key}
+</div>
 {#if !layout.logsFullScreen}
   <UpdateToast />
 {/if}

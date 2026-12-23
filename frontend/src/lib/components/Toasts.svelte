@@ -37,6 +37,11 @@
     cursor: pointer;
   }
 
+  .toast.warn {
+    border-color: var(--amber);
+    color: var(--warn-text);
+  }
+
   .toast.error {
     border-color: var(--border-danger);
     background: var(--bg-danger);

@@ -30,7 +30,9 @@ export function exitCodeOf(status: string): number | null {
 }
 
 // 128 + SIGINT, SIGKILL and SIGTERM: an ordinary docker stop ends this way,
-// so these codes alone do not say that the container failed.
+// so these codes alone do not say that the container failed. The
+// notifications go by the same codes: failed in internal/notices/watch.go,
+// to be changed together with this.
 const stopCodes: Partial<Record<number, string>> = {
   130: 'Stopped by an interrupt (Ctrl+C)',
   137: 'Stopped by force, or out of memory',

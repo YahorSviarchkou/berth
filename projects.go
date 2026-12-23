@@ -61,10 +61,12 @@ var openFilters = []application.FileFilter{
 	{DisplayName: "All files", Pattern: "*"},
 }
 
-// useWindow gives the App the window its dialogs open over, and passes
-// files dropped onto it to the frontend as files:dropped events.
+// useWindow gives the App the window its dialogs open over and whose focus
+// decides how a notice shows, and passes files dropped onto it to the
+// frontend as files:dropped events.
 func (a *App) useWindow(app *application.App, window *application.WebviewWindow) {
 	a.picker = wailsPicker{app: app, window: window}
+	a.hasFocus = window.IsFocused
 	// TODO(linux): check on Ubuntu that dropping a file from Files onto the
 	// window reaches Berth: WebKitGTK reports drops through GTK, not HTML.
 	window.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {

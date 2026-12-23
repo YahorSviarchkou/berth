@@ -12,6 +12,9 @@ import { confirm, errorText, layout, toasts } from './ui.svelte'
 // Lines a run keeps; a long build prints thousands.
 const maxLines = 5000
 const maxToastName = 40
+// Finished runs whose output is kept after it left the screen, so that a
+// notification can lead back to it.
+const keptRuns = 5
 
 export type RunAction = 'up' | 'stop' | 'up-all' | AppAction
 export type AppAction = 'app-up' | 'app-rebuild' | 'app-build' | 'app-run' | 'app-start' | 'app-stop' | 'app-remove'
@@ -222,20 +225,39 @@ class Scenarios {
     return this.lines.get(id) ?? []
   }
 
+  // The output of run id is on screen, or about to be: launch() shows a run
+  // that ended before the call that started it returned.
+  onScreen(id: string): boolean {
+    return this.visible(id) || (this.starting.size > 0 && !this.runs[id]?.project)
+  }
+
+  // Berth still has the output of run id.
+  has(id: string): boolean {
+    return !!this.runs[id]?.project
+  }
+
   // The panel shows run id and is on screen.
   private visible(id: string): boolean {
     return this.shown === id && !layout.logsFullScreen
   }
 
-  // A finished run that is not on screen says how it ended in a toast and
-  // is dropped.
+  // A run that ended off screen. How it ended is a notice, toast included,
+  // which Go sends (notices.svelte.ts); only a cancelled run has none, and
+  // a toast here confirms the cancel.
   private settle(run: RunState) {
     if (this.visible(run.id)) return
-    const what = runTitle(run, maxToastName)
-    if (run.error === 'cancelled') toasts.show(`${what}: cancelled`)
-    else if (run.error) toasts.show(`${what} failed: ${run.error}`, 'error')
-    else toasts.show(`${what}: done`)
-    if (this.shown !== run.id) this.drop(run.id)
+    if (run.error === 'cancelled') toasts.show(`${runTitle(run, maxToastName)}: cancelled`)
+    this.retire()
+  }
+
+  // Drops the finished runs that are off screen but the newest few. No
+  // notice leads to a cancelled one.
+  private retire() {
+    const off = Object.values(this.runs)
+      .filter((r) => r.done && r.project !== '' && r.id !== this.shown)
+      .sort((a, b) => Number(b.id) - Number(a.id))
+    let kept = 0
+    for (const r of off) if (r.error === 'cancelled' || ++kept > keptRuns) this.drop(r.id)
   }
 
   private drop(id: string) {
@@ -313,11 +335,10 @@ class Scenarios {
   }
 
   show(id: string) {
-    const prev = this.shown ? this.runs[this.shown] : undefined
-    if (prev && prev.id !== id && prev.done) this.drop(prev.id)
     if (this.shown !== id) panelSize.expanded = false
     this.shown = id
     this.panelCollapsed = false
+    this.retire()
   }
 
   cancel(id: string) {
@@ -327,13 +348,12 @@ class Scenarios {
     void App.CancelScenarioRun(id).catch((err) => toasts.error(err))
   }
 
-  // Hides the panel. A finished run is dropped; a running one goes on, the
-  // footer leads back to it and a toast says how it ended.
+  // Hides the panel. A running run goes on, the footer leads back to it and
+  // a notice says how it ended.
   closePanel() {
-    const run = this.shown ? this.runs[this.shown] : undefined
     this.shown = null
     panelSize.expanded = false
-    if (run?.done) this.drop(run.id)
+    this.retire()
   }
 
   edit(sc: Scenario) {

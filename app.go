@@ -18,6 +18,7 @@ import (
 	"github.com/YahorSviarchkou/berth/internal/docker"
 	"github.com/YahorSviarchkou/berth/internal/events"
 	"github.com/YahorSviarchkou/berth/internal/logs"
+	"github.com/YahorSviarchkou/berth/internal/notices"
 	"github.com/YahorSviarchkou/berth/internal/scenarios"
 	"github.com/YahorSviarchkou/berth/internal/stats"
 	"github.com/YahorSviarchkou/berth/internal/update"
@@ -37,6 +38,8 @@ const (
 	eventUpdateCheck    = "update:check"
 	eventScenarioOutput = "scenario:output"
 	eventScenarioDone   = "scenario:done"
+	eventNotices        = "notices:changed"
+	eventNoticeOpen     = "notices:open"
 )
 
 // Kinds of stream a StreamError names.
@@ -107,6 +110,7 @@ type App struct {
 	events  events.Source
 	desktop desktop.Desktop
 	updates *update.Checker
+	notices *notices.Service
 	// compose and runner run scenarios; nil without Docker, like docker.
 	compose   *compose.CLI
 	runner    *scenarios.Runner
@@ -118,6 +122,8 @@ type App struct {
 	dockerErr error
 	// picker shows the file dialogs of Open…; main sets it with useWindow.
 	picker picker
+	// hasFocus asks the window for the focus; useWindow sets it.
+	hasFocus func() bool
 
 	streams *streams
 	emit    func(name string, data any)
@@ -134,8 +140,8 @@ type App struct {
 
 // NewApp builds the services over cli. A nil cli means Docker could not be
 // set up: every Docker binding then returns dockerErr. Scenarios are kept
-// in store either way.
-func NewApp(cli *client.Client, dockerErr error, d desktop.Desktop, store *scenarios.Store) *App {
+// in store either way. noticesPath is the file of the notification switch.
+func NewApp(cli *client.Client, dockerErr error, d desktop.Desktop, store *scenarios.Store, noticesPath string) *App {
 	a := &App{
 		desktop:   d,
 		updates:   update.New(version),
@@ -146,8 +152,11 @@ func NewApp(cli *client.Client, dockerErr error, d desktop.Desktop, store *scena
 		tooltip:   func(string) {},
 		refresh:   make(chan struct{}, 1),
 		visible:   true,
+		hasFocus:  func() bool { return false },
 	}
+	var inspector notices.Inspector
 	if cli != nil {
+		inspector = cli
 		a.docker = docker.NewService(cli)
 		a.stats = stats.NewService(cli)
 		a.logs = logs.NewService(cli)
@@ -157,10 +166,17 @@ func NewApp(cli *client.Client, dockerErr error, d desktop.Desktop, store *scena
 		a.compose = compose.NewCLI(cli.DaemonHost())
 		a.runner = scenarios.NewRunner(a.compose,
 			func(o scenarios.Output) { a.emit(eventScenarioOutput, o) },
-			func(d scenarios.Done) { a.emit(eventScenarioDone, d) },
+			// First the end of the run, which carries its error, then what
+			// the notice says about it.
+			func(d scenarios.Done) {
+				a.emit(eventScenarioDone, d)
+				a.notices.RunEnded(d)
+			},
 		)
 		a.launcher = scenarios.NewLauncher(store, a.runner, a.compose, a.docker)
 	}
+	a.notices = notices.New(inspector, d, noticesPath, a.focused,
+		func(u notices.Update) { a.emit(eventNotices, u) })
 	return a
 }
 
@@ -171,20 +187,27 @@ func (a *App) attach(emit func(name string, data any), tooltip func(text string)
 	a.tooltip = tooltip
 }
 
-// ServiceStartup starts the Docker events hub, the tray tooltip loop and
-// the startup update check on the application context; Wails cancels it on
-// shutdown.
+// ServiceStartup starts the Docker events hub, the notices, the tray
+// tooltip loop and the startup update check on the application context;
+// Wails cancels it on shutdown.
 func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
 	a.streams = newStreams(ctx)
 	go a.tooltipLoop(ctx)
 	a.refreshTooltip()
+	go a.notices.Run(ctx)
 	// Every start asks GitHub, so a release published since the last
 	// check is found without waiting for the day to pass.
 	go a.checkUpdate(ctx, true)
 	if a.events != nil {
 		hub := events.NewHub(a.events, eventsWindow, a.onChange, a.onState)
-		// docker update changes a CPU limit live.
-		hub.Invalidate = a.stats.ForgetLimits
+		hub.Invalidate = func(id string) {
+			// docker update changes a CPU limit live.
+			a.stats.ForgetLimits(id)
+			if id == "" {
+				a.notices.Missed()
+			}
+		}
+		hub.Observe = a.notices.Handle
 		go hub.Run(ctx)
 	}
 	return nil
@@ -347,6 +370,45 @@ func (a *App) CheckForUpdates(ctx context.Context) (update.Status, error) {
 // check, for the tray's Check for updates….
 func (a *App) requestUpdateCheck() {
 	a.emit(eventUpdateCheck, nil)
+}
+
+// focused reports whether the user is looking at Berth: the window is shown
+// and has the focus.
+func (a *App) focused() bool {
+	a.mu.Lock()
+	visible := a.visible
+	a.mu.Unlock()
+	return visible && a.hasFocus()
+}
+
+// openNotice asks the frontend to open what the desktop notification id was
+// about, unless its entry is gone.
+func (a *App) openNotice(id string) {
+	if entry := a.notices.Subject(id); entry != "" {
+		a.emit(eventNoticeOpen, entry)
+	}
+}
+
+// Notices returns the entries of the Notifications panel and its switch.
+// Changes arrive as notices:changed events.
+func (a *App) Notices() notices.State {
+	return a.notices.State()
+}
+
+// NoticesSeen says that the user opened the panel, which clears the badge.
+func (a *App) NoticesSeen() notices.State {
+	return a.notices.Seen()
+}
+
+// ClearNotices removes every entry of the panel.
+func (a *App) ClearNotices() notices.State {
+	return a.notices.Clear()
+}
+
+// SetDesktopNotices turns desktop notifications on or off and remembers it.
+// An error means that only the remembering failed.
+func (a *App) SetDesktopNotices(on bool) error {
+	return a.notices.SetDesktop(on)
 }
 
 // Engine returns the version and platform of the connected Docker Engine.

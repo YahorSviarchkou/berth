@@ -40,7 +40,7 @@ func (f *logsAPI) ContainerLogs(ctx context.Context, _ string, _ client.Containe
 }
 
 func followApp(api logs.API) (*App, *recorder) {
-	a := NewApp(nil, errors.New("no docker"), nil, scenarios.NewStore(""))
+	a := NewApp(nil, errors.New("no docker"), nil, scenarios.NewStore(""), "")
 	a.docker = docker.NewService(nil) // only ready() looks at it
 	a.logs = logs.NewService(api)
 	rec := &recorder{}

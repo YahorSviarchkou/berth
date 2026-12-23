@@ -24,6 +24,9 @@ import * as compose$0 from "./internal/compose/models.js";
 import * as docker$0 from "./internal/docker/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import * as notices$0 from "./internal/notices/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import * as scenarios$0 from "./internal/scenarios/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -98,6 +101,13 @@ export function CheckForUpdates(): $CancellablePromise<update$0.Status> {
  */
 export function CheckPorts(id: string, ports: apps$0.Port[] | null): $CancellablePromise<apps$0.PortWarning[] | null> {
     return $Call.ByID(3134054305, id, ports);
+}
+
+/**
+ * ClearNotices removes every entry of the panel.
+ */
+export function ClearNotices(): $CancellablePromise<notices$0.State> {
+    return $Call.ByID(4244293643);
 }
 
 /**
@@ -203,6 +213,21 @@ export function FollowLogs(id: string, tail: number): $CancellablePromise<number
  */
 export function Images(): $CancellablePromise<$models.ImageView[] | null> {
     return $Call.ByID(1208256211);
+}
+
+/**
+ * Notices returns the entries of the Notifications panel and its switch.
+ * Changes arrive as notices:changed events.
+ */
+export function Notices(): $CancellablePromise<notices$0.State> {
+    return $Call.ByID(787555950);
+}
+
+/**
+ * NoticesSeen says that the user opened the panel, which clears the badge.
+ */
+export function NoticesSeen(): $CancellablePromise<notices$0.State> {
+    return $Call.ByID(2694062165);
 }
 
 /**
@@ -431,6 +456,14 @@ export function ScenarioRuns(): $CancellablePromise<scenarios$0.Run[] | null> {
  */
 export function Scenarios(): $CancellablePromise<scenarios$0.Scenario[] | null> {
     return $Call.ByID(858286332);
+}
+
+/**
+ * SetDesktopNotices turns desktop notifications on or off and remembers it.
+ * An error means that only the remembering failed.
+ */
+export function SetDesktopNotices(on: boolean): $CancellablePromise<void> {
+    return $Call.ByID(4220520402, on);
 }
 
 /**
