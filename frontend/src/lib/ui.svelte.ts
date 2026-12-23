@@ -14,15 +14,22 @@ export function errorText(err: unknown): string {
 }
 
 export type ToastKind = 'info' | 'warn' | 'error'
-export type Toast = { id: number; text: string; kind: ToastKind }
+export type Toast = { id: number; text: string; kind: ToastKind; notice: boolean }
+
+// Toasts of notifications on screen at once; the panel has them all.
+const maxNotices = 3
 
 class Toasts {
   items: Toast[] = $state([])
   private next = 1
 
-  show(text: string, kind: ToastKind = 'info') {
+  show(text: string, kind: ToastKind = 'info', notice = false) {
     const id = this.next++
-    this.items.push({ id, text, kind })
+    if (notice) {
+      const shown = this.items.filter((t) => t.notice)
+      if (shown.length >= maxNotices) this.dismiss(shown[0].id)
+    }
+    this.items.push({ id, text, kind, notice })
     setTimeout(() => this.dismiss(id), kind === 'info' ? 3000 : 6000)
   }
 

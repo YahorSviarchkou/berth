@@ -15,6 +15,9 @@ const maxToastName = 40
 // Finished runs whose output is kept after it left the screen, so that a
 // notification can lead back to it.
 const keptRuns = 5
+// Actions whose success is no notice; takesDown in internal/notices/text.go
+// names the same ones.
+const takesDown: RunAction[] = ['stop', 'app-stop', 'app-remove']
 
 export type RunAction = 'up' | 'stop' | 'up-all' | AppAction
 export type AppAction = 'app-up' | 'app-rebuild' | 'app-build' | 'app-run' | 'app-start' | 'app-stop' | 'app-remove'
@@ -242,11 +245,13 @@ class Scenarios {
   }
 
   // A run that ended off screen. How it ended is a notice, toast included,
-  // which Go sends (notices.svelte.ts); only a cancelled run has none, and
-  // a toast here confirms the cancel.
+  // which Go sends (notices.svelte.ts). A cancelled run and a stop or a
+  // removal that worked have none: a toast here confirms them.
   private settle(run: RunState) {
     if (this.visible(run.id)) return
-    if (run.error === 'cancelled') toasts.show(`${runTitle(run, maxToastName)}: cancelled`)
+    const what = runTitle(run, maxToastName)
+    if (run.error === 'cancelled') toasts.show(`${what}: cancelled`)
+    else if (!run.error && takesDown.includes(run.action)) toasts.show(`${what}: done`)
     this.retire()
   }
 

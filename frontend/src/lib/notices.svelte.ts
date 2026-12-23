@@ -87,7 +87,7 @@ class Notices {
     // The run's error can quote its output, so it stays inside the window.
     const error = scenarios.runs[n.runId]?.error
     const kind = n.kind === Kind.KindUnhealthy ? 'warn' : n.problem ? 'error' : 'info'
-    toasts.show(error ? `${n.text}: ${error}` : n.text, kind)
+    toasts.show(error ? `${n.text}: ${error}` : n.text, kind, true)
   }
 
   openPanel() {
