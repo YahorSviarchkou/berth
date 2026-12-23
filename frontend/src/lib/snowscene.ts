@@ -1,5 +1,6 @@
 // The snow scene of the winter look, drawn on one canvas over the header:
-// showers, drifts on its bottom edge, a small fir tree and a snowman.
+// showers, drifts on its bottom edge, a small fir tree, a sleigh, a strip of
+// ice and a snowman.
 //
 // A running CSS animation or requestAnimationFrame makes the WebView draw at
 // the screen's refresh rate, so the scene draws from a timer of its own that
@@ -9,13 +10,15 @@ const frameMs = 33
 // The drifts are a height map in columns of `cell` px from the header's left
 // edge. Lengths are CSS px, amounts of snow px² as they lie, times s.
 const cell = 2
-const maxHeight = 12
+const maxHeight = 30
+// Under the sleigh, where the ice begins.
+const thinHeight = 3.6
 // What the plough leaves behind.
 const thin = 0.7
 // The steepest slope snow rests at, in px between neighbouring columns.
-const repose = 0.9
+const repose = 1.35
 // The sharpest edge that stays, as the change of that slope.
-const sharpest = 0.12
+const sharpest = 0.3
 // Sliding snow stops at the latest this long after the last disturbance.
 const settleTime = 2.5
 const shakeTime = 1.1
@@ -24,7 +27,7 @@ export const lightsTime = 3
 // The heap in front of the plough that turns into a snowman at the end of a
 // stroke, if an earlier stroke ended there too.
 const heapReach = 26
-const heapSnow = 440
+const heapSnow = 600
 const manSnow = 330
 const manTime = 0.7
 const manHalf = 11
@@ -32,7 +35,7 @@ const manHalf = 11
 // A whirl: this many quick strokes to and fro, one after the other in the
 // same press, each over a good part of the drifts.
 const whirlStrokes = 4
-const whirlWithin = 1.4
+const whirlWithin = 1.5
 // A turn back shorter than this is an unsteady hand, not a stroke.
 const tremble = 8
 const whirlFlakes = 30
@@ -59,15 +62,19 @@ export interface Layout {
   // The free part of the bottom edge, where the drifts lie.
   left: number
   right: number
-  // The middle of the tree, or null where it has no room.
+  // The middle of the tree and of the sleigh, or null where one has no room.
   tree: number | null
+  sleigh: number | null
+  // The strip of ice under the tabs.
+  ice: [number, number] | null
   // Where flakes may fall: the columns between the words.
   gaps: [number, number][]
 }
 
 interface Flake {
-  // clump: off the tree or the snowman, falls like a stone.
-  kind: 'shower' | 'whirl' | 'clump'
+  // clump: off the tree or the snowman, falls like a stone. fading: thrown
+  // up by a whirl and gone before it lands.
+  kind: 'shower' | 'clump' | 'whirl' | 'fading'
   x: number
   y: number
   vx: number
@@ -75,8 +82,9 @@ interface Flake {
   r: number
   alpha: number
   phase: number
-  // The snow it adds where it lands.
+  // The snow it adds where it lands, and whether it packs down there.
   snow: number
+  packs: boolean
 }
 
 interface Stroke {
@@ -96,6 +104,11 @@ function clamp(x: number, min: number, max: number): number {
 // The uneven layer that lies there from the start.
 function firstLayer(x: number): number {
   return 3.4 + 1.5 * Math.sin(x / 47) + 0.9 * Math.sin(x / 19 + 2) + 0.4 * Math.sin(x / 7.3)
+}
+
+// Falling snow packs down, so showers alone never rise above this.
+function packedLayer(x: number): number {
+  return 6.6 + 2.3 * Math.sin(x / 41 + 1) + 1.4 * Math.sin(x / 17) + 0.4 * Math.sin(x / 7.3)
 }
 
 function ramp(d: number, over: number): number {
@@ -122,6 +135,13 @@ const bulbs = [
   { x: 0.8, y: -11.6, color: '#ff8f8f' },
   { x: 6, y: -9, color: '#ffd76a' },
 ]
+// The sleigh, its runners at y 0 and its front to the right.
+export const sleighHalf = 17
+const sleighBody = new Path2D(
+  'M-13.5-15.5C-14-9-12.5-5-8-5H7C11.5-5 14-8 14-12C14-14 11.6-14 11.2-12.4C10.6-10.2 8.6-9.6 6-9.6H-4C-7.4-9.6-8.8-12-9.2-15.6C-9.5-18-13.3-18-13.5-15.5Z',
+)
+const sleighRunners = new Path2D('M-14-.8H11C15.5-.8 17-4 15.4-7M-7.5-5V-.8M5.5-5V-.8')
+const sack = new Path2D('M-6.5-9C-8.5-14-6-17-3.2-18L-4.2-20.6H.8L0-18C3-17 4.6-13 3.2-9Z')
 const balls = [
   { y: -7, r: 7.6 },
   { y: -17.6, r: 5.6 },
@@ -132,6 +152,8 @@ export class SnowScene {
   private ctx: CanvasRenderingContext2D
   private at: Layout | null = null
   private limits = new Float32Array(0)
+  // Where the drifts begin that the plough moves.
+  private open = 0
   private flakes: Flake[] = []
   private timer = 0
   private last = 0
@@ -150,7 +172,11 @@ export class SnowScene {
   // The strokes of the plough within one press, the current one last.
   private strokes: Stroke[] = []
   private whirled = false
+  // The column left of the pressed blade, which snow does not slide past.
+  private blade = -1
   private lastHeap: number | null = null
+  // Flakes of a whirl still to land.
+  private landing = 0
 
   constructor(
     private canvas: HTMLCanvasElement,
@@ -185,17 +211,17 @@ export class SnowScene {
     if (columns > heights.length) {
       const grown = new Float32Array(columns)
       grown.set(heights)
-      for (let i = heights.length; i < columns; i++) {
-        const mound = at.tree === null ? 0 : 3 * Math.exp(-(((i * cell - at.tree) / 18) ** 2))
-        grown[i] = firstLayer(i * cell) + mound
-      }
+      for (let i = heights.length; i < columns; i++) grown[i] = firstLayer(i * cell) + this.mound(i * cell)
       this.snow.heights = grown
     }
+    this.open = at.sleigh === null ? at.left : at.sleigh + sleighHalf + 4
     // Thin towards the navigation and the bell.
     this.limits = new Float32Array(columns)
     for (let i = 0; i < columns; i++) {
       const x = i * cell
-      if (x > at.left && x < at.right) this.limits[i] = maxHeight * ramp(x - at.left, 90) * ramp(at.right - x, 30)
+      if (x <= at.left || x >= at.right) continue
+      const hill = (maxHeight - thinHeight) * ramp(x - this.open, 110)
+      this.limits[i] = (thinHeight * ramp(x - at.left, 36) + hill) * ramp(at.right - x, 80)
     }
     this.canvas.width = Math.round(at.width * at.ratio)
     this.canvas.height = Math.round(at.height * at.ratio)
@@ -226,7 +252,7 @@ export class SnowScene {
     for (let n = 0; n < fallen; n++) {
       const from = branches[n % branches.length]
       const r = 1 + Math.random() * 0.9
-      this.addClump(this.at.tree + from.x + spread(from.w), from.y, from.x * 1.5 + spread(14), r, r * r * 6)
+      this.addClump(this.at.tree + from.x + spread(from.w), from.y, from.x * 1.5 + spread(14), r, r * r * 6, true)
     }
     this.wake()
   }
@@ -237,7 +263,7 @@ export class SnowScene {
     if (x === null) return
     this.setMan(null)
     if (this.still) {
-      this.land(x, manSnow)
+      this.land(x, manSnow, false)
       this.settle()
       this.draw()
       return
@@ -245,7 +271,7 @@ export class SnowScene {
     const parts = 18
     for (let n = 0; n < parts; n++) {
       const ball = balls[n % balls.length]
-      this.addClump(x + spread(ball.r), ball.y + spread(ball.r), spread(34), 1.4 + Math.random() * 1.2, manSnow / parts)
+      this.addClump(x + spread(ball.r), ball.y + spread(ball.r), spread(34), 1.4 + Math.random() * 1.2, manSnow / parts, false)
     }
     this.wake()
   }
@@ -280,12 +306,18 @@ export class SnowScene {
   release() {
     const last = this.strokes.at(-1)
     this.strokes = []
+    this.blade = -1
     if (!last) return
     if (this.whirled) this.lastHeap = null
     else if (last.to !== last.from) this.build(last.to + Math.sign(last.to - last.from) * (heapReach - 6))
-    if (!this.still) return
-    this.settle()
-    this.draw()
+    if (this.still) {
+      this.settle()
+      this.draw()
+      return
+    }
+    // Nothing holds the heap any more.
+    this.settling = settleTime
+    this.wake()
   }
 
   dispose() {
@@ -309,8 +341,8 @@ export class SnowScene {
   // Where the snowman stands in this window, clear of the tree and the ends.
   private get man(): number | null {
     if (!this.at || this.snow.man === null) return null
-    const { left, right, tree } = this.at
-    return tree === null ? null : clamp(this.snow.man, left + 45, Math.min(right, tree - 14) - manHalf)
+    const { tree } = this.at
+    return tree === null ? null : clamp(this.snow.man, this.open + manHalf + 8, tree - 14 - manHalf)
   }
 
   private setMan(x: number | null) {
@@ -326,7 +358,7 @@ export class SnowScene {
 
   private finish() {
     this.halt()
-    if (this.at) for (const f of this.flakes) if (f.x > this.at.left && f.x < this.at.right) this.land(f.x, f.snow)
+    if (this.at) for (const f of this.flakes) if (f.x > this.at.left && f.x < this.at.right) this.arrive(f)
     this.flakes = []
     this.showering = this.shaking = this.growing = this.sway = this.snow.lights = 0
     this.settle()
@@ -362,7 +394,7 @@ export class SnowScene {
     if (this.settling > 0) {
       this.settling = Math.max(0, this.settling - dt)
       let slid = false
-      for (let n = 0; n < 4; n++) slid = this.slide() || slid
+      for (let n = 0; n < 8; n++) slid = this.slide() || slid
       if (!slid) this.settling = 0
     }
   }
@@ -384,14 +416,16 @@ export class SnowScene {
         alpha: 0.35 + r * 0.17,
         phase: Math.random() * 6.3,
         snow: r * r * 9,
+        packs: true,
       })
       return
     }
   }
 
-  private addClump(x: number, y: number, vx: number, r: number, snow: number) {
+  private addClump(x: number, y: number, vx: number, r: number, snow: number, packs: boolean) {
     const foot = this.at!.height
-    this.flakes.push({ kind: 'clump', x, y: foot + y, vx, vy: -Math.random() * 14, r, alpha: 0.95, phase: 0, snow })
+    const vy = -Math.random() * 14
+    this.flakes.push({ kind: 'clump', x, y: foot + y, vx, vy, r, alpha: 0.95, phase: 0, snow, packs })
   }
 
   // Moves a flake and says whether it is gone: landed on a drift, or out at
@@ -399,7 +433,11 @@ export class SnowScene {
   private move(f: Flake, dt: number): boolean {
     const { height, left, right } = this.at!
     if (f.kind === 'clump') f.vy += 130 * dt
-    if (f.kind === 'whirl') {
+    if (f.kind === 'fading') {
+      f.alpha -= 0.33 * dt
+      if (f.alpha <= 0) return true
+    }
+    if (f.kind === 'whirl' || f.kind === 'fading') {
       // The air slows it down to a gentle fall.
       f.vy += (15 + f.r * 3 - f.vy) * 3 * dt
       f.vx -= f.vx * 2 * dt
@@ -411,8 +449,36 @@ export class SnowScene {
     if (f.kind !== 'shower') f.x = clamp(f.x, left + 4, right - 4)
     if (f.x <= left || f.x >= right) return f.y > height + f.r
     if (f.vy < 0 || f.y < height - this.depth(Math.round(f.x / cell))) return false
-    this.land(f.x, f.snow)
+    this.arrive(f)
     return true
+  }
+
+  private arrive(f: Flake) {
+    if (f.kind === 'fading') return
+    if (f.kind !== 'whirl') {
+      this.land(f.x, f.snow, f.packs)
+      return
+    }
+    // The flakes of a whirl bring back the first layer together, and no more
+    // than that when the plough goes on under them.
+    const [first, end] = this.ends()
+    const layer = (i: number) => Math.min(firstLayer(i * cell) + this.mound(i * cell), this.limits[i])
+    let short = 0
+    let gaps = 0
+    for (let i = first; i <= end; i++) {
+      short += layer(i) - this.depth(i)
+      gaps += Math.max(0, layer(i) - this.depth(i))
+    }
+    const part = short > 0 ? short / this.landing / gaps : 0
+    for (let i = first; i <= end; i++) this.add(i, Math.max(0, layer(i) - this.depth(i)) * part)
+    this.landing--
+    this.settling = settleTime
+  }
+
+  // The snow around the foot of the tree.
+  private mound(x: number): number {
+    const tree = this.at?.tree ?? null
+    return tree === null ? 0 : 3 * Math.exp(-(((x - tree) / 18) ** 2))
   }
 
   // How deep the snow lies in a column of the layout.
@@ -428,9 +494,9 @@ export class SnowScene {
     return height - part
   }
 
-  // Spreads snow softly around x; what is too much for the drift there goes
-  // further out.
-  private land(x: number, snow: number) {
+  // Spreads snow softly around x. Snow that packs down adds less the deeper
+  // it lies there; of other snow, what is too much there goes further out.
+  private land(x: number, snow: number, packs: boolean) {
     const [first, end] = this.ends()
     const at = clamp(Math.round(x / cell), first, end)
     const reach = 8
@@ -438,13 +504,17 @@ export class SnowScene {
     for (let k = 1 - reach; k < reach; k++) {
       const i = at + k
       const part = (snow / cell / reach) * (1 - Math.abs(k) / reach)
-      if (i >= first && i <= end) left -= part - this.add(i, part)
+      if (i < first || i > end) continue
+      const level = packedLayer(i * cell) + this.mound(i * cell)
+      if (packs) this.add(i, part * clamp(1.3 - (1.3 * this.depth(i)) / level, 0, 1))
+      else left -= part - this.add(i, part)
     }
+    this.settling = settleTime
+    if (packs) return
     for (let k = 0; left > 0.01 && (at - k >= first || at + k <= end); k++) {
       if (at - k >= first) left = this.add(at - k, left)
       if (at + k <= end) left = this.add(at + k, left)
     }
-    this.settling = settleTime
   }
 
   // The first and the last column of the drifts.
@@ -453,31 +523,50 @@ export class SnowScene {
   }
 
   private plough(from: number, to: number) {
-    const [first, end] = this.ends()
+    // It stops at the sleigh.
+    const first = Math.ceil(this.open / cell)
+    const end = this.ends()[1]
     const dir = to > from ? 1 : -1
     const column = (x: number) => clamp(Math.round(x / cell), first, end)
     const last = column(to)
     for (let i = column(from); i !== last; i += dir) {
-      let load = Math.max(0, this.depth(i) - thin)
+      const load = Math.max(0, this.depth(i) - thin)
       this.snow.heights[i] = this.depth(i) - load
-      // A heap in front of the blade, first sloping, then up to the limit.
-      for (const slope of [1 / 14, 0]) {
-        for (let k = 1; load > 0.01 && slope * k < 1; k++) {
-          const j = i + dir * k
-          if (j < first || j > end) break
-          load = this.add(j, load, this.limits[j] * (1 - slope * k))
-        }
-      }
-      // No room ahead: it spills over the blade.
-      this.snow.heights[i] += load
+      // What does not fit on the heap ahead spills over the blade.
+      this.snow.heights[i] += this.heapUp(i + dir, dir, load, first, end)
     }
+    this.blade = dir > 0 ? last - 1 : last
+  }
+
+  // Adds snow to the heap in front of the blade, which slopes down from it,
+  // and returns what found no room.
+  private heapUp(from: number, dir: number, load: number, first: number, end: number): number {
+    const room = (peak: number, fill: boolean) => {
+      let sum = 0
+      for (let j = from, top = peak; top > 0 && j >= first && j <= end; j += dir, top -= repose) {
+        const free = Math.max(0, Math.min(top, this.limits[j]) - this.depth(j))
+        if (fill) this.add(j, free)
+        sum += free
+      }
+      return sum
+    }
+    let low = 0
+    let high = maxHeight
+    if (room(high, false) > load) {
+      for (let n = 0; n < 12; n++) {
+        const peak = (low + high) / 2
+        if (room(peak, false) > load) high = peak
+        else low = peak
+      }
+      high = low
+    }
+    return load - room(high, true)
   }
 
   // Whether the last strokes were a quick shake over a wide stretch.
   private shaken(now: number): boolean {
-    if (this.still || this.whirled) return false
-    const { left, right } = this.at!
-    const wide = clamp((right - left) * 0.28, 110, 190)
+    if (this.still || this.whirled || this.landing > 0) return false
+    const wide = clamp((this.at!.right - this.open) * 0.25, 90, 140)
     const last = this.strokes.slice(-whirlStrokes)
     return (
       last.length === whirlStrokes &&
@@ -486,37 +575,40 @@ export class SnowScene {
     )
   }
 
-  // Throws up the snow under the last strokes; as much comes down again.
+  // Throws up all the snow. What comes down again is the first layer, so the
+  // play can start over; the rest fades away in the air.
   private whirl() {
     this.whirled = true
     const swept = this.strokes.slice(-whirlStrokes).flatMap((s) => [s.from, s.to])
     const [first, end] = this.ends()
-    // The heaps at both turns lie just outside the strokes.
-    const from = Math.max(first, Math.floor(Math.min(...swept) / cell) - 16)
-    const to = Math.min(end, Math.ceil(Math.max(...swept) / cell) + 16)
-    let snow = 0
-    for (let i = from; i <= to; i++) {
-      const lifted = Math.max(0, this.depth(i) - thin)
-      this.snow.heights[i] = this.depth(i) - lifted
-      snow += lifted * cell
+    let lifted = 0
+    let layer = 0
+    for (let i = Math.ceil(this.open / cell); i <= end; i++) {
+      lifted += this.depth(i)
+      layer += Math.min(firstLayer(i * cell) + this.mound(i * cell), this.limits[i])
+      this.snow.heights[i] = Math.min(this.depth(i), thin)
     }
     const { man } = this
-    if (man !== null && man > from * cell && man < to * cell) {
+    if (man !== null && man > Math.min(...swept) - manHalf && man < Math.max(...swept) + manHalf) {
       this.setMan(null)
-      snow += manSnow
+      lifted += manSnow / cell
     }
+    this.landing = Math.round(whirlFlakes * clamp(layer / lifted, 0.4, 1))
+    const from = Math.max(first, Math.ceil(this.open / cell))
     for (let n = 0; n < whirlFlakes; n++) {
       const r = 1.1 + Math.random() * 1.3
       this.flakes.push({
-        kind: 'whirl',
-        x: (from + ((to - from) * (n + Math.random())) / whirlFlakes) * cell,
+        // Every so many of them lands, all along the drifts.
+        kind: (n * this.landing) % whirlFlakes < this.landing ? 'whirl' : 'fading',
+        x: (from + ((end - from) * (n + Math.random())) / whirlFlakes) * cell,
         y: this.at!.height - 4 - Math.random() * 6,
         vx: spread(70),
         vy: -50 - Math.random() * 110,
         r,
         alpha: 0.45 + r * 0.17,
         phase: Math.random() * 6.3,
-        snow: snow / whirlFlakes,
+        snow: 0,
+        packs: false,
       })
     }
   }
@@ -568,6 +660,7 @@ export class SnowScene {
   }
 
   private transfer(from: number, to: number, height: number): boolean {
+    if (Math.min(from, to) === this.blade) return false
     const part = Math.min(height, this.depth(from), this.limits[to] - this.depth(to))
     if (part <= 0.005) return false
     this.snow.heights[from] = this.depth(from) - part
@@ -583,19 +676,23 @@ export class SnowScene {
   private draw() {
     if (!this.at) return
     const { ctx, man } = this
-    const { width, height, ratio, tree } = this.at
+    const { width, height, ratio, tree, sleigh } = this.at
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
     ctx.clearRect(0, 0, width, height)
+    if (this.at.ice) this.drawIce(this.at.ice, height)
     this.drawFlakes((f) => f.kind !== 'clump')
-    // They stand on the drift, a little sunk in.
-    const top = (x: number) => height - this.depth(Math.round(x / cell)) * 0.5
-    if (tree !== null) this.drawTree(tree, top(tree))
-    if (man !== null) this.drawMan(man, top(man))
+    // They stand on the drift, a little sunk in, and further on a hill that
+    // would lift them out of the header.
+    const foot = (x: number, tall: number) =>
+      height - clamp(this.depth(Math.round(x / cell)) - 2.5, 0, height - tall - 3)
+    if (tree !== null) this.drawTree(tree, foot(tree, 36))
+    if (man !== null) this.drawMan(man, foot(man, 30))
     this.drawFlakes((f) => f.kind === 'clump')
     this.drawDrifts(height)
+    if (sleigh !== null) this.drawSleigh(sleigh, height - 1.6)
   }
 
-  private dot(x: number, y: number, r: number, color: string) {
+  private dot(x: number, y: number, r: number, color: string | CanvasGradient) {
     const { ctx } = this
     ctx.fillStyle = color
     ctx.beginPath()
@@ -639,14 +736,16 @@ export class SnowScene {
 
     const twinkles = this.shaking > 0 || this.snow.lights > 0
     bulbs.forEach((b, n) => {
-      const lit = twinkles ? 0.5 + 0.5 * Math.sin(this.clock * 11 + n * 2.1) : 0.6
-      ctx.globalAlpha = 0.2 + 0.8 * lit
-      if (twinkles) {
-        ctx.globalAlpha = 0.3 * lit
-        this.dot(b.x, b.y, 3, b.color)
-        ctx.globalAlpha = 0.2 + 0.8 * lit
-      }
-      this.dot(b.x, b.y, 0.9 + 0.4 * lit, b.color)
+      const lit = twinkles ? 0.6 + 0.5 * Math.sin(this.clock * 11 + n * 2.1) : 0.4
+      const glow = ctx.createRadialGradient(b.x, b.y, 0.8, b.x, b.y, 3 + 3 * lit)
+      glow.addColorStop(0, b.color)
+      glow.addColorStop(1, `${b.color}00`)
+      ctx.globalAlpha = 0.35 + 0.45 * lit
+      this.dot(b.x, b.y, 3 + 3 * lit, glow)
+      ctx.globalAlpha = 1
+      this.dot(b.x, b.y, 1.2 + 0.4 * lit, b.color)
+      ctx.globalAlpha = lit * 0.9
+      this.dot(b.x, b.y, 0.8, '#ffffff')
     })
     ctx.restore()
   }
@@ -690,9 +789,63 @@ export class SnowScene {
     for (let i = first; i <= end; i++) ctx.lineTo(i * cell, foot - this.depth(i))
     ctx.lineTo(end * cell, foot)
     const shade = ctx.createLinearGradient(0, foot - maxHeight, 0, foot)
-    shade.addColorStop(0, '#e3ecf7')
+    shade.addColorStop(0, '#f1f6fc')
+    shade.addColorStop(0.6, '#dfe9f5')
     shade.addColorStop(1, '#8c9db2')
     ctx.fillStyle = shade
     ctx.fill()
+  }
+
+  private drawSleigh(x: number, foot: number) {
+    const { ctx } = this
+    ctx.save()
+    ctx.translate(x, foot)
+    ctx.lineJoin = ctx.lineCap = 'round'
+    ctx.fillStyle = '#5b9dff'
+    ctx.fillRect(3.6, -15.4, 6, 6.4)
+    ctx.fillStyle = '#ffd76a'
+    ctx.fillRect(5.9, -15.4, 1.4, 6.4)
+    ctx.fillStyle = '#8d6e52'
+    ctx.fill(sack)
+    ctx.strokeStyle = '#ffd76a'
+    ctx.lineWidth = 1.2
+    ctx.beginPath()
+    ctx.moveTo(-3.4, -18)
+    ctx.lineTo(0.2, -18)
+    ctx.stroke()
+    ctx.strokeStyle = '#d5dfeb'
+    ctx.lineWidth = 1.5
+    ctx.stroke(sleighRunners)
+    ctx.fillStyle = '#e5534b'
+    ctx.fill(sleighBody)
+    ctx.restore()
+  }
+
+  // Dark enough for the underline of the open tab to stand out.
+  private drawIce([from, to]: [number, number], foot: number) {
+    const { ctx } = this
+    const fade = (color: string) => {
+      const along = ctx.createLinearGradient(from, 0, to, 0)
+      along.addColorStop(0, `${color}00`)
+      along.addColorStop(24 / (to - from), color)
+      along.addColorStop(1 - 30 / (to - from), color)
+      along.addColorStop(1, `${color}00`)
+      return along
+    }
+    ctx.fillStyle = fade('#34495b')
+    ctx.fillRect(from, foot - 2.4, to - from, 2.4)
+    ctx.fillStyle = fade('#5f819a')
+    ctx.fillRect(from, foot - 2.4, to - from, 0.6)
+    // Marks of skates.
+    ctx.strokeStyle = '#cfe6f7'
+    ctx.lineWidth = 0.7
+    ctx.globalAlpha = 0.55
+    ctx.beginPath()
+    for (let x = from + 26, n = 0; x < to - 50; x += 23 + ((n * 17) % 31), n++) {
+      ctx.moveTo(x, foot - 0.6 - (n % 2) * 0.5)
+      ctx.lineTo(x + 7 + ((n * 5) % 9), foot - 1.3 + (n % 2) * 0.6)
+    }
+    ctx.stroke()
+    ctx.globalAlpha = 1
   }
 }

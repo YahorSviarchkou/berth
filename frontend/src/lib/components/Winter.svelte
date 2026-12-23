@@ -8,7 +8,7 @@
   import { prefersReducedMotion } from 'svelte/motion'
   import { devicePixelRatio } from 'svelte/reactivity/window'
   import { docker } from '../docker.svelte'
-  import { SnowScene, type Layout } from '../snowscene'
+  import { SnowScene, sleighHalf, type Layout } from '../snowscene'
   import { winter } from '../winter.svelte'
 
   // How long flakes set out, in s; the last ones take about 3 s to land.
@@ -85,6 +85,7 @@
 
     const mark = header.querySelector('.brand svg')!.getBoundingClientRect()
     logo = { x: mark.left - x, y: mark.top - y }
+    const tabs = header.querySelector('nav')!.getBoundingClientRect()
     const words = [...header.querySelectorAll('.brand > *, nav a, .bell > button')].map((el) => {
       if (el.tagName !== 'A') return el.getBoundingClientRect()
       const text = document.createRange()
@@ -97,7 +98,10 @@
       ratio: window.devicePixelRatio,
       left,
       right,
+      // The sleigh goes first where the room gets small.
       tree: right - left > 200 ? right - 34 : null,
+      sleigh: right - left > 330 ? left + sleighHalf + 5 : null,
+      ice: tabs.bottom > bottom - 10 ? [logo.x, left + 40] : null,
       gaps: free(words, 5),
     }
     layout = now
@@ -124,10 +128,11 @@
   <div class="winter" aria-hidden="true" bind:this={root} onmousedown={(e) => e.preventDefault()}>
     <canvas bind:this={canvas}></canvas>
     {#if layout}
+      {@const open = layout.sleigh === null ? layout.left : layout.sleigh + sleighHalf}
       <div
         class="drifts"
-        style:left="{layout.left}px"
-        style:width="{layout.right - layout.left}px"
+        style:left="{open}px"
+        style:width="{layout.right - open}px"
         {onpointerdown}
         onpointermove={(e) => scene?.drag(at(e), e.timeStamp)}
         onlostpointercapture={() => scene?.release()}
@@ -179,8 +184,9 @@
     touch-action: none;
   }
 
+  /* As high as a heap. */
   .drifts {
-    height: 15px;
+    height: 30px;
     cursor: grab;
   }
 
@@ -196,9 +202,9 @@
   }
 
   .man {
-    bottom: 8px;
+    bottom: 6px;
     width: 16px;
-    height: 24px;
+    height: 40px;
     cursor: pointer;
   }
 
