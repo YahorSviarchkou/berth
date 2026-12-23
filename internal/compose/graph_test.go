@@ -241,7 +241,7 @@ func TestParseDependsOnLabel(t *testing.T) {
 func TestLabelServices(t *testing.T) {
 	c := func(project, service, dependsOn string) docker.Container {
 		return docker.Container{Labels: map[string]string{
-			labelProject: project, labelService: service, labelDependsOn: dependsOn,
+			labelProject: project, docker.OneoffLabel: "False", labelService: service, labelDependsOn: dependsOn,
 		}}
 	}
 	cs := []docker.Container{
@@ -251,7 +251,9 @@ func TestLabelServices(t *testing.T) {
 		c("shop", "api", ""),
 		c("other", "web", "db:service_started:false"),
 		// A `compose run` container of a service with no other container.
-		{Labels: map[string]string{labelProject: "shop", labelService: "debug", labelOneOff: "True", labelDependsOn: "web:service_started:false"}},
+		{Labels: map[string]string{labelProject: "shop", labelService: "debug", docker.OneoffLabel: "True", labelDependsOn: "web:service_started:false"}},
+		// docker run of an image compose built, as above.
+		byHand("by-hand", "shop", "manual"),
 		{Labels: map[string]string{}},
 	}
 	got := LabelServices("shop", cs)
@@ -297,7 +299,7 @@ func TestProjectGraph(t *testing.T) {
 	p := Project{Name: "shop", WorkingDir: "/srv/shop"}
 	ctx := context.Background()
 	labelled := []docker.Container{{Labels: map[string]string{
-		labelProject: "shop", labelService: "web", labelDependsOn: "db:service_healthy:false",
+		labelProject: "shop", docker.OneoffLabel: "False", labelService: "web", labelDependsOn: "db:service_healthy:false",
 	}}}
 	configErr := errors.New("compose file not found: /srv/shop/compose.yaml")
 

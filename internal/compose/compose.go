@@ -12,7 +12,7 @@ import (
 
 // Labels compose puts on the containers and images it creates.
 const (
-	labelProject     = "com.docker.compose.project"
+	labelProject     = docker.ProjectLabel
 	labelWorkingDir  = "com.docker.compose.project.working_dir"
 	labelConfigFiles = "com.docker.compose.project.config_files"
 	labelService     = "com.docker.compose.service"
@@ -22,17 +22,9 @@ const (
 	labelApp = "berth.app"
 )
 
-// LabelProject holds the compose project of a container, network or volume.
-const LabelProject = labelProject
-
 // LabelAppDockerfile holds, on the image of a Dockerfile app, the absolute
 // host path of its Dockerfile (apps.DockerfileLabel).
 const LabelAppDockerfile = "berth.app.dockerfile"
-
-// LabelOneoff is set by compose on every container it creates, never on
-// an image. A container started from a compose-built image with docker run
-// inherits the image's project and service labels, but not this one.
-const LabelOneoff = "com.docker.compose.oneoff"
 
 // Project is a compose project as described by the labels of its containers.
 type Project struct {
@@ -42,10 +34,11 @@ type Project struct {
 	ConfigFiles []string `json:"configFiles"`
 }
 
-// ProjectFromLabels reads the com.docker.compose.project* labels. It reports
-// false for containers that do not belong to a compose project.
+// ProjectFromLabels reads the com.docker.compose.project* labels of a
+// container. It reports false for containers that do not belong to a compose
+// project (docker.ContainerProject).
 func ProjectFromLabels(labels map[string]string) (Project, bool) {
-	name := labels[labelProject]
+	name := docker.ContainerProject(labels)
 	if name == "" {
 		return Project{}, false
 	}
@@ -89,8 +82,8 @@ func GroupContainers(cs []docker.Container) []Group {
 			g = &Group{Project: p, Containers: []docker.Container{}}
 			byName[p.Name] = g
 		} else if g.Project.WorkingDir == "" && len(g.Project.ConfigFiles) == 0 {
-			// A container added to the project by hand may lack the path
-			// labels; take them from one that has them.
+			// Containers compose made before 1.25 lack the path labels; take
+			// them from one that has them.
 			g.Project = p
 		}
 		if g.App == "" {

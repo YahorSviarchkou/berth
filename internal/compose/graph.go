@@ -16,9 +16,6 @@ import (
 // commas, in no fixed order, and empty when there are none.
 const labelDependsOn = "com.docker.compose.depends_on"
 
-// labelOneOff is "True" on the containers of `docker compose run`.
-const labelOneOff = "com.docker.compose.oneoff"
-
 // Sources of a Graph.
 const (
 	// GraphFromCompose means docker compose config resolved the project:
@@ -436,7 +433,7 @@ func ProjectGraph(ctx context.Context, sr ServiceReader, cl ContainerLister, p P
 func LabelServices(project string, cs []docker.Container) []Service {
 	byName := make(map[string]*Service)
 	for _, c := range cs {
-		if c.Labels[labelProject] != project || c.Labels[labelOneOff] == "True" {
+		if docker.ContainerProject(c.Labels) != project || c.Labels[docker.OneoffLabel] == "True" {
 			continue
 		}
 		name := c.Labels[labelService]

@@ -16,26 +16,28 @@ func TestProjectFromLabels(t *testing.T) {
 	}{
 		{name: "no labels", labels: nil},
 		{name: "no project label", labels: map[string]string{labelWorkingDir: "/srv/app"}},
-		{name: "empty project label", labels: map[string]string{labelProject: ""}},
+		{name: "empty project label", labels: map[string]string{labelProject: "", docker.OneoffLabel: "False"}},
+		{name: "docker run of a compose-built image", labels: map[string]string{labelProject: "shop", labelService: "web"}},
 		{
 			name:   "project only",
-			labels: map[string]string{labelProject: "shop"},
+			labels: map[string]string{labelProject: "shop", docker.OneoffLabel: "False"},
 			want:   Project{Name: "shop", ConfigFiles: []string{}},
 			wantOK: true,
 		},
 		{
 			name: "full labels",
 			labels: map[string]string{
-				labelProject:     "shop",
-				labelWorkingDir:  "/srv/shop",
-				labelConfigFiles: "/srv/shop/compose.yaml, /srv/shop/compose.override.yaml,,",
+				labelProject:       "shop",
+				docker.OneoffLabel: "False",
+				labelWorkingDir:    "/srv/shop",
+				labelConfigFiles:   "/srv/shop/compose.yaml, /srv/shop/compose.override.yaml,,",
 			},
 			want:   Project{Name: "shop", WorkingDir: "/srv/shop", ConfigFiles: []string{"/srv/shop/compose.yaml", "/srv/shop/compose.override.yaml"}},
 			wantOK: true,
 		},
 		{
 			name:   "spec on stdin",
-			labels: map[string]string{labelProject: "web", labelWorkingDir: "/srv/web", labelConfigFiles: "-"},
+			labels: map[string]string{labelProject: "web", docker.OneoffLabel: "False", labelWorkingDir: "/srv/web", labelConfigFiles: "-"},
 			want:   Project{Name: "web", WorkingDir: "/srv/web", ConfigFiles: []string{}},
 			wantOK: true,
 		},
@@ -50,10 +52,13 @@ func TestProjectFromLabels(t *testing.T) {
 	}
 }
 
+// ctr is a container compose created when project is set; extra adds labels
+// as key, value pairs.
 func ctr(name, project, service string, extra ...string) docker.Container {
 	labels := map[string]string{}
 	if project != "" {
 		labels[labelProject] = project
+		labels[docker.OneoffLabel] = "False"
 	}
 	if service != "" {
 		labels[labelService] = service
@@ -62,6 +67,12 @@ func ctr(name, project, service string, extra ...string) docker.Container {
 		labels[extra[i]] = extra[i+1]
 	}
 	return docker.Container{Name: name, Labels: labels}
+}
+
+// byHand is a container someone started with docker run from the image
+// compose built for service: it has the image's labels only.
+func byHand(name, project, service string) docker.Container {
+	return docker.Container{Name: name, Labels: map[string]string{labelProject: project, labelService: service}}
 }
 
 func names(g Group) []string {
@@ -110,6 +121,19 @@ func TestGroupContainers(t *testing.T) {
 				{project: Project{Name: "blog", WorkingDir: "/srv/blog", ConfigFiles: []string{}}, names: []string{"blog-app-1"}},
 				{project: Project{Name: "shop", WorkingDir: "/srv/shop", ConfigFiles: []string{"/srv/shop/compose.yaml"}}, names: []string{"shop-db-1", "shop-web-1", "shop-web-2"}},
 				{standalone: true, names: []string{"solo"}},
+			},
+		},
+		{
+			name: "docker run of a compose-built image is standalone, compose run is not",
+			in: []docker.Container{
+				byHand("a-by-hand", "shop", "web"),
+				ctr("shop-web-1", "shop", "web", labelWorkingDir, "/srv/shop"),
+				ctr("shop-web-run-1", "shop", "web", docker.OneoffLabel, "True"),
+				byHand("b-by-hand", "gone", "app"),
+			},
+			want: []group{
+				{project: Project{Name: "shop", WorkingDir: "/srv/shop", ConfigFiles: []string{}}, names: []string{"shop-web-1", "shop-web-run-1"}},
+				{standalone: true, names: []string{"a-by-hand", "b-by-hand"}},
 			},
 		},
 		{
