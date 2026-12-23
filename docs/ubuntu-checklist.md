@@ -456,6 +456,16 @@ an entry under the bell. Remove the containers afterwards with
       entry; after `docker rm note` the entry says Removed instead.
 - [ ] `docker stop` of a running container gives none, and with Berth in
       front there is a toast and no desktop notification.
+- [ ] With Berth in the tray, `docker compose up -d` for a project in a
+      terminal: no desktop notification. Berth opened again, the bell has a
+      blue dot without a number, and the entry "<project>: 3 containers
+      started" leads to its group. `stop`, `start`, `restart` and `down`
+      each replace that entry; after `down` it says Removed.
+- [ ] `docker compose up -d` again with everything running: no entry. Stop
+      all, Start all, Restart all, Up all and Remove… in Berth: none of
+      these entries either.
+- [ ] `sudo systemctl restart docker` with a project running and Berth open:
+      note whether the bell says that containers were stopped or started.
 - [ ] The switch Desktop notifications under the bell is on at first. Off,
       nothing shows on the desktop and the entries still come; it stays off
       after Quit Berth and a new start. `~/.config/berth/notifications.json`

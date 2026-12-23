@@ -170,17 +170,22 @@ the official Docker Go SDK.
 
 - The bell in the header opens what happened, newest first: a build or a
   start from Berth is done, a run failed, a container failed or ran out of
-  memory, a container became unhealthy. The badge counts the problems that
-  are new since you last looked.
+  memory, a container became unhealthy, a compose project was started,
+  stopped, restarted or removed outside Berth. The badge counts the
+  problems that are new since you last looked; a dot means that only other
+  things are.
 - An entry leads to the container's logs, the project or the run's output.
 - Containers of one project that fail together are one entry, and a
   container that Docker restarts in a loop keeps one entry that counts
-  ("failed 5 times"); one you start again yourself is reported anew. A
-  container you stop, and one that runs in your terminal (`--rm`, `-it`,
-  `docker compose run`), gives none.
-- While you look at another window, or Berth is in the tray, it also shows
-  as a desktop notification, with names and exit codes only; a click opens
-  it in Berth. The switch is in the panel, on by default. The entries are
+  ("failed 5 times"); one you start again yourself is reported anew.
+- What you do to a compose project in a terminal is one quiet entry per
+  project, its latest ("shop: 5 containers started"), also while Berth is
+  in the tray. What you do in Berth itself gives none, nor does a
+  standalone container you start or stop, or one that runs in your terminal
+  (`--rm`, `-it`, `docker compose run`).
+- While you look at another window, or Berth is in the tray, a run that
+  ended and a problem also show as a desktop notification, with names and
+  exit codes only; a click opens it in Berth. The switch is in the panel, on by default. The entries are
   kept only until Berth quits.
 
 **Tray**
