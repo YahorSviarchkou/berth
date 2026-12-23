@@ -161,7 +161,9 @@ the official Docker Go SDK.
 - Up all runs a plain `docker compose up -d` for the project (the services
   without a profile, plus the profiles `COMPOSE_PROFILES` enables), from the
   ⋯ menu or the Projects screen.
-- Live output of the run with Cancel. Scenarios are personal: they live in
+- Live output of the run with Cancel, in a panel under every screen: drag
+  its top edge to resize it, or expand it to the whole window between the
+  navigation and the status bar. Scenarios are personal: they live in
   `~/.config/berth/scenarios.json`, not in the project.
 
 **Tray**

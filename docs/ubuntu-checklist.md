@@ -235,6 +235,11 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
 - [ ] With the whole stand up again, Up "Worker" first stops `app`,
       `logger` and `web` ("Stopping the other services" in the panel), then
       starts `worker`.
+- [ ] Drag the top edge of the run panel up and down, also past the window's
+      edge: the output keeps following and no text gets selected. The height
+      is the same after a restart. Expand (or a double click on the edge)
+      fills the window up to the navigation; Esc and choosing a tab restore
+      the height.
 - [ ] Hide the panel (×) while a run goes on: the footer shows "Scenario
       running · Show output" and leads back to it; the run's end shows as a
       toast if the panel stays hidden.
