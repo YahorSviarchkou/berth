@@ -319,7 +319,7 @@
                           <Icon name="play" />
                         </button>
                       {:else}
-                        <button class="ib" aria-label="Restart" title="Restart" disabled={busy.has(c.id)} onclick={() => act([c.id], () => App.RestartContainer(c.id))}>
+                        <button class="ib restart" aria-label="Restart" title="Restart" disabled={busy.has(c.id)} onclick={() => act([c.id], () => App.RestartContainer(c.id))}>
                           <Icon name="restart" />
                         </button>
                         <button class="ib stop" aria-label="Stop" title="Stop" disabled={busy.has(c.id)} onclick={() => act([c.id], () => App.StopContainer(c.id))}>

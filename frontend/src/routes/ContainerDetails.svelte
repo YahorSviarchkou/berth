@@ -163,7 +163,7 @@
               <Icon name="term" size={14} />Open shell
             </button>
             {#if running}
-              <button class="btn" disabled={busy} onclick={() => run(() => App.RestartContainer(id))}>
+              <button class="btn restart" disabled={busy} onclick={() => run(() => App.RestartContainer(id))}>
                 <Icon name="restart" size={14} />Restart
               </button>
               <button class="btn stop" disabled={busy} onclick={() => run(() => App.StopContainer(id))}>

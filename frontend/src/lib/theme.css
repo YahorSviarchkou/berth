@@ -49,9 +49,10 @@
   --near-limit: var(--error-text);
 
   /* Icons of actions, by what the action does, never by state: start is
-     green at rest, stop amber and remove red only on hover or focus. Each
-     keeps at least 3:1 against --bg and --bg-hover. */
+     green at rest; restart blue, stop amber and remove red only on hover or
+     focus. Each keeps at least 3:1 against --bg and --bg-hover. */
   --action-start: var(--green);
+  --action-restart: var(--link);
   --action-stop: var(--warn-text);
   --action-remove: var(--error-text);
 
@@ -263,6 +264,11 @@ button {
   color: var(--action-start);
 }
 
+.btn.restart:hover:not(:disabled) svg,
+.btn.restart:focus-visible:not(:disabled) svg {
+  color: var(--action-restart);
+}
+
 .btn.stop:hover:not(:disabled) svg,
 .btn.stop:focus-visible:not(:disabled) svg {
   color: var(--action-stop);
@@ -312,6 +318,11 @@ button {
    nothing looks ready while Docker is down or an action runs. */
 .ib.start:not(:disabled) {
   color: var(--action-start);
+}
+
+.ib.restart:hover:not(:disabled),
+.ib.restart:focus-visible:not(:disabled) {
+  color: var(--action-restart);
 }
 
 .ib.stop:hover:not(:disabled),
