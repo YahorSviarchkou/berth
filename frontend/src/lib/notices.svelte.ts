@@ -26,6 +26,8 @@ type Target = { to: 'run' | 'container' | 'group' | 'projects' } | null
 class Notices {
   items: Notice[] = $state.raw([])
   unread = $state(0)
+  // Something is new that is no problem.
+  news = $state(false)
   desktop = $state(false)
   desktopSupported = $state(false)
   panel = $state(false)
@@ -45,7 +47,7 @@ class Notices {
       this.apply(state)
       const n = added ? this.items.find((i) => i.id === added) : undefined
       if (n) this.tell(n, toast)
-      if (n && this.panel) void this.seen()
+      if (this.panel && (state.unread > 0 || state.news)) void this.seen()
       if (n?.kind === Kind.KindRun && !n.problem) winter.celebrate()
     })
     Events.On(NoticesOpen, (ev) => {
@@ -76,6 +78,7 @@ class Notices {
     this.rev = s.rev
     this.items = s.items ?? []
     this.unread = s.unread
+    this.news = s.news
     this.desktop = s.desktop
     this.desktopSupported = s.desktopSupported
     this.now = Date.now()

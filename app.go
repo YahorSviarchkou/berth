@@ -173,6 +173,7 @@ func NewApp(cli *client.Client, dockerErr error, d desktop.Desktop, store *scena
 				a.notices.RunEnded(d)
 			},
 		)
+		a.runner.OnStart = func(run scenarios.Run) { a.notices.RunStarted(run) }
 		a.launcher = scenarios.NewLauncher(store, a.runner, a.compose, a.docker)
 	}
 	a.notices = notices.New(inspector, d, noticesPath, a.focused,
@@ -230,6 +231,9 @@ func (a *App) onChange(c events.Change) {
 }
 
 func (a *App) onState(connected bool, err error) {
+	if !connected {
+		a.notices.Missed()
+	}
 	state := DockerState{Connected: connected}
 	if err != nil {
 		state.Error = err.Error()
@@ -395,7 +399,8 @@ func (a *App) Notices() notices.State {
 	return a.notices.State()
 }
 
-// NoticesSeen says that the user opened the panel, which clears the badge.
+// NoticesSeen says that the user opened the panel, which clears the badge
+// and the dot of the bell.
 func (a *App) NoticesSeen() notices.State {
 	return a.notices.Seen()
 }
@@ -504,6 +509,7 @@ func (a *App) each(ctx context.Context, ids []string, action func(ctx context.Co
 			return err
 		}
 	}
+	defer a.notices.Acting(ids...)()
 	var errs []error
 	for _, id := range ids {
 		if err := action(ctx, id); err != nil {
@@ -606,6 +612,7 @@ func (a *App) RemoveProject(ctx context.Context, containerIDs, networkIDs, volum
 			return errors.New("an empty name or ID was passed")
 		}
 	}
+	defer a.notices.Acting(containerIDs...)()
 	return a.docker.RemoveProject(ctx, containerIDs, networkIDs, volumeNames)
 }
 

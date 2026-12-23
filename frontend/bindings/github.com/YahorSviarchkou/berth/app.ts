@@ -224,7 +224,8 @@ export function Notices(): $CancellablePromise<notices$0.State> {
 }
 
 /**
- * NoticesSeen says that the user opened the panel, which clears the badge.
+ * NoticesSeen says that the user opened the panel, which clears the badge
+ * and the dot of the bell.
  */
 export function NoticesSeen(): $CancellablePromise<notices$0.State> {
     return $Call.ByID(2694062165);

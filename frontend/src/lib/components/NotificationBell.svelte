@@ -1,11 +1,11 @@
 <!--
-  The bell at the end of the header and its panel: what ended or broke,
-  newest first, each entry leading to its container, project or run, and
+  The bell at the end of the header and its panel: what ended, broke or was
+  done outside Berth, newest first, each entry leading to its container, project or run, and
   the switch for desktop notifications.
 -->
 <script lang="ts">
   import { tick } from 'svelte'
-  import type { Notice } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/notices'
+  import { Kind, type Notice } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/notices'
   import { compactAgo, plural } from '../format'
   import { notices, noticeTone } from '../notices.svelte'
   import Icon from './Icon.svelte'
@@ -16,7 +16,11 @@
   let pop: HTMLDivElement | undefined = $state()
 
   const label = $derived(
-    notices.unread > 0 ? `Notifications, ${plural(notices.unread, 'new problem')}` : 'Notifications',
+    notices.unread > 0
+      ? `Notifications, ${plural(notices.unread, 'new problem')}`
+      : notices.news
+        ? 'Notifications, new activity'
+        : 'Notifications',
   )
 
   function close(refocus: boolean) {
@@ -99,6 +103,8 @@
     <Icon name="bell" size={18} />
     {#if notices.unread > 0}
       <span class="count" aria-hidden="true">{notices.unread > 9 ? '9+' : notices.unread}</span>
+    {:else if notices.news}
+      <span class="news" aria-hidden="true"></span>
     {/if}
   </button>
   {#if notices.panel}
@@ -122,7 +128,7 @@
                 title={`${n.text}\n${new Date(n.at).toLocaleString()}`}
                 onclick={() => open(n)}
               >
-                <StatusDot {tone} />
+                {#if n.kind === Kind.KindActivity}<span class="activity"></span>{:else}<StatusDot {tone} />{/if}
                 <span class="text" class:failed-text={tone === 'failed'} class:unhealthy-text={tone === 'busy'}
                   >{n.text}</span
                 >
@@ -179,6 +185,24 @@
     color: var(--bg);
     font: 700 10px/16px var(--font-sans);
     text-align: center;
+  }
+
+  .news,
+  .activity {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--accent);
+  }
+
+  .news {
+    position: absolute;
+    top: 4px;
+    right: 4px;
+  }
+
+  .activity {
+    flex: none;
   }
 
   .pop {

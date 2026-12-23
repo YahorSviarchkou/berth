@@ -24,6 +24,12 @@ export enum Kind {
      * KindUnhealthy is one or more containers whose health check fails.
      */
     KindUnhealthy = "unhealthy",
+
+    /**
+     * KindActivity is a compose project that was started, stopped, restarted
+     * or removed outside Berth. A project has only its latest.
+     */
+    KindActivity = "activity",
 };
 
 /**
@@ -36,7 +42,7 @@ export interface Notice {
     "kind": Kind;
 
     /**
-     * Problem is false only for a run that succeeded.
+     * Problem is false only for a run that succeeded and for activity.
      */
     "problem": boolean;
     "text": string;
@@ -82,6 +88,11 @@ export interface State {
      * Unread counts the problems that are new since the panel was opened.
      */
     "unread": number;
+
+    /**
+     * News says that an entry that is no problem is new since then.
+     */
+    "news": boolean;
 
     /**
      * Desktop is the switch for desktop notifications, and DesktopSupported

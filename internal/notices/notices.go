@@ -2,10 +2,12 @@
 // been looking elsewhere: a run started in Berth ended, a container failed,
 // a container became unhealthy. Each becomes an entry of the Notifications
 // panel, and shows as a toast or as a desktop notification depending on
-// whether the window has the focus.
+// whether the window has the focus. A compose project that somebody started,
+// stopped, restarted or removed outside Berth is an entry too, in the panel
+// only.
 //
 // It reads the container events of the app's one /events subscription and
-// has no timer but the short window that batches failures.
+// has no timer but the short ones that gather events into one entry.
 package notices
 
 import (
@@ -38,6 +40,9 @@ const (
 	KindFailed Kind = "failed"
 	// KindUnhealthy is one or more containers whose health check fails.
 	KindUnhealthy Kind = "unhealthy"
+	// KindActivity is a compose project that was started, stopped, restarted
+	// or removed outside Berth. A project has only its latest.
+	KindActivity Kind = "activity"
 )
 
 // Notice is one entry of the panel. Its text carries names and exit codes
@@ -46,7 +51,7 @@ const (
 type Notice struct {
 	ID   string `json:"id"`
 	Kind Kind   `json:"kind"`
-	// Problem is false only for a run that succeeded.
+	// Problem is false only for a run that succeeded and for activity.
 	Problem bool   `json:"problem"`
 	Text    string `json:"text"`
 	// At is when it last happened, in Unix milliseconds.
@@ -69,6 +74,8 @@ type State struct {
 	Items []Notice `json:"items"`
 	// Unread counts the problems that are new since the panel was opened.
 	Unread int `json:"unread"`
+	// News says that an entry that is no problem is new since then.
+	News bool `json:"news"`
 	// Desktop is the switch for desktop notifications, and DesktopSupported
 	// whether this system has them.
 	Desktop          bool `json:"desktop"`
@@ -129,6 +136,10 @@ type Service struct {
 	enabled    bool
 	containers map[string]*watched
 	batches    []*batch
+	// activities are the compose projects somebody is working on, and own
+	// is the work of Berth itself, by containerKey and projectKey.
+	activities map[string]*activity
+	own        map[string]*ownWork
 	// added are the IDs of entries Run still has to show, in order.
 	added []string
 }
@@ -147,6 +158,8 @@ func New(docker Inspector, d Desktop, path string, focused func() bool, changed 
 		wake:       make(chan struct{}, 1),
 		enabled:    loadEnabled(path),
 		containers: make(map[string]*watched),
+		activities: make(map[string]*activity),
+		own:        make(map[string]*ownWork),
 	}
 }
 
@@ -158,7 +171,7 @@ func (s *Service) Run(ctx context.Context) {
 	for {
 		var due <-chan time.Time
 		var timer *time.Timer
-		if at, ok := s.nextBatch(); ok {
+		if at, ok := s.nextDue(); ok {
 			timer = time.NewTimer(time.Until(at))
 			due = timer.C
 		}
@@ -174,6 +187,7 @@ func (s *Service) Run(ctx context.Context) {
 			return
 		}
 		s.reportBatches(ctx)
+		s.reportActivities(ctx)
 		s.show(send)
 	}
 }
@@ -252,14 +266,18 @@ func (s *Service) stateLocked() State {
 	}
 	for i, e := range s.items {
 		st.Items[i] = e.Notice
-		if e.unread {
+		switch {
+		case !e.unread:
+		case e.Problem:
 			st.Unread++
+		default:
+			st.News = true
 		}
 	}
 	return st
 }
 
-// Seen clears the unread count: the user opened the panel.
+// Seen clears the unread count and the news: the user opened the panel.
 func (s *Service) Seen() State {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -315,7 +333,7 @@ func (s *Service) addLocked(e *entry, now time.Time, quiet bool) {
 	s.nextID++
 	e.ID = strconv.FormatUint(s.nextID, 10)
 	e.At = now.UnixMilli()
-	e.unread = e.Problem && !quiet
+	e.unread = !quiet
 	s.items = slices.Insert(s.items, 0, e)
 	if len(s.items) > maxItems {
 		s.items = slices.Delete(s.items, maxItems, len(s.items))
@@ -324,4 +342,15 @@ func (s *Service) addLocked(e *entry, now time.Time, quiet bool) {
 	if !quiet {
 		s.added = append(s.added, e.ID)
 	}
+}
+
+// replaceActivityLocked puts the activity of project on top, in place of its
+// older one. It is new in the panel, but nothing shows outside it.
+func (s *Service) replaceActivityLocked(project, text string, now time.Time) {
+	s.items = slices.DeleteFunc(s.items, func(e *entry) bool {
+		return e.Kind == KindActivity && e.Project == project
+	})
+	e := &entry{Notice: Notice{Kind: KindActivity, Project: project, Text: text}}
+	s.addLocked(e, now, true)
+	e.unread = true
 }

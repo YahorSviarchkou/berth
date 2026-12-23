@@ -87,6 +87,10 @@ type watched struct {
 	// stopped says that it was stopped on request, so the next start is by
 	// hand.
 	stopped bool
+	// exited says that it ended by itself, so its restart policy may start
+	// it next; ownStop that Berth asked for its stop. Both are kept for the
+	// activity of compose projects.
+	exited, ownStop bool
 	// unhealthy holds from an unhealthy event to the next healthy one.
 	unhealthy bool
 
@@ -159,6 +163,8 @@ func (s *Service) Handle(m events.Message) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	w := s.containers[id]
+	requested := w != nil && w.stopping(now)
+	defer func() { s.trackLocked(m, requested, now) }()
 	switch m.Action {
 	case events.ActionKill:
 		if endsContainer(m.Actor.Attributes["signal"]) {
@@ -207,13 +213,16 @@ func (s *Service) Handle(m events.Message) {
 	}
 }
 
-// Missed says that events may have been lost, after a reconnect. What was
-// known of stops and of memory no longer explains the next exit. Nothing is
-// made up for what was missed.
+// Missed says that events may be lost: the connection broke, or is back.
+// What was known of stops and of memory no longer explains the next exit.
+// Nothing is made up for what was missed, and an activity cut in half is
+// dropped: the Engine also stops containers when it shuts down.
 func (s *Service) Missed() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	clear(s.activities)
 	for _, w := range s.containers {
+		w.exited = w.exited || !w.stopped
 		w.stopAt, w.oom, w.stopped = time.Time{}, false, false
 	}
 }
@@ -297,15 +306,16 @@ func (s *Service) dropLocked(id string, kind Kind) {
 	}
 }
 
-// nextBatch returns when the oldest batch is due. Batches are in the order
-// they opened, and all wait as long.
-func (s *Service) nextBatch() (time.Time, bool) {
+// nextDue returns when the next batch or activity is due. Batches are in
+// the order they opened, and all wait as long.
+func (s *Service) nextDue() (time.Time, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if len(s.batches) == 0 {
-		return time.Time{}, false
+	_, due, ok := s.nextActivityLocked()
+	if len(s.batches) > 0 && (!ok || s.batches[0].due.Before(due)) {
+		return s.batches[0].due, true
 	}
-	return s.batches[0].due, true
+	return due, ok
 }
 
 // reportBatches turns the batches that are due into entries.
@@ -332,16 +342,21 @@ func (s *Service) reportBatches(ctx context.Context) {
 		kinds := s.inspect(ctx, ask)
 
 		s.mu.Lock()
-		for id, kind := range kinds {
-			if w := s.containers[id]; w != nil {
-				w.checked, w.kind = true, kind
-			}
-		}
+		s.learnLocked(kinds)
 		updated := s.recordLocked(b, time.Now())
 		st := s.stateLocked()
 		s.mu.Unlock()
 		if updated {
 			s.changed(Update{State: st})
+		}
+	}
+}
+
+// learnLocked keeps what inspect told.
+func (s *Service) learnLocked(kinds map[string]containerKind) {
+	for id, kind := range kinds {
+		if w := s.containers[id]; w != nil {
+			w.checked, w.kind = true, kind
 		}
 	}
 }

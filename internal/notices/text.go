@@ -17,6 +17,9 @@ const maxName = 40
 // goes by the same actions).
 func (s *Service) RunEnded(d scenarios.Done) {
 	run := d.Run
+	s.mu.Lock()
+	s.endLocked(projectKey(run.Project))
+	s.mu.Unlock()
 	if d.Error == scenarios.ErrCancelled.Error() || d.Error == "" && takesDown(run.Action) {
 		return
 	}
