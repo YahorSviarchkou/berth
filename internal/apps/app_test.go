@@ -13,6 +13,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/YahorSviarchkou/berth/internal/docker"
 )
 
 // abs makes a host path absolute on any OS, so tests run on Windows too.
@@ -297,8 +299,10 @@ func TestDraft(t *testing.T) {
 
 func TestNameConflict(t *testing.T) {
 	labels := []map[string]string{
-		{"com.docker.compose.project": "shop"},
-		{"com.docker.compose.project": "web", Label: "id1"},
+		{docker.ProjectLabel: "shop", docker.OneoffLabel: "False"},
+		{docker.ProjectLabel: "web", docker.OneoffLabel: "False", Label: "id1"},
+		// docker run of an image compose built for a project that is gone.
+		{docker.ProjectLabel: "gone"},
 	}
 	if err := NameConflict("shop", "id1", labels); err == nil {
 		t.Error("a compose project of the same name is no conflict")
@@ -309,8 +313,10 @@ func TestNameConflict(t *testing.T) {
 	if err := NameConflict("web", "", labels); err == nil {
 		t.Error("a new app may take another app's project")
 	}
-	if err := NameConflict("free", "", labels); err != nil {
-		t.Error(err)
+	for _, name := range []string{"free", "gone"} {
+		if err := NameConflict(name, "", labels); err != nil {
+			t.Error(err)
+		}
 	}
 }
 

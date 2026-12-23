@@ -13,6 +13,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/YahorSviarchkou/berth/internal/docker"
 )
 
 // maxDockerfile is the largest file Berth reads as a Dockerfile.
@@ -189,7 +191,7 @@ func Draft(path string, info Info, taken func(name string) bool) App {
 // containers and networks over. labels are the containers' labels.
 func NameConflict(name, id string, labels []map[string]string) error {
 	for _, l := range labels {
-		if l["com.docker.compose.project"] == name && (id == "" || l[Label] != id) {
+		if docker.ContainerProject(l) == name && (id == "" || l[Label] != id) {
 			return fmt.Errorf("a compose project named %s already exists: choose another name", name)
 		}
 	}
