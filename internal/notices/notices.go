@@ -201,8 +201,12 @@ func (s *Service) sendDesktop(ctx context.Context, send <-chan desktop.Notificat
 		case <-ctx.Done():
 			return
 		case n := <-send:
-			if err := s.desktop.Notify(n); err != nil && !errors.Is(err, desktop.ErrUnsupported) {
-				log.Printf("notification: %v", err)
+			err := s.desktop.Notify(n)
+			switch {
+			case err == nil:
+				log.Printf("notification %s: sent", n.ID)
+			case !errors.Is(err, desktop.ErrUnsupported):
+				log.Printf("notification %s: %v", n.ID, err)
 			}
 		}
 	}
@@ -232,12 +236,22 @@ func (s *Service) show(send chan<- desktop.Notification) {
 		s.mu.Unlock()
 
 		s.changed(u)
-		if focused || !u.State.Desktop || !u.State.DesktopSupported {
+		// The log says why there was none: from outside, a notification that
+		// Berth did not send looks like one the desktop did not show.
+		switch {
+		case !u.State.DesktopSupported:
+			continue
+		case focused:
+			log.Printf("notification %s: not sent, the window has the focus", n.ID)
+			continue
+		case !u.State.Desktop:
+			log.Printf("notification %s: not sent, desktop notifications are switched off", n.ID)
 			continue
 		}
 		select {
 		case send <- n:
 		default:
+			log.Printf("notification %s: not sent, the desktop does not answer", n.ID)
 		}
 	}
 }
