@@ -8,7 +8,7 @@
   import type { Scenario } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
   import { dependencyGraph } from '../depgraph.svelte'
   import { href, router } from '../router.svelte'
-  import { projectRunning, scenarioRunning, scenarios } from '../scenarios.svelte'
+  import { projectRunning, scenarioRunning, scenarios, stopsOthers } from '../scenarios.svelte'
   import Icon from './Icon.svelte'
   import Menu from './Menu.svelte'
 
@@ -57,7 +57,7 @@
   function scenarioTitle(sc: Scenario): string {
     if (runBusy) return 'A run of this project is going'
     const what = (sc.services ?? []).join(', ')
-    if (scenarioRunning(sc)) return `Up again (applies changes): ${what}`
+    if (scenarioRunning(sc) && !stopsOthers(sc)) return `Up again (applies changes): ${what}`
     return sc.stopOthers ? `Stop the others, then up: ${what}` : `Up: ${what}`
   }
 </script>

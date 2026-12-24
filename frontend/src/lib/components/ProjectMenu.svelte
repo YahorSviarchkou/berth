@@ -7,7 +7,7 @@
   import { dependencyGraph } from '../depgraph.svelte'
   import { docker } from '../docker.svelte'
   import { projects } from '../projects.svelte'
-  import { scenarios } from '../scenarios.svelte'
+  import { scenarioRunning, scenarios, stopsOthers } from '../scenarios.svelte'
   import Icon from './Icon.svelte'
   import Menu from './Menu.svelte'
 
@@ -18,6 +18,8 @@
   const runBusy = $derived(scenarios.busy(project.name))
   const active = $derived(scenarios.activeRun(project.name))
   const items = $derived(scenarios.of(project.name))
+  // Scenarios whose row offers Restart instead of Up.
+  const upAgain = $derived(items.filter((sc) => scenarioRunning(sc) && !stopsOthers(sc)))
   const opened = $derived(projects.isOpened(project.name))
 
   function pick(close: () => void, fn: () => void) {
@@ -49,6 +51,18 @@
         <span class="lead"><Icon name="play" size={13} /></span>Up all (applies changes)
       </button>
     {/if}
+    {#each upAgain as sc (sc.id)}
+      <button
+        class="menu-item"
+        aria-disabled={runBusy}
+        title={runBusy ? 'A run of this project is going' : `Recreates what changed in the compose files: ${(sc.services ?? []).join(', ')}`}
+        onclick={() => !runBusy && pick(close, () => scenarios.up(sc))}
+      >
+        <span class="lead"><Icon name="play" size={13} /></span>
+        <span class="name">Up {sc.name}</span>
+        <span class="suffix">(applies changes)</span>
+      </button>
+    {/each}
     <button class="menu-item" onclick={() => pick(close, () => scenarios.create(project))}>
       <span class="lead"><Icon name="plus" size={13} /></span>New scenario…
     </button>
@@ -93,5 +107,16 @@
     display: inline-flex;
     flex: none;
     width: 14px;
+  }
+
+  .name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .suffix {
+    flex: none;
   }
 </style>

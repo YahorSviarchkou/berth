@@ -23,7 +23,7 @@
   import { abbreviateHome, relativeTime } from '../lib/format'
   import { projects } from '../lib/projects.svelte'
   import { attempt } from '../lib/ui.svelte'
-  import { scenarioCounts, scenarioRunning, scenarios } from '../lib/scenarios.svelte'
+  import { scenarioCounts, scenarioRunning, scenarios, stopsOthers } from '../lib/scenarios.svelte'
 
   // A file edited by hand or a failed first load shows up when the screen
   // opens.
@@ -71,6 +71,17 @@
     stopping.add(name)
     await attempt(() => App.StopContainers(ids))
     stopping.delete(name)
+  }
+
+  // Restart of a scenario that runs whole, by its containers. They leave the
+  // running state on the way, so the row keeps its button until the end.
+  const restarting = new SvelteSet<string>()
+  async function restart(sc: Scenario) {
+    const ids = scenarioCounts(sc).running.map((c) => c.id)
+    if (ids.length === 0) return
+    restarting.add(sc.id)
+    await attempt(() => App.RestartContainers(ids))
+    restarting.delete(sc.id)
   }
 
   const upAllTitle = 'docker compose up -d: the services without a profile, and COMPOSE_PROFILES; stops nothing'
@@ -341,8 +352,10 @@
           {#each items as sc (sc.id)}
             {@const services = sc.services ?? []}
             {@const n = scenarioCounts(sc)}
-            <!-- Every service runs: Up only applies changes, so it is not shown as a start. -->
-            {@const again = !offline && scenarioRunning(sc)}
+            <!-- Every service runs: Up would only apply changes, so the row restarts them and Up moves into the
+                 header's menu, unless it still has other services to stop. -->
+            {@const whole = !offline && scenarioRunning(sc)}
+            {@const again = restarting.has(sc.id) || (whole && !stopsOthers(sc))}
             <div class="row">
               <div class="name-cell">
                 <span class="name" title={sc.name}>{sc.name}</span>
@@ -363,22 +376,34 @@
                   <span class="missing" title="No container yet, or no longer in the compose files">· {n.missing} missing</span>
                 {/if}
               </span>
-              <span class="row-actions">
-                <button
-                  class="ib"
-                  class:start={!again}
-                  aria-label="Up {sc.name}"
-                  title={offline ? offlineTitle : again ? 'Up again (applies changes)' : sc.stopOthers ? 'Stop the others, then up' : 'Up'}
-                  disabled={offline || busy}
-                  onclick={() => scenarios.up(sc)}
-                >
-                  <Icon name="play" />
-                </button>
+              <span class="row-actions" class:working={restarting.has(sc.id)}>
+                {#if again}
+                  <button
+                    class="ib restart"
+                    aria-label="Restart {sc.name}"
+                    title={offline ? offlineTitle : "Restart the scenario's services"}
+                    disabled={offline || busy || restarting.has(sc.id)}
+                    onclick={() => restart(sc)}
+                  >
+                    {#if restarting.has(sc.id)}<Spinner />{:else}<Icon name="restart" />{/if}
+                  </button>
+                {:else}
+                  <button
+                    class="ib"
+                    class:start={!whole}
+                    aria-label="Up {sc.name}"
+                    title={offline ? offlineTitle : sc.stopOthers ? 'Stop the others, then up' : 'Up'}
+                    disabled={offline || busy}
+                    onclick={() => scenarios.up(sc)}
+                  >
+                    <Icon name="play" />
+                  </button>
+                {/if}
                 <button
                   class="ib stop"
                   aria-label="Stop {sc.name}"
-                  title={offline ? offlineTitle : n.up === 0 ? 'None of its services runs' : "Stop the scenario's services"}
-                  disabled={offline || busy || n.up === 0}
+                  title={offline ? offlineTitle : n.running.length === 0 ? 'None of its services runs' : "Stop the scenario's services"}
+                  disabled={offline || busy || restarting.has(sc.id) || n.running.length === 0}
                   onclick={() => scenarios.stop(sc)}
                 >
                   <Icon name="stop" />
@@ -677,7 +702,12 @@
   }
 
   .row:hover .row-actions,
-  .row:focus-within .row-actions {
+  .row:focus-within .row-actions,
+  .row-actions.working {
+    opacity: 1;
+  }
+
+  .working .ib.restart:disabled {
     opacity: 1;
   }
 
