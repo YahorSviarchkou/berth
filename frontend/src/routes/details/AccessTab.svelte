@@ -2,7 +2,7 @@
   import { App } from '../../../bindings/github.com/YahorSviarchkou/berth'
   import Command from '../../lib/components/Command.svelte'
   import Icon from '../../lib/components/Icon.svelte'
-  import { middleEllipsis } from '../../lib/format'
+  import { middleEllipsis, shellQuote } from '../../lib/format'
   import { attempt } from '../../lib/ui.svelte'
 
   let {
@@ -51,7 +51,7 @@
       <Command text={rootFs} display={middleEllipsis(rootFs, 56)} copyLabel="Copy path" />
     {/if}
     <div class="hint">Copy a folder out without root</div>
-    <Command text="docker cp {name}:{copyFrom} ./{name}" />
+    <Command text="docker cp {shellQuote(`${name}:${copyFrom}`)} ./{name}" />
   </section>
 </div>
 

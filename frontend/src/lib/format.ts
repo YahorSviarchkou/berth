@@ -104,6 +104,13 @@ export function middleEllipsis(text: string, max: number): string {
   return `${text.slice(0, head)}…${text.slice(text.length - (keep - head))}`
 }
 
+// Quotes a word for a POSIX shell where it needs it, as shellQuote in
+// internal/apps/spec.go does.
+export function shellQuote(word: string): string {
+  if (/^[A-Za-z0-9\-_./:=@%+,]+$/.test(word)) return word
+  return `'${word.replaceAll("'", `'\\''`)}'`
+}
+
 export function dirname(path: string): string {
   const i = Math.max(path.lastIndexOf('/'), path.lastIndexOf('\\'))
   if (i < 0) return path
