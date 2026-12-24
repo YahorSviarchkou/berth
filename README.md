@@ -58,6 +58,9 @@ the official Docker Go SDK.
   waits for which (started, healthy or completed, optional ones dashed),
   and each container's state as the project comes up. Zoom and pan for
   large projects.
+- Logs in a project's ⋯ menu: the logs of all its services as one, in the
+  order of time, each line with its service's name and colour. Show only
+  some services, filter by text, and export what is chosen.
 
 **Container details**
 

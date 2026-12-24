@@ -179,6 +179,19 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
       back. While renamed, Reload keeps the labels graph; a failed read
       shows a red line with Retry above the old graph.
 
+## Logs of a project
+
+- [ ] Logs in the ⋯ menu of `berth-dev` on Containers, and of its card on
+      Projects: the lines of all services in the order of time, each with
+      its service's name in its colour; the list at the left has every
+      service, `seed` as stopped. Back returns to the screen it came from.
+- [ ] Untick services, Only and All: the lines change at once and keep the
+      place when scrolled up. Copy and Export .log hold the chosen ones.
+- [ ] `docker restart` a service, then stop and start one: its lines go on
+      without a reload, none twice. `docker compose ... up -d --scale
+      logger=2` adds `logger-2` to the list.
+- [ ] Expand, then Esc: the full window and back, without a jump.
+
 ## Container details
 
 - [ ] Open `logger`. Logs: lines follow live; tail length, timestamps and
