@@ -178,8 +178,9 @@ export interface Opened {
     "path": string;
 
     /**
-     * Project is the compose project of a compose file. Nothing keeps it:
-     * the scenario editor takes it, and the first scenario saved keeps it.
+     * Project is the compose project of a compose file, not kept yet: the
+     * Projects screen keeps it with Store.KeepProject, and the scenario
+     * editor only with the scenario saved for it.
      */
     "project": compose$0.Project;
 

@@ -17,7 +17,8 @@
 
   const runBusy = $derived(scenarios.busy(project.name))
   const active = $derived(scenarios.activeRun(project.name))
-  const count = $derived(scenarios.of(project.name).length)
+  const items = $derived(scenarios.of(project.name))
+  const opened = $derived(projects.isOpened(project.name))
 
   function pick(close: () => void, fn: () => void) {
     close()
@@ -59,15 +60,29 @@
         <span class="lead"></span>Show in Containers
       </button>
     {/if}
-    {#if count > 0}
+    {#if items.length > 0 || opened}
       <div class="menu-sep"></div>
+    {/if}
+    {#if items.length > 0}
       <button
         class="menu-item danger"
         aria-disabled={runBusy}
         title={runBusy ? 'A run of this project is going' : 'Delete its scenarios from Berth; containers are not touched'}
-        onclick={() => !runBusy && pick(close, () => scenarios.removeAll(project))}
+        onclick={() => !runBusy && pick(close, () => scenarios.removeAll(project, opened))}
       >
         <span class="lead"><Icon name="trash" size={13} /></span>Delete all scenarios…
+      </button>
+    {/if}
+    {#if opened}
+      <button
+        class="menu-item danger"
+        aria-disabled={runBusy}
+        title={runBusy
+          ? 'A run of this project is going'
+          : `Forget the project${items.length > 0 ? ' and its scenarios' : ''} in Berth; containers are not touched`}
+        onclick={() => !runBusy && pick(close, () => projects.forget(project))}
+      >
+        <span class="lead"><Icon name="close" size={13} /></span>Remove from Projects…
       </button>
     {/if}
   {/snippet}

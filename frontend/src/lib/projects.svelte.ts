@@ -28,8 +28,16 @@ export function normalizeName(s: string): string {
     .replace(/^[_-]+/, '')
 }
 
+// a has every compose file of b.
+function hasFilesOf(a: Project, b: Project): boolean {
+  return (b.configFiles ?? []).every((f) => a.configFiles?.includes(f))
+}
+
 class Projects {
   apps: AppView[] = $state.raw([])
+  // Compose projects opened with Open…; Berth keeps them until the user
+  // removes them.
+  openedProjects: Project[] = $state.raw([])
   loaded = $state(false)
   error = $state('')
   opening = $state(false)
@@ -38,6 +46,8 @@ class Projects {
   removing: RemoveAppState | null = $state.raw(null)
   // The group Containers scrolls to once it is on screen; it clears it.
   scrollTo: string | null = $state(null)
+  // The compose project the Projects screen brings into view, once.
+  reveal: string | null = $state(null)
   // A compose project dropped onto the open scenario editor; it takes it.
   offered: Project | null = $state.raw(null)
 
@@ -61,7 +71,9 @@ class Projects {
 
   async load() {
     try {
-      this.apps = (await App.Apps()) ?? []
+      const [apps, opened] = await Promise.all([App.Apps(), App.OpenedProjects()])
+      this.apps = apps ?? []
+      this.openedProjects = opened ?? []
       this.error = ''
     } catch (err) {
       this.error = errorText(err)
@@ -74,25 +86,35 @@ class Projects {
     return this.apps.find((a) => a.id === id)
   }
 
-  // Compose projects Berth can bring up: those with containers and those
-  // with scenarios. Dockerfile apps are not among them. A project opened
-  // with Open… is kept only by its scenarios.
+  isOpened(name: string): boolean {
+    return this.openedProjects.some((p) => p.name === name)
+  }
+
+  // Compose projects Berth can bring up: those with containers, those
+  // opened with Open… and those with scenarios. Dockerfile apps are not
+  // among them.
   get compose(): Project[] {
     const apps = new Set(this.apps.map((a) => a.name))
     const byName = new Map<string, Project>()
     for (const g of docker.groups.items) {
       if (!g.standalone && !g.app && !apps.has(g.project.name)) byName.set(g.project.name, g.project)
     }
+    // The opened files are what the user chose; Docker's list wins when it
+    // has them too, as after an up with an override file added since.
+    for (const p of this.openedProjects) {
+      const known = byName.get(p.name)
+      if (!apps.has(p.name) && !(known && hasFilesOf(known, p))) byName.set(p.name, p)
+    }
     // A scenario names its project's files even while nothing of it runs.
     for (const s of scenarios.items) if (!byName.get(s.project.name)?.configFiles?.length) byName.set(s.project.name, s.project)
     return [...byName.values()].sort((a, b) => a.name.localeCompare(b.name))
   }
 
-  // The compose projects the Projects screen lists: those with scenarios.
-  // The rest are picked in the scenario editor; Up all for them is on
-  // Containers.
+  // The compose projects the Projects screen lists: those opened with Open…
+  // and those with scenarios. The rest, only seen on Docker, are picked in
+  // the scenario editor; Up all for them is on Containers.
   get listed(): Project[] {
-    return this.compose.filter((p) => scenarios.of(p.name).length > 0)
+    return this.compose.filter((p) => this.isOpened(p.name) || scenarios.of(p.name).length > 0)
   }
 
   // The containers of a project, from the containers list.
@@ -133,14 +155,7 @@ class Projects {
           this.offered = o.project
           return o
         }
-        if (router.route.name !== 'projects') router.go(href.projects)
-        // A project without scenarios is not listed: New scenario… with it
-        // picked shows it. Cancelled, nothing of it is kept.
-        if (scenarios.of(o.project.name).length > 0) {
-          toasts.show(`Opened ${o.project.name}`)
-        } else {
-          scenarios.create(o.project)
-        }
+        await this.keep(o.project)
       } else if (o.kind === 'dockerfile') {
         this.form = { app: o.app, info: o.info, isNew: true }
       }
@@ -151,6 +166,54 @@ class Projects {
     } finally {
       this.opening = false
     }
+  }
+
+  // Keeps an opened compose project and shows its card. Compose tells
+  // projects apart by name only, so other files under a known name take the
+  // project over, which the user confirms.
+  private async keep(p: Project) {
+    const known = this.compose.find((k) => k.name === p.name)
+    if (known && !hasFilesOf(known, p) && !hasFilesOf(p, known)) {
+      const there = this.containersOf(p.name).length > 0 ? ' With the opened one, Up all recreates its containers.' : ''
+      const own = scenarios.of(p.name).length > 0 ? ' Its scenarios keep the files they were saved with.' : ''
+      const ok = await confirm.ask({
+        title: `Use this file for ${p.name}?`,
+        message: `Compose tells projects apart by name, and Berth knows ${p.name} from another file.${there}${own}`,
+        items: [`Now: ${(known.configFiles ?? []).join(', ')}`, `Opened: ${(p.configFiles ?? []).join(', ')}`],
+        confirmLabel: 'Use this file',
+        tone: 'primary',
+      })
+      if (!ok) return
+    }
+    await App.KeepProject(p)
+    await this.load()
+    if (router.route.name !== 'projects') router.go(href.projects)
+    this.reveal = p.name
+    toasts.show(`Opened ${p.name}`)
+  }
+
+  // Remove from Projects: forgets an opened project, and its scenarios with
+  // it, since they alone would keep it listed.
+  async forget(p: Project) {
+    const list = scenarios.of(p.name)
+    const own = list.length === 0 ? '' : list.length === 1 ? ' and deletes its scenario' : ` and deletes its ${list.length} scenarios`
+    const ok = await confirm.ask({
+      title: `Remove ${p.name} from Projects?`,
+      message: `Berth forgets the project${own}. Its containers and compose files are not touched; Open… brings the project back.`,
+      items: list.length > 0 ? list.map((s) => s.name) : p.configFiles?.length ? p.configFiles : [p.workingDir],
+      confirmLabel: 'Remove',
+    })
+    if (!ok) return
+    try {
+      await App.ForgetProject(
+        p.name,
+        list.map((s) => s.id),
+      )
+      toasts.show(`Removed ${p.name} from Projects`)
+    } catch (err) {
+      toasts.error(err)
+    }
+    await Promise.all([this.load(), scenarios.load()])
   }
 
   async edit(app: AppModel) {

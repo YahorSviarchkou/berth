@@ -11,6 +11,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/YahorSviarchkou/berth/internal/apps"
+	"github.com/YahorSviarchkou/berth/internal/compose"
 	"github.com/YahorSviarchkou/berth/internal/scenarios"
 )
 
@@ -109,13 +110,39 @@ func (a *App) openPicked(ctx context.Context, title string, filters []applicatio
 }
 
 // OpenPath opens a file dropped onto the window: a compose file gives its
-// project for a new scenario, a Dockerfile a new app with the run form's
-// defaults, saved only when the form is.
+// project, which KeepProject keeps, a Dockerfile a new app with the run
+// form's defaults, saved only when the form is.
 func (a *App) OpenPath(ctx context.Context, path string) (scenarios.Opened, error) {
 	if err := a.ready(); err != nil {
 		return scenarios.Opened{}, err
 	}
 	return a.launcher.OpenPath(ctx, path, false)
+}
+
+// OpenedProjects returns the compose projects opened with Open…, by name.
+// It reads only the store, so it works while Docker is down.
+func (a *App) OpenedProjects() ([]compose.Project, error) {
+	list, err := a.scenarios.OpenedProjects()
+	if list == nil {
+		list = []compose.Project{}
+	}
+	return list, err
+}
+
+// KeepProject keeps a compose project opened with Open… on the Projects
+// screen; it replaces a kept one of the same name.
+func (a *App) KeepProject(project compose.Project) error {
+	return a.scenarios.KeepProject(project)
+}
+
+// ForgetProject removes an opened project and its scenarios ids, exactly
+// those the confirmation listed, from Berth; containers stay as they are.
+// It refuses while a run of the project is going.
+func (a *App) ForgetProject(name string, ids []string) error {
+	if err := a.ready(); err != nil {
+		return err
+	}
+	return a.launcher.ForgetProject(name, ids)
 }
 
 // Apps returns the Dockerfile apps by name, with their images and whether

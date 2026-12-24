@@ -382,14 +382,15 @@ class Scenarios {
   }
 
   // Deletes every scenario of the project after a confirmation that names
-  // them; exactly those go, and the project leaves the Projects screen.
-  async removeAll(project: Project) {
+  // them; exactly those go. stays: the project was opened with Open… and
+  // keeps its card; any other leaves the Projects screen.
+  async removeAll(project: Project, stays: boolean) {
     const list = this.of(project.name)
     if (list.length === 0) return
     const n = list.length === 1 ? '1 scenario' : `${list.length} scenarios`
     const ok = await confirm.ask({
       title: `Delete ${n} of ${project.name}?`,
-      message: 'The scenarios are deleted from Berth. Containers are not touched.',
+      message: `The scenarios are deleted from Berth, and the project ${stays ? 'stays on' : 'leaves'} Projects. Containers are not touched.`,
       items: list.map((s) => s.name),
       confirmLabel: 'Delete',
     })

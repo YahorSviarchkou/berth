@@ -1,12 +1,12 @@
 <!--
   The launchpad for everything Berth can start, also while nothing of it
   runs: compose projects with their scenarios, and Dockerfile apps. Open…
-  (or a file dropped onto the window) adds a compose file, then offers a
-  new scenario for it, or a Dockerfile. Projects without scenarios are not
-  listed: Up all for them is on Containers.
+  (or a file dropped onto the window) adds the project of a compose file, or
+  a Dockerfile. Projects that were never opened and have no scenarios are
+  not listed: Up all for them is on Containers.
 -->
 <script lang="ts">
-  import { untrack } from 'svelte'
+  import { tick, untrack } from 'svelte'
   import { SvelteSet } from 'svelte/reactivity'
   import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
   import type { Project } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
@@ -199,10 +199,28 @@
     return out
   })
 
-  function toggleFolder(key: string) {
+  function setFolded(keys: string[], folded: boolean) {
     const present = tree.flatMap((t) => [t.key, ...t.repos.map((r) => r.key)])
-    collapsedFolders.set([key], !collapsedFolders.has(key), present)
+    collapsedFolders.set(keys, folded, present)
   }
+
+  // A project just opened comes into view, out of a collapsed folder too.
+  $effect(() => {
+    const name = projects.reveal
+    if (!name || !loaded) return
+    if (groupBy === 'folder') {
+      const mine = (it: Item) => it.kind === 'compose' && it.name === name
+      const top = tree.find((t) => t.items.some(mine))
+      // Not placed yet: this runs again once it is.
+      if (!top) return
+      const keys = [top.key, ...top.repos.filter((r) => r.items.some(mine)).map((r) => r.key)]
+      untrack(() => setFolded(keys, false))
+    }
+    void tick().then(() => {
+      document.querySelector(`[data-project="${CSS.escape(name)}"]`)?.scrollIntoView({ block: 'nearest' })
+      projects.reveal = null
+    })
+  })
 
   // "3 projects · 1 running"; how many run is unknown while Docker is down.
   function countText(list: Item[]): string {
@@ -258,8 +276,12 @@
   {#if loaded && !loadError && composeProjects.length === 0 && projects.apps.length === 0}
     <div class="empty">
       <p>
-        <strong>Scenarios</strong> bring up a chosen set of a compose project's services, for a project that runs on
-        Docker or one you open from its compose file.
+        <strong>Compose projects</strong> come from their compose file. Open one, or drop it onto the window, and Up all
+        starts it.
+      </p>
+      <p>
+        <strong>Scenarios</strong> bring up a chosen set of a compose project's services, for a project you opened or
+        one that runs on Docker.
       </p>
       <p>
         <strong>Dockerfile apps</strong> build and run a Dockerfile as a one-service compose project. Open one, or drop
@@ -283,7 +305,7 @@
     <!-- As on Containers: a project that runs whole offers Stop all; Up all,
          which would only apply changes then, moves into the menu. -->
     {@const allUp = st.total > 0 && st.up === st.total}
-    <section>
+    <section data-project={p.name}>
       <GroupHeader name={p.name} state={st.text} issues={st.issues} files={p.configFiles ?? []} workingDir={p.workingDir} {base}>
         {#snippet actions()}
           {#if allUp}
@@ -309,62 +331,69 @@
         {/snippet}
       </GroupHeader>
 
-      <div class="box">
-        {#each items as sc (sc.id)}
-          {@const services = sc.services ?? []}
-          {@const n = scenarioCounts(sc)}
-          <!-- Every service runs: Up only applies changes, so it is not shown as a start. -->
-          {@const again = !offline && scenarioRunning(sc)}
-          <div class="row">
-            <div class="name-cell">
-              <span class="name" title={sc.name}>{sc.name}</span>
-              {#if sc.stopOthers}
-                <span class="badge grey tag" title="Up first stops the project's other services">stops others</span>
-              {/if}
+      {#if items.length === 0}
+        <p class="no-scenarios">
+          No scenarios: Up all starts everything.
+          <button class="link" disabled={offline} title={offline ? offlineTitle : undefined} onclick={() => scenarios.create(p)}>New scenario…</button>
+        </p>
+      {:else}
+        <div class="box">
+          {#each items as sc (sc.id)}
+            {@const services = sc.services ?? []}
+            {@const n = scenarioCounts(sc)}
+            <!-- Every service runs: Up only applies changes, so it is not shown as a start. -->
+            {@const again = !offline && scenarioRunning(sc)}
+            <div class="row">
+              <div class="name-cell">
+                <span class="name" title={sc.name}>{sc.name}</span>
+                {#if sc.stopOthers}
+                  <span class="badge grey tag" title="Up first stops the project's other services">stops others</span>
+                {/if}
+              </div>
+              <span class="mono services" title={services.join(', ')}>{services.join(', ')}</span>
+              <span class="count">
+                {#if offline}
+                  <span class="muted">—</span>
+                {:else if n.known === 0}
+                  <span class="muted" title="None of its services has a container yet">not created</span>
+                {:else}
+                  <span class:muted={n.up === 0}>{n.up} of {n.known} running</span>
+                {/if}
+                {#if n.missing > 0 && n.known > 0}
+                  <span class="missing" title="No container yet, or no longer in the compose files">· {n.missing} missing</span>
+                {/if}
+              </span>
+              <span class="row-actions">
+                <button
+                  class="ib"
+                  class:start={!again}
+                  aria-label="Up {sc.name}"
+                  title={offline ? offlineTitle : again ? 'Up again (applies changes)' : sc.stopOthers ? 'Stop the others, then up' : 'Up'}
+                  disabled={offline || busy}
+                  onclick={() => scenarios.up(sc)}
+                >
+                  <Icon name="play" />
+                </button>
+                <button
+                  class="ib stop"
+                  aria-label="Stop {sc.name}"
+                  title={offline ? offlineTitle : n.up === 0 ? 'None of its services runs' : "Stop the scenario's services"}
+                  disabled={offline || busy || n.up === 0}
+                  onclick={() => scenarios.stop(sc)}
+                >
+                  <Icon name="stop" />
+                </button>
+                <button class="ib" aria-label="Edit {sc.name}" title="Edit" onclick={() => scenarios.edit(sc)}>
+                  <Icon name="edit" />
+                </button>
+                <button class="ib del" aria-label="Delete {sc.name}" title="Delete" onclick={() => scenarios.remove(sc)}>
+                  <Icon name="trash" />
+                </button>
+              </span>
             </div>
-            <span class="mono services" title={services.join(', ')}>{services.join(', ')}</span>
-            <span class="count">
-              {#if offline}
-                <span class="muted">—</span>
-              {:else if n.known === 0}
-                <span class="muted" title="None of its services has a container yet">not created</span>
-              {:else}
-                <span class:muted={n.up === 0}>{n.up} of {n.known} running</span>
-              {/if}
-              {#if n.missing > 0 && n.known > 0}
-                <span class="missing" title="No container yet, or no longer in the compose files">· {n.missing} missing</span>
-              {/if}
-            </span>
-            <span class="row-actions">
-              <button
-                class="ib"
-                class:start={!again}
-                aria-label="Up {sc.name}"
-                title={offline ? offlineTitle : again ? 'Up again (applies changes)' : sc.stopOthers ? 'Stop the others, then up' : 'Up'}
-                disabled={offline || busy}
-                onclick={() => scenarios.up(sc)}
-              >
-                <Icon name="play" />
-              </button>
-              <button
-                class="ib stop"
-                aria-label="Stop {sc.name}"
-                title={offline ? offlineTitle : n.up === 0 ? 'None of its services runs' : "Stop the scenario's services"}
-                disabled={offline || busy || n.up === 0}
-                onclick={() => scenarios.stop(sc)}
-              >
-                <Icon name="stop" />
-              </button>
-              <button class="ib" aria-label="Edit {sc.name}" title="Edit" onclick={() => scenarios.edit(sc)}>
-                <Icon name="edit" />
-              </button>
-              <button class="ib del" aria-label="Delete {sc.name}" title="Delete" onclick={() => scenarios.remove(sc)}>
-                <Icon name="trash" />
-              </button>
-            </span>
-          </div>
-        {/each}
-      </div>
+          {/each}
+        </div>
+      {/if}
     </section>
   {/snippet}
 
@@ -446,7 +475,7 @@
     {#each tree as top (top.key)}
       {@const topFolded = collapsedFolders.has(top.key)}
       <div class="folder top">
-        <button class="folder-toggle" aria-expanded={!topFolded} onclick={() => toggleFolder(top.key)} title={top.title}>
+        <button class="folder-toggle" aria-expanded={!topFolded} onclick={() => setFolded([top.key], !topFolded)} title={top.title}>
           <span class="chevron"><Icon name="chevron" size={14} /></span>
           {#if top.key === otherKey}
             <span class="folder-name">{top.label}</span>
@@ -462,7 +491,7 @@
           <div class="repo">
             {#if repo.label}
               <div class="folder">
-                <button class="folder-toggle" aria-expanded={!repoFolded} onclick={() => toggleFolder(repo.key)} title={repo.title}>
+                <button class="folder-toggle" aria-expanded={!repoFolded} onclick={() => setFolded([repo.key], !repoFolded)} title={repo.title}>
                   <span class="chevron"><Icon name="chevron" size={14} /></span>
                   <span class="folder-name">{repo.label}</span>
                 </button>
@@ -552,6 +581,31 @@
     border-radius: var(--radius-card);
     overflow: clip;
     font-size: 13px;
+  }
+
+  .no-scenarios {
+    margin: 0;
+    font-size: 12px;
+    color: var(--text-muted);
+  }
+
+  .link {
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--link);
+    font: inherit;
+    cursor: pointer;
+  }
+
+  .link:hover:not(:disabled) {
+    color: var(--link-hover);
+    text-decoration: underline;
+  }
+
+  .link:disabled {
+    color: inherit;
+    cursor: default;
   }
 
   .row {

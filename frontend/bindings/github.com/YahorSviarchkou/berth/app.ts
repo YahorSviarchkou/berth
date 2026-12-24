@@ -210,10 +210,27 @@ export function FollowLogs(id: string, tail: number): $CancellablePromise<number
 }
 
 /**
+ * ForgetProject removes an opened project and its scenarios ids, exactly
+ * those the confirmation listed, from Berth; containers stay as they are.
+ * It refuses while a run of the project is going.
+ */
+export function ForgetProject(name: string, ids: string[] | null): $CancellablePromise<void> {
+    return $Call.ByID(1105048745, name, ids);
+}
+
+/**
  * Images returns all images with their sources.
  */
 export function Images(): $CancellablePromise<$models.ImageView[] | null> {
     return $Call.ByID(1208256211);
+}
+
+/**
+ * KeepProject keeps a compose project opened with Open… on the Projects
+ * screen; it replaces a kept one of the same name.
+ */
+export function KeepProject(project: compose$0.Project): $CancellablePromise<void> {
+    return $Call.ByID(781832965, project);
 }
 
 /**
@@ -266,8 +283,8 @@ export function OpenFolder(path: string): $CancellablePromise<void> {
 
 /**
  * OpenPath opens a file dropped onto the window: a compose file gives its
- * project for a new scenario, a Dockerfile a new app with the run form's
- * defaults, saved only when the form is.
+ * project, which KeepProject keeps, a Dockerfile a new app with the run
+ * form's defaults, saved only when the form is.
  */
 export function OpenPath(path: string): $CancellablePromise<scenarios$0.Opened> {
     return $Call.ByID(1591734570, path);
@@ -278,6 +295,14 @@ export function OpenPath(path: string): $CancellablePromise<scenarios$0.Opened> 
  */
 export function OpenTerminal(id: string, shell: string): $CancellablePromise<void> {
     return $Call.ByID(2247958725, id, shell);
+}
+
+/**
+ * OpenedProjects returns the compose projects opened with Open…, by name.
+ * It reads only the store, so it works while Docker is down.
+ */
+export function OpenedProjects(): $CancellablePromise<compose$0.Project[] | null> {
+    return $Call.ByID(2424518314);
 }
 
 /**
