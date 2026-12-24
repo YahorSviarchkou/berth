@@ -1,4 +1,6 @@
 <script lang="ts">
+  import { Events } from '@wailsio/runtime'
+  import { ScenarioDone } from '../../bindings/events'
   import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
   import type { ImageView } from '../../bindings/github.com/YahorSviarchkou/berth'
   import FilterChips from '../lib/components/FilterChips.svelte'
@@ -20,12 +22,25 @@
 
   const images = docker.images
 
+  const cache = docker.buildCache
+
   $effect(() => {
+    cache.setOpen(true)
     void images.load()
-    // Removing a container frees its image, so container changes reload too.
-    return docker.onChange((c) => {
+    void cache.load()
+    const offChange = docker.onChange((c) => {
+      // Removing a container frees its image, so container changes reload too.
       if (c.images || c.containers || c.resync) void images.load()
+      // A new or removed image takes or leaves layers of the cache.
+      if (c.images || c.buildCache || c.resync) void cache.load()
     })
+    // A build that failed leaves cache too, but sends no Docker event.
+    const offDone = Events.On(ScenarioDone, () => void cache.load())
+    return () => {
+      offChange()
+      offDone()
+      cache.setOpen(false)
+    }
   })
 
   const used = (i: ImageView) => (i.usedBy ?? []).length > 0
@@ -68,6 +83,19 @@
     if (ok) await attempt(() => App.RemoveImages(list.map(selection)))
   }
 
+  async function cleanCache() {
+    const unused = cache.value?.unused ?? 0
+    const ok = await confirm.ask({
+      title: 'Clean the build cache?',
+      message:
+        `Build steps, cache mounts and copies of build folders that nothing uses are deleted, which frees up to ${formatBytes(unused)}. ` +
+        'Images, containers, volumes and what a running build uses stay. The next builds are slower, because they repeat these steps and downloads.',
+      items: [],
+      confirmLabel: 'Clean build cache',
+    })
+    if (ok) await cache.clean()
+  }
+
   async function removeImage(img: ImageView) {
     const tags = imageTags(img)
     const ok = await confirm.ask({
@@ -91,6 +119,20 @@
   <SearchBox bind:value={query} placeholder="Search by repository or tag" label="Search images" />
   <FilterChips options={chips} bind:value={filter} label="Filter images" />
   <div class="grow"></div>
+  {#if cache.cleaning}
+    <button class="btn" disabled aria-busy="true"><Spinner label="Cleaning" />Cleaning cache…</button>
+  {:else if cache.value && cache.value.size > 0}
+    <button
+      class="btn del"
+      disabled={cache.value.unused === 0}
+      title={cache.value.unused === 0
+        ? 'Nothing to clean: running builds use what is left, or Docker keeps it for itself'
+        : 'Delete the build cache that nothing uses'}
+      onclick={cleanCache}
+    >
+      <Icon name="trash" size={14} />Clean cache · {formatBytes(cache.value.unused)}
+    </button>
+  {/if}
   <button class="btn del" disabled={removable.length === 0} onclick={removeDangling}>
     <Icon name="trash" size={14} />Remove dangling · {formatBytes(removableSize)}
   </button>
@@ -217,6 +259,11 @@
 {/snippet}
 
 <style>
+  /* Gives way first, so that all the buttons fit one line in the narrowest window. */
+  .toolbar > :global(.search) {
+    flex: 100 1 180px;
+  }
+
   main {
     padding: 0 20px 20px;
   }

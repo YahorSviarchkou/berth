@@ -4,10 +4,11 @@ import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
 import type { ImageView } from '../../bindings/github.com/YahorSviarchkou/berth'
 import { DockerChanged, DockerState, StatsList, StreamError } from '../../bindings/events'
 import type { Group } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
-import type { Container, Engine, Volume } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
+import type { BuildCache, Container, Engine, Volume } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
 import type { Change } from '../../bindings/github.com/YahorSviarchkou/berth/internal/events'
 import type { Sample } from '../../bindings/github.com/YahorSviarchkou/berth/internal/stats'
 import { isRunning } from './containers'
+import { formatBytes } from './format'
 import { errorText, toasts } from './ui.svelte'
 
 // Emitted by Go when the window is shown (true) or hidden to the tray (false).
@@ -62,35 +63,36 @@ class List<T> {
   }
 }
 
-// Volume sizes by name, measured by a separate slow call (system df) only
-// while the Volumes screen is open and the window is shown.
-class VolumeSizes {
-  byName: Partial<Record<string, number>> = $state.raw({})
+// What system df measures, in a call apart from the list because it can be
+// slow: only while the screen that shows it is open and the window is shown.
+class Measure<T> {
+  // Null while unknown: before the first answer and after a failed call.
+  value: T | null = $state.raw(null)
   loading = $state(false)
-  // A load finished; known says it succeeded, so the sizes can be summed.
+  // A load finished, well or not.
   settled = $state(false)
-  known = $state(false)
   private open = false
   private call: CancellablePromise<unknown> | null = null
 
-  constructor(private visible: () => boolean) {}
+  constructor(
+    private visible: () => boolean,
+    private fetch: () => CancellablePromise<T>,
+  ) {}
 
   readonly load = serial(async () => {
     // The resync after the window is shown again measures again.
     if (!this.open || !this.visible()) return
     this.loading = true
-    const call = App.VolumeSizes()
+    const call = this.fetch()
     this.call = call
     try {
-      this.byName = (await call) ?? {}
-      this.known = true
+      this.value = await call
       this.settled = true
     } catch (err) {
       // Cancelled because the screen closed: keep what was known.
       if (err instanceof CancelError) return
-      // The sizes show as unknown; the list itself still works.
-      this.byName = {}
-      this.known = false
+      // It shows as unknown; the list itself still works.
+      this.value = null
       this.settled = true
     } finally {
       this.call = null
@@ -98,20 +100,46 @@ class VolumeSizes {
     }
   })
 
-  // The Volumes screen opens and closes the measuring; closing cancels a
-  // running system df.
+  // The screen opens and closes the measuring; closing cancels a running
+  // system df.
   setOpen(open: boolean) {
     this.open = open
     if (!open) void this.call?.cancel()
   }
+}
 
+class VolumeSizes extends Measure<Partial<Record<string, number>> | null> {
   // Bytes, or -1 when unknown.
   of(name: string): number {
-    return this.byName[name] ?? -1
+    return this.value?.[name] ?? -1
+  }
+
+  // The last load succeeded, so the sizes can be summed.
+  get known(): boolean {
+    return this.value !== null
   }
 
   get pending(): boolean {
     return this.loading || !this.settled
+  }
+}
+
+class BuildCacheSize extends Measure<BuildCache> {
+  // Outlives the Images screen: a long clean-up goes on when the user leaves.
+  cleaning = $state(false)
+
+  async clean() {
+    if (this.cleaning) return
+    this.cleaning = true
+    try {
+      const freed = await App.CleanBuildCache()
+      toasts.show(`Build cache cleaned: ${formatBytes(freed)} freed`)
+    } catch (err) {
+      toasts.error(err)
+    }
+    // Also after an error, which can come halfway.
+    await this.load()
+    this.cleaning = false
   }
 }
 
@@ -125,7 +153,8 @@ class Docker {
   volumes = new List<Volume>(() => App.Volumes())
   // The window is shown; Go stops every stream while it is hidden.
   visible = $state(true)
-  volumeSizes = new VolumeSizes(() => this.visible)
+  volumeSizes = new VolumeSizes(() => this.visible, () => App.VolumeSizes())
+  buildCache = new BuildCacheSize(() => this.visible, () => App.BuildCache())
 
   listStats: Record<string, Sample> = $state.raw({})
   // The containers the last round of list stats had a sample of.

@@ -74,6 +74,8 @@
     return { count: items.length, size, reclaimable }
   })
 
+  const buildCache = $derived(docker.buildCache.value)
+
   const volumeTotals = $derived.by(() => {
     const items = docker.volumes.items
     const sizes = docker.volumeSizes
@@ -193,6 +195,15 @@
           <span title="Sum of image sizes; layers shared between images are counted for each">
             {plural(imageTotals.count, 'image')} · {formatBytes(imageTotals.size)}
           </span>
+          {#if buildCache && buildCache.size > 0}
+            <span
+              title={buildCache.shared > 0
+                ? `Besides ${formatBytes(buildCache.shared)} of layers that images share and count in their sizes`
+                : 'Kept by Docker to make the next builds faster'}
+            >
+              Build cache: {formatBytes(buildCache.size)}
+            </span>
+          {/if}
           <div class="grow"></div>
           <span>Reclaimable: {formatBytes(imageTotals.reclaimable)}</span>
         {:else if section === 'volumes' && docker.volumes.loaded}
