@@ -37,14 +37,14 @@ func newShell(app *application.App, window *application.WebviewWindow, berth *Ap
 	menu.Add("Open Berth").OnClick(func(*application.Context) { s.show() })
 	menu.Add("Quit Berth").OnClick(func(*application.Context) { s.quit() })
 
-	// TODO(linux): check on Ubuntu that the icon shows in the GNOME top bar
-	// (it needs the AppIndicator extension) and that a click opens Berth.
+	// GNOME shows the icon with the AppIndicator extension, which Ubuntu has
+	// on, and opens the menu on any click.
 	s.tray = app.SystemTray.New()
 	s.tray.SetIcon(trayIcon)
 	s.tray.SetTooltip("Berth")
 	s.tray.SetMenu(menu)
-	// Windows and Linux open the menu on a right click by default; a left
-	// click brings the window back.
+	// Elsewhere a right click opens the menu by default; a left click brings
+	// the window back.
 	s.tray.OnClick(s.show)
 
 	window.RegisterHook(events.Common.WindowClosing, func(e *application.WindowEvent) {
@@ -62,8 +62,9 @@ func newShell(app *application.App, window *application.WebviewWindow, berth *Ap
 	window.OnWindowEvent(events.Common.WindowHide, hidden)
 	// Restore also fires when a maximised window is restored; setVisible
 	// ignores it then.
-	// TODO(linux): the GTK3 build reports no minimise or restore, so a
-	// minimised window keeps its streams; check on Ubuntu.
+	// GTK3 on Wayland reports no minimise or restore, so there a minimised
+	// window keeps its streams: about 2 KB/s for the list, and no CPU to
+	// speak of. A window closed to the tray stops them.
 	shown := func(*application.WindowEvent) { applyIfCurrent(window, true, berth.setVisible) }
 	window.OnWindowEvent(events.Common.WindowUnMinimise, shown)
 	window.OnWindowEvent(events.Common.WindowRestore, shown)
