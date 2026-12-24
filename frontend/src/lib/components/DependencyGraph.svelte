@@ -311,8 +311,7 @@
 
   // Ctrl or Cmd with the wheel zooms around the cursor; a touchpad pinch
   // arrives the same way. A plain wheel or two-finger scroll pans.
-  // TODO(linux): check that a touchpad pinch on WebKitGTK reaches the page
-  // as a wheel event with ctrlKey and does not zoom the whole page.
+  // A touchpad pinch comes as a wheel event with ctrlKey, in WebKitGTK too.
   function onWheel(e: WheelEvent) {
     if (!ready || !canvas) return
     e.preventDefault()
