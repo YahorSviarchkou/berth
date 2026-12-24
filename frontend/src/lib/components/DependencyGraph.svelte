@@ -686,6 +686,7 @@
 
 <style>
   dialog.graph {
+    box-sizing: border-box;
     width: min(1240px, calc(100vw - 48px));
     height: calc(100vh - 48px);
     max-height: none;
