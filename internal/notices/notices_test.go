@@ -395,6 +395,22 @@ func TestUnhealthyOnceUntilHealthy(t *testing.T) {
 	})
 }
 
+// A container may recover while the connection is down, unseen.
+func TestUnhealthyAgainAfterLostEvents(t *testing.T) {
+	run(t, func(t *testing.T, b *bench) {
+		b.event("api", events.ActionHealthStatusUnhealthy)
+		settle()
+		b.Missed()
+		settle()
+		b.want(t, "api is unhealthy")
+
+		b.event("api", events.ActionHealthStatusUnhealthy)
+		b.event("api", events.ActionHealthStatusUnhealthy)
+		settle()
+		b.want(t, "api is unhealthy", "api is unhealthy")
+	})
+}
+
 func TestRuns(t *testing.T) {
 	const secret = "exit status 1: TOKEN=hunter2"
 	tests := []struct {

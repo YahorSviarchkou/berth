@@ -91,7 +91,8 @@ type watched struct {
 	// it next; ownStop that Berth asked for its stop. Both are kept for the
 	// activity of compose projects.
 	exited, ownStop bool
-	// unhealthy holds from an unhealthy event to the next healthy one.
+	// unhealthy holds from an unhealthy event to the next healthy one, or
+	// until events may have been lost: it may have recovered meanwhile.
 	unhealthy bool
 
 	// failures counts since the container last ran well or was started by
@@ -214,7 +215,8 @@ func (s *Service) Handle(m events.Message) {
 }
 
 // Missed says that events may be lost: the connection broke, or is back.
-// What was known of stops and of memory no longer explains the next exit.
+// What was known of stops and of memory no longer explains the next exit,
+// and a container that was unhealthy may have recovered.
 // Nothing is made up for what was missed, and an activity cut in half is
 // dropped: the Engine also stops containers when it shuts down.
 func (s *Service) Missed() {
@@ -224,6 +226,7 @@ func (s *Service) Missed() {
 	for _, w := range s.containers {
 		w.exited = w.exited || !w.stopped
 		w.stopAt, w.oom, w.stopped = time.Time{}, false, false
+		w.unhealthy = false
 	}
 }
 
