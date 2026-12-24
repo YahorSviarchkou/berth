@@ -3,8 +3,8 @@
   header on Projects. Compose-file items (Up all, scenarios) do not apply:
   the app has no compose file, Berth writes its spec. Opening the menu
   checks whether the Dockerfile or the build settings changed since the last
-  build, and whether the container runs an older image than the newest build; nothing watches
-  the file or the image.
+  build, and whether the container runs an older image than the newest build;
+  nothing watches the file or the image.
 -->
 <script lang="ts">
   import { App } from '../../../bindings/github.com/YahorSviarchkou/berth'
