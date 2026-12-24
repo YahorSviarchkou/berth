@@ -9,6 +9,7 @@ import (
 	"io"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/moby/moby/api/pkg/stdcopy"
@@ -85,17 +86,18 @@ func isWordByte(b byte) bool {
 }
 
 // parseLine splits the timestamp Docker puts in front of a line with
-// timestamps=true from the text.
-func parseLine(stream string, raw []byte) Line {
+// timestamps=true from the text. The time is zero when there is none.
+func parseLine(stream string, raw []byte) (Line, time.Time) {
 	raw = bytes.TrimSuffix(raw, []byte("\r"))
 	l := Line{Stream: stream, Text: string(raw)}
+	var at time.Time
 	if ts, text, ok := strings.Cut(l.Text, " "); ok {
-		if _, err := time.Parse(time.RFC3339Nano, ts); err == nil {
-			l.Time, l.Text = ts, text
+		if t, err := time.Parse(time.RFC3339Nano, ts); err == nil {
+			l.Time, l.Text, at = ts, text, t
 		}
 	}
 	l.Level = ParseLevel(l.Text)
-	return l
+	return l, at
 }
 
 // API is the subset of *client.Client that Service uses; tests pass a fake.
@@ -106,9 +108,14 @@ type API interface {
 
 var _ API = (*client.Client)(nil)
 
-// Service follows and exports container logs.
+// Service follows and exports container logs, of one container or of a whole
+// compose project.
 type Service struct {
 	api API
+
+	// followed are the running FollowProject calls, which Observe feeds.
+	mu       sync.Mutex
+	followed map[*follower]struct{}
 
 	// Unexported so tests can make batching deterministic.
 	flushEvery time.Duration
@@ -117,23 +124,41 @@ type Service struct {
 
 // NewService returns a Service that reads logs through api.
 func NewService(api API) *Service {
-	return &Service{api: api, flushEvery: defaultFlushEvery, batchSize: defaultBatchSize}
+	return &Service{
+		api:        api,
+		followed:   make(map[*follower]struct{}),
+		flushEvery: defaultFlushEvery,
+		batchSize:  defaultBatchSize,
+	}
 }
 
-// open inspects the container, because a TTY container's log is a raw
-// stream while any other is multiplexed, and opens its log.
-func (s *Service) open(ctx context.Context, id string, opts client.ContainerLogsOptions) (io.ReadCloser, bool, error) {
+// hasTTY inspects the container, because a TTY container's log is a raw
+// stream while any other is multiplexed.
+func (s *Service) hasTTY(ctx context.Context, id string) (bool, error) {
 	ins, err := s.api.ContainerInspect(ctx, id, client.ContainerInspectOptions{})
 	if err != nil {
-		return nil, false, fmt.Errorf("inspect container %s: %w", id, err)
+		return false, fmt.Errorf("inspect container %s: %w", id, err)
 	}
-	tty := ins.Container.Config != nil && ins.Container.Config.Tty
+	return ins.Container.Config != nil && ins.Container.Config.Tty, nil
+}
+
+// openLog opens the log of container id with both streams and timestamps.
+func (s *Service) openLog(ctx context.Context, id string, opts client.ContainerLogsOptions) (io.ReadCloser, error) {
 	opts.ShowStdout, opts.ShowStderr, opts.Timestamps = true, true, true
 	rc, err := s.api.ContainerLogs(ctx, id, opts)
 	if err != nil {
-		return nil, false, fmt.Errorf("read logs of %s: %w", id, err)
+		return nil, fmt.Errorf("read logs of %s: %w", id, err)
 	}
-	return rc, tty, nil
+	return rc, nil
+}
+
+func (s *Service) open(ctx context.Context, id string, opts client.ContainerLogsOptions) (io.ReadCloser, bool, error) {
+	tty, err := s.hasTTY(ctx, id)
+	if err != nil {
+		return nil, false, err
+	}
+	rc, err := s.openLog(ctx, id, opts)
+	return rc, tty, err
 }
 
 // Follow passes the last tail lines of container id (MaxTail when tail is
@@ -157,7 +182,7 @@ func (s *Service) Follow(ctx context.Context, id string, tail int, emit func([]L
 	readErr := make(chan error, 1)
 	go func() {
 		defer close(lines)
-		readErr <- copyLines(rc, tty, func(l Line) bool {
+		readErr <- copyLines(rc, tty, maxLine, func(l Line, _ time.Time) bool {
 			select {
 			case lines <- l:
 				return true
@@ -222,11 +247,12 @@ func (s *Service) Follow(ctx context.Context, id string, tail int, emit func([]L
 	}
 }
 
-// copyLines splits the log stream into lines and passes them to send in
-// arrival order until the stream ends or send returns false.
-func copyLines(r io.Reader, tty bool, send func(Line) bool) error {
-	out := &splitter{stream: "stdout", send: send}
-	errw := &splitter{stream: "stderr", send: send}
+// copyLines splits the log stream into lines of at most limit bytes and
+// passes them with their time to send, in arrival order, until the stream
+// ends or send returns false. The rest of a line that was split has no time.
+func copyLines(r io.Reader, tty bool, limit int, send func(Line, time.Time) bool) error {
+	out := &splitter{stream: "stdout", limit: limit, send: send}
+	errw := &splitter{stream: "stderr", limit: limit, send: send}
 	var err error
 	if tty {
 		_, err = io.Copy(out, r)
@@ -248,9 +274,10 @@ func copyLines(r io.Reader, tty bool, send func(Line) bool) error {
 // splitter is an io.Writer that cuts what it gets into lines of one stream.
 type splitter struct {
 	stream string
-	send   func(Line) bool
+	limit  int
+	send   func(Line, time.Time) bool
 	buf    []byte
-	// cut is set after a line was split at maxLine, so a newline right
+	// cut is set after a line was split at limit, so a newline right
 	// after the split does not add an empty line.
 	cut bool
 }
@@ -270,13 +297,13 @@ func (s *splitter) Write(p []byte) (int, error) {
 		if !newline {
 			end = len(p)
 		}
-		take := min(end, maxLine-len(s.buf))
+		take := min(end, s.limit-len(s.buf))
 		s.buf = append(s.buf, p[:take]...)
 		p = p[take:]
 		switch {
 		case newline && take == end:
 			p = p[1:]
-		case len(s.buf) < maxLine:
+		case len(s.buf) < s.limit:
 			continue // no newline yet: keep the partial line
 		default:
 			s.cut = true
@@ -289,9 +316,9 @@ func (s *splitter) Write(p []byte) (int, error) {
 }
 
 func (s *splitter) line() error {
-	l := parseLine(s.stream, s.buf)
+	l, at := parseLine(s.stream, s.buf)
 	s.buf = s.buf[:0]
-	if !s.send(l) {
+	if !s.send(l, at) {
 		return errStopped
 	}
 	return nil
