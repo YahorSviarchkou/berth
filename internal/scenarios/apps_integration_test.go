@@ -5,7 +5,9 @@ package scenarios
 import (
 	"context"
 	"errors"
+	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -153,6 +155,7 @@ func TestRunAppIntegration(t *testing.T) {
 	if g.App != a.ID || len(g.Project.ConfigFiles) != 0 || g.Project.WorkingDir != dir {
 		t.Errorf("group = %+v / app %q; want app %s, no files, folder %s", g.Project, g.App, a.ID, dir)
 	}
+	checkInheritedLabel(t, ctx, api.DaemonHost(), engine, a)
 	for _, p := range c.Ports {
 		if p.PublicPort != 0 && p.IP != "127.0.0.1" {
 			t.Errorf("port %+v is published beyond 127.0.0.1", p)
@@ -216,6 +219,53 @@ func TestRunAppIntegration(t *testing.T) {
 	if _, err := store.App(a.ID); !errors.Is(err, apps.ErrNotFound) {
 		t.Errorf("the app was not forgotten: %v", err)
 	}
+}
+
+// checkInheritedLabel runs the image of app a in a compose project of its
+// own, berth-dev-beta-it, whose service has the app's service name: its
+// container inherits the berth.app label, and its group must not count as
+// the app's.
+func checkInheritedLabel(t *testing.T, ctx context.Context, host string, engine *docker.Service, a apps.App) {
+	t.Helper()
+	const name = "berth-dev-beta-it"
+	file := filepath.Join(t.TempDir(), "compose.yaml")
+	spec := "name: " + name + "\nservices:\n  app:\n    image: " + a.Image() + "\n    labels: {berth.test: \"true\"}\n"
+	if err := os.WriteFile(file, []byte(spec), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	command := func(args ...string) error {
+		cmd := exec.Command("docker", append([]string{"compose", "--project-name=" + name, "--file=" + file}, args...)...)
+		cmd.Env = append(cmd.Environ(), "DOCKER_HOST="+host)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return fmt.Errorf("docker compose %v: %w\n%s", args, err, out)
+		}
+		return nil
+	}
+	defer func() {
+		if err := command("down", "--timeout=1"); err != nil {
+			t.Errorf("clean up: %v", err)
+		}
+	}()
+	if err := command("create", "--pull=never"); err != nil {
+		t.Fatal(err)
+	}
+	cs, err := engine.Containers(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range compose.GroupContainers(cs) {
+		if g.Project.Name != name {
+			continue
+		}
+		if len(g.Containers) != 1 || g.Containers[0].Labels[apps.Label] != a.ID {
+			t.Errorf("containers of %s = %+v, want one that inherits %s", name, g.Containers, apps.Label)
+		}
+		if g.App != "" {
+			t.Errorf("%s counts as app %s", name, g.App)
+		}
+		return
+	}
+	t.Errorf("no group %s", name)
 }
 
 // TestBuildOnlyIntegration builds a copy of testdata/dockerfile as the

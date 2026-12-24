@@ -109,6 +109,19 @@ func TestGroupContainers(t *testing.T) {
 			},
 			want: []group{{project: Project{Name: "web", WorkingDir: "/srv/web", ConfigFiles: []string{}}, app: "id1", names: []string{"web-app-1"}}},
 		},
+		{
+			name: "a compose project that runs an app's image is not the app",
+			in: []docker.Container{
+				ctr("beta-app-1", "beta", "app", labelWorkingDir, "/srv/beta", labelConfigFiles, "/srv/beta/compose.yaml", labelApp, "id1"),
+				ctr("gamma-worker-1", "gamma", "worker", labelWorkingDir, "/srv/gamma", labelConfigFiles, "-", labelApp, "id1"),
+				ctr("web-app-1", "web", "app", labelWorkingDir, "/srv/web", labelConfigFiles, "-", labelApp, "id1"),
+			},
+			want: []group{
+				{project: Project{Name: "beta", WorkingDir: "/srv/beta", ConfigFiles: []string{"/srv/beta/compose.yaml"}}, names: []string{"beta-app-1"}},
+				{project: Project{Name: "gamma", WorkingDir: "/srv/gamma", ConfigFiles: []string{}}, names: []string{"gamma-worker-1"}},
+				{project: Project{Name: "web", WorkingDir: "/srv/web", ConfigFiles: []string{}}, app: "id1", names: []string{"web-app-1"}},
+			},
+		},
 		{name: "nothing", in: nil, want: []group{}},
 		{
 			name: "standalone only",

@@ -20,6 +20,8 @@ const (
 	// labelApp marks the containers of a Dockerfile app with its ID
 	// (apps.Label; apps imports this package).
 	labelApp = "berth.app"
+	// appService is the one service of a Dockerfile app (apps.Service).
+	appService = "app"
 )
 
 // LabelAppDockerfile holds, on the image of a Dockerfile app, the absolute
@@ -60,9 +62,25 @@ type Group struct {
 	// its Project is empty.
 	Standalone bool `json:"standalone"`
 	// App is the ID of the Dockerfile app the project runs, from the
-	// berth.app label; empty for a compose project.
+	// labels of its containers (containerApp); empty for a compose project.
 	App        string             `json:"app"`
 	Containers []docker.Container `json:"containers"`
+}
+
+// containerApp returns the ID of the Dockerfile app a compose container
+// with these labels was created for, or "".
+//
+// The berth.app label alone does not tell: the app's image carries it too,
+// so a service of any compose project that runs the image inherits it. The
+// service and the config files are compose's own labels, which it sets on
+// every container: Berth passes an app's spec on stdin, a compose project
+// has its files. They also tell the containers from before Berth 0.2.2,
+// which lack berth.app.settings.
+func containerApp(labels map[string]string) string {
+	if labels[labelService] != appService || !isStdin(strings.TrimSpace(labels[labelConfigFiles])) {
+		return ""
+	}
+	return labels[labelApp]
 }
 
 // GroupContainers groups containers by compose project. Projects come in
@@ -87,7 +105,7 @@ func GroupContainers(cs []docker.Container) []Group {
 			g.Project = p
 		}
 		if g.App == "" {
-			g.App = c.Labels[labelApp]
+			g.App = containerApp(c.Labels)
 		}
 		g.Containers = append(g.Containers, c)
 	}

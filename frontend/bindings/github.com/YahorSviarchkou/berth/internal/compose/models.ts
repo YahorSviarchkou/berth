@@ -116,7 +116,7 @@ export interface Group {
 
     /**
      * App is the ID of the Dockerfile app the project runs, from the
-     * berth.app label; empty for a compose project.
+     * labels of its containers (containerApp); empty for a compose project.
      */
     "app": string;
     "containers": docker$0.Container[] | null;
