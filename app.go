@@ -579,6 +579,24 @@ func (a *App) VolumeSizes(ctx context.Context) (map[string]int64, error) {
 	return a.docker.VolumeSizes(ctx)
 }
 
+// BuildCache measures the build cache. The Images screen calls it apart from
+// the list, which must not wait for it.
+func (a *App) BuildCache(ctx context.Context) (docker.BuildCache, error) {
+	if err := a.ready(); err != nil {
+		return docker.BuildCache{}, err
+	}
+	return a.docker.BuildCache(ctx)
+}
+
+// CleanBuildCache removes the unused build cache and returns the bytes
+// freed. The frontend confirms first.
+func (a *App) CleanBuildCache(ctx context.Context) (int64, error) {
+	if err := a.ready(); err != nil {
+		return 0, err
+	}
+	return a.docker.CleanBuildCache(ctx)
+}
+
 // RemoveVolumes removes the given volumes. The frontend confirms first.
 func (a *App) RemoveVolumes(ctx context.Context, names []string) error {
 	if err := a.ready(); err != nil {

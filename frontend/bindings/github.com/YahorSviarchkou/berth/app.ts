@@ -80,6 +80,14 @@ export function Apps(): $CancellablePromise<scenarios$0.AppView[] | null> {
 }
 
 /**
+ * BuildCache measures the build cache. The Images screen calls it apart from
+ * the list, which must not wait for it.
+ */
+export function BuildCache(): $CancellablePromise<docker$0.BuildCache> {
+    return $Call.ByID(2462777295);
+}
+
+/**
  * CancelScenarioRun cancels a running scenario; compose stops where it is,
  * and what it already started keeps running.
  */
@@ -102,6 +110,14 @@ export function CheckForUpdates(): $CancellablePromise<update$0.Status> {
  */
 export function CheckPorts(id: string, ports: apps$0.Port[] | null): $CancellablePromise<apps$0.PortWarning[] | null> {
     return $Call.ByID(3134054305, id, ports);
+}
+
+/**
+ * CleanBuildCache removes the unused build cache and returns the bytes
+ * freed. The frontend confirms first.
+ */
+export function CleanBuildCache(): $CancellablePromise<number> {
+    return $Call.ByID(2408875852);
 }
 
 /**

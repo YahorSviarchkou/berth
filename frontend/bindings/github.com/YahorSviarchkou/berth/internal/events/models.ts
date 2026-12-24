@@ -9,5 +9,6 @@ export interface Change {
     "containers": boolean;
     "images": boolean;
     "volumes": boolean;
+    "buildCache": boolean;
     "resync": boolean;
 }
