@@ -68,8 +68,6 @@ var openFilters = []application.FileFilter{
 func (a *App) useWindow(app *application.App, window *application.WebviewWindow) {
 	a.picker = wailsPicker{app: app, window: window}
 	a.hasFocus = window.IsFocused
-	// TODO(linux): check on Ubuntu that dropping a file from Files onto the
-	// window reaches Berth: WebKitGTK reports drops through GTK, not HTML.
 	window.OnWindowEvent(events.Common.WindowFilesDropped, func(e *application.WindowEvent) {
 		if files := e.Context().DroppedFiles(); len(files) > 0 {
 			a.emit(eventFilesDropped, files)
@@ -157,9 +155,10 @@ func (a *App) Apps() ([]scenarios.AppView, error) {
 }
 
 // ProjectFolders places the folders of the Projects screen's items under
-// their repositories, for its folder view. It reads only the file system.
+// their repositories, for its folder view. It reads only the file system,
+// so it works while Docker is down.
 func (a *App) ProjectFolders(dirs []string) []scenarios.Placement {
-	return a.launcher.Folders(dirs)
+	return a.folders.Place(dirs)
 }
 
 // DockerfileInfo reads a Dockerfile for the run form: its stages with the

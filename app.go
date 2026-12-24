@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"os"
 	"slices"
 	"sync"
 	"time"
@@ -117,6 +118,8 @@ type App struct {
 	scenarios *scenarios.Store
 	// launcher does what the Projects screen asks; nil without Docker.
 	launcher *scenarios.Launcher
+	// folders places the items of the Projects screen; it needs no Docker.
+	folders *scenarios.Folders
 	// dockerErr is why the Docker client could not be created; the services
 	// are nil then.
 	dockerErr error
@@ -142,11 +145,14 @@ type App struct {
 // set up: every Docker binding then returns dockerErr. Scenarios are kept
 // in store either way. noticesPath is the file of the notification switch.
 func NewApp(cli *client.Client, dockerErr error, d desktop.Desktop, store *scenarios.Store, noticesPath string) *App {
+	// Without a home folder the folder view stops at the filesystem root.
+	home, _ := os.UserHomeDir()
 	a := &App{
 		desktop:   d,
 		updates:   update.New(version),
 		dockerErr: dockerErr,
 		scenarios: store,
+		folders:   scenarios.NewFolders(home),
 		streams:   newStreams(context.Background()),
 		emit:      func(string, any) {},
 		tooltip:   func(string) {},
@@ -790,6 +796,10 @@ func (a *App) DeleteScenario(id string) error {
 func (a *App) DeleteScenarios(project string, ids []string) error {
 	if project == "" || len(ids) == 0 || slices.Contains(ids, "") {
 		return errors.New("no scenarios selected")
+	}
+	if a.launcher == nil {
+		// Without Docker no run can be going.
+		return a.scenarios.DeleteScenarios(project, ids)
 	}
 	return a.launcher.DeleteScenarios(project, ids)
 }

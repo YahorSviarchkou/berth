@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -49,21 +48,12 @@ type Launcher struct {
 	// answers dials a host port for the port check; a field so tests need
 	// no network.
 	answers func(ctx context.Context, port int) bool
-	folders *Folders
 }
 
 // NewLauncher returns a Launcher over the store, the runner, the compose CLI
 // and the Docker API.
 func NewLauncher(store *Store, runner *Runner, files Files, d Docker) *Launcher {
-	// Without a home folder the folder view stops at the filesystem root.
-	home, _ := os.UserHomeDir()
-	return &Launcher{store: store, runner: runner, files: files, docker: d, answers: apps.Answers, folders: NewFolders(home)}
-}
-
-// Folders places the folders of the Projects screen's items under their
-// repositories, for its folder view.
-func (l *Launcher) Folders(dirs []string) []Placement {
-	return l.folders.Place(dirs)
+	return &Launcher{store: store, runner: runner, files: files, docker: d, answers: apps.Answers}
 }
 
 // DeleteScenarios deletes the scenarios ids of project, exactly those the

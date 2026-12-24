@@ -331,7 +331,8 @@ export function PickFolder(title: string, dir: string): $CancellablePromise<stri
 
 /**
  * ProjectFolders places the folders of the Projects screen's items under
- * their repositories, for its folder view. It reads only the file system.
+ * their repositories, for its folder view. It reads only the file system,
+ * so it works while Docker is down.
  */
 export function ProjectFolders(dirs: string[] | null): $CancellablePromise<scenarios$0.Placement[] | null> {
     return $Call.ByID(511364207, dirs);
