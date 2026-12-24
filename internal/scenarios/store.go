@@ -47,7 +47,8 @@ type file struct {
 }
 
 // DefaultPath is where scenarios, Dockerfile apps and opened projects live:
-// berth/scenarios.json in the user's config folder (~/.config on Linux). They are personal, so never in the project's own files.
+// berth/scenarios.json in the user's config folder (~/.config on Linux).
+// They are personal, so never in the project's own files.
 func DefaultPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
