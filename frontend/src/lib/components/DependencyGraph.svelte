@@ -23,6 +23,7 @@
     maxZoom,
     minZoom,
     phaseText,
+    replicasText,
     spreadLabels,
     zoomAround,
     type Live,
@@ -121,7 +122,7 @@
 
   const oneShot = $derived(new Set(edges.filter((e) => e.condition === conditionCompleted).map((e) => e.from)))
   const live = $derived(new Map(nodes.map((n) => [n.service, liveOf(byService.get(n.service), oneShot.has(n.service))])))
-  const noLive: Live = { container: null, count: 0, phase: 'none', health: null, exitCode: null }
+  const noLive: Live = { replicas: [], worst: null, phase: 'none', oneShot: false }
   const liveFor = (s: string) => live.get(s) ?? noLive
 
   // A layer is a stack of slots, nodes and the waypoints of edges that
@@ -250,8 +251,8 @@
 
   function nodeTitle(n: GraphNode, l: Live): string {
     const parts = [n.service, phaseText(l)]
-    if (l.count > 1) parts.push(`${l.count} containers`)
-    if (l.container) parts.push('Open the container')
+    if (l.replicas.length > 1) parts.push(replicasText(l))
+    if (l.worst) parts.push(l.replicas.length > 1 ? `Open ${l.worst.container.name}` : 'Open the container')
     return parts.join(' · ')
   }
 
@@ -468,8 +469,8 @@
   }
 
   function openNode(l: Live) {
-    if (!l.container) return
-    const id = l.container.id
+    if (!l.worst) return
+    const id = l.worst.container.id
     close()
     router.go(href.container(id))
   }
@@ -621,7 +622,7 @@
             class="node {l.phase}"
             class:dim
             class:active={active === n.service}
-            class:openable={l.container !== null}
+            class:openable={l.worst !== null}
             class:cycle={n.cycle}
             style:left="{p.x}px"
             style:top="{p.y}px"
@@ -629,7 +630,7 @@
             style:height="{nodeH}px"
             title={nodeTitle(n, l)}
             aria-label={nodeTitle(n, l)}
-            aria-disabled={l.container === null}
+            aria-disabled={l.worst === null}
             onmouseenter={() => (pointed = n.service)}
             onmouseleave={() => (pointed = null)}
             onfocus={(e) => {
@@ -641,13 +642,13 @@
             onclick={() => openNode(l)}
           >
             <span class="line">
-              {#if l.container}
-                <StatusDot tone={stateTone(l.container.state, l.phase === 'failed' || l.phase === 'unhealthy' ? l.phase : null)} />
+              {#if l.worst}
+                <StatusDot tone={stateTone(l.worst.container.state, l.phase === 'failed' || l.phase === 'unhealthy' ? l.phase : null)} />
               {:else}
                 <span class="nodot"></span>
               {/if}
               <span class="name mono">{n.service}</span>
-              {#if l.count > 1}<span class="replicas">×{l.count}</span>{/if}
+              {#if l.replicas.length > 1}<span class="replicas">×{l.replicas.length}</span>{/if}
             </span>
             <span class="line second">
               <span class="phase">{phaseText(l)}</span>
