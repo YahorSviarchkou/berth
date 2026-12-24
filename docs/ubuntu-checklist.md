@@ -209,6 +209,15 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
 - [ ] Filters (All, In use, Dangling) and search work.
 - [ ] Remove dangling and removing one image ask first and say what goes.
       Try removing an image a container uses and note what Berth says.
+- [ ] After a build the status bar shows the size of the build cache, a
+      moment after the list, and Clean cache shows how much can go. The
+      dialog says up to how much is freed, the toast how much was; the
+      number is about that of `docker builder prune`, all images are still
+      there, and the next build of `app` runs its steps again. A
+      `docker builder prune` in a terminal refreshes the numbers too.
+- [ ] With a cache of many GB, Clean cache shows that it works, the rest of
+      Berth answers meanwhile, and a build that runs at the same time ends
+      well.
 
 ## Volumes
 
@@ -570,6 +579,9 @@ Needs a build with a version older than the newest release, for example
 - [ ] Dragging quickly to and fro over a wide part of the snow throws all of
       it up, and only a thin layer comes down; slow or one-way strokes
       never do.
+- [ ] A click on the gift box beside the tree lifts its lid with a few
+      sparks and opens a greeting. Esc, a click outside and Close all close
+      it, and the lid goes down again.
 - [ ] A scenario or an app started in Berth that comes up makes the lights
       on the tree twinkle for about 3 s; with another window focused they
       wait for the focus. Stop, Remove and failures do not.

@@ -77,6 +77,10 @@ the official Docker Go SDK.
   or labelled with their source, with Open build folder.
 - Filter by in use or dangling; remove an image, or Remove dangling with the
   space it frees.
+- The size of the build cache, and Clean cache, which deletes what nothing
+  uses, as `docker builder prune` does; images stay. The cache of builders
+  made with `docker buildx create` is not shown: clean it with
+  `docker buildx prune --builder <name>`.
 
 **Volumes**
 
@@ -199,7 +203,7 @@ the official Docker Go SDK.
 - While the window is hidden, only the Docker events stream stays open.
 
 Winter look, a seasonal extra of this version: a hat on the logo, and ice, a
-sleigh, a small tree and snow to play with in the header. It moves only when
+sleigh, a small tree, a gift box and snow to play with in the header. It moves only when
 Berth opens, a run ends well or you touch it; click the version in the status
 bar to turn it off.
 
