@@ -300,8 +300,9 @@
   let buildOnlyCommand = $state(false)
   let command = $state('')
   let commandError = $state('')
-  // Go prints a secret-looking row as a bare -e NAME (apps.Command).
-  const secretRows = $derived(/ -e [^\s=']+(?=\s|$)/.test(command))
+  // Go prints a secret-looking row as a bare -e NAME, and a build arg as a
+  // bare --build-arg NAME (apps.Command).
+  const bareFlags = $derived(['-e', '--build-arg'].filter((f) => new RegExp(` ${f} [^\\s=']+(?=\\s|$)`).test(command)))
   $effect(() => {
     if (!showCommand) return
     const d = draft()
@@ -722,7 +723,10 @@
           {:else}
             Berth runs it as a one-service compose project, so the result is the same group on Containers.
             {#if envFile}docker run reads the env file literally: quotes stay and <span class="mono">${'{'}VAR{'}'}</span> is not filled in.{/if}
-            {#if secretRows}Secret rows print as <span class="mono">-e NAME</span>, without the value: export them in the shell first.{/if}
+          {/if}
+          {#if bareFlags.length > 0}
+            Secret rows print as {#each bareFlags as flag, i (flag)}{#if i > 0}{' and '}{/if}<span class="mono">{flag} NAME</span>{/each}, without
+            the value: export them in the shell first.
           {/if}
         </p>
       {/if}

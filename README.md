@@ -128,7 +128,7 @@ the official Docker Go SDK.
   rows, leaving secrets in the file unless Include secret values is
   ticked. A file that is gone stops the run with its path and leads to the
   run settings. Show the command prints a secret-looking row as
-  `-e NAME`, without its value.
+  `-e NAME`, and a build arg as `--build-arg NAME`, without its value.
 - Ports are published on the IPv4 loopback (`127.0.0.1`) unless Publish
   on all interfaces is ticked: on Ubuntu Docker's own firewall rules
   bypass `ufw`, so a port on `0.0.0.0` is open to the network.

@@ -177,8 +177,8 @@ const loopback = "127.0.0.1"
 // Berth's compose spec does, for the user to copy. Compose adds its own
 // labels and a network, so the two are equivalent, not identical; and
 // docker run reads an env file literally, without compose's quotes and
-// ${VAR}. Rows with a secret-looking name print as -e NAME, the value
-// left to the shell's environment.
+// ${VAR}. Rows with a secret-looking name print as -e NAME, and build args
+// as --build-arg NAME, the value left to the shell's environment.
 func Command(a App) string {
 	r := []string{"docker", "run", "-d", "--name", a.Name + "-" + Service + "-1"}
 	// A new app gets its ID when it is saved.
@@ -216,7 +216,8 @@ func Command(a App) string {
 
 // BuildCommand returns the docker build command that builds the image as
 // Build only does: the same tag, Dockerfile, target, build args and
-// Dockerfile label, and the app's label when it has an ID.
+// Dockerfile label, and the app's label when it has an ID. A build arg with
+// a secret-looking name prints without its value, as in Command.
 func BuildCommand(a App) string {
 	b := []string{"docker", "build", "-t", a.Image(), "-f", a.Dockerfile}
 	if a.ID != "" {
@@ -227,7 +228,12 @@ func BuildCommand(a App) string {
 		b = append(b, "--target", a.Target)
 	}
 	for _, kv := range a.BuildArgs {
-		b = append(b, "--build-arg", kv.Key+"="+kv.Value)
+		// docker build takes the value from the shell's environment.
+		if docker.IsSecretEnv(kv.Key) {
+			b = append(b, "--build-arg", kv.Key)
+		} else {
+			b = append(b, "--build-arg", kv.Key+"="+kv.Value)
+		}
 	}
 	b = append(b, a.Context)
 	return shellJoin(b)

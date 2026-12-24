@@ -217,10 +217,10 @@ func TestCommand(t *testing.T) {
 		Target: "prod", Restart: "always",
 		Ports:     []Port{{Host: "8080", Container: "80", Protocol: "tcp"}},
 		Env:       []KeyValue{{Key: "GREETING", Value: "hello world"}, {Key: "Q", Value: "it's"}, {Key: "API_TOKEN", Value: "s3cret"}},
-		BuildArgs: []KeyValue{{Key: "V", Value: "1"}},
+		BuildArgs: []KeyValue{{Key: "V", Value: "1"}, {Key: "NPM_TOKEN", Value: "s3cret"}},
 		Volumes:   []Volume{{Kind: "bind", Source: "/src/web/data", Target: "/data", ReadOnly: true}},
 	}
-	build := "docker build -t web-app -f /src/web/Dockerfile --label berth.app=id1 --label berth.app.dockerfile=/src/web/Dockerfile --target prod --build-arg V=1 /src/web"
+	build := "docker build -t web-app -f /src/web/Dockerfile --label berth.app=id1 --label berth.app.dockerfile=/src/web/Dockerfile --target prod --build-arg V=1 --build-arg NPM_TOKEN /src/web"
 	want := build + " && \\\n" +
 		"  docker run -d --name web-app-1 --label berth.app=id1 -p 127.0.0.1:8080:80/tcp -e 'GREETING=hello world' " +
 		`-e 'Q=it'\''s' -e API_TOKEN -v /src/web/data:/data:ro --restart always web-app`
