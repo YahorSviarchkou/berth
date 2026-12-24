@@ -77,3 +77,55 @@ func TestFollowLogsStoppedSendsNoEnd(t *testing.T) {
 		t.Fatalf("a stopped stream emitted %v", got)
 	}
 }
+
+type listAPI struct {
+	docker.API
+	items []container.Summary
+	err   error
+}
+
+func (f *listAPI) ContainerList(context.Context, client.ContainerListOptions) (client.ContainerListResult, error) {
+	return client.ContainerListResult{Items: f.items}, f.err
+}
+
+func TestFollowProjectLogs(t *testing.T) {
+	a, rec := followApp(&logsAPI{body: "2026-12-16T10:00:00Z last words\n"})
+	list := &listAPI{items: []container.Summary{{
+		ID: "c1", Names: []string{"/shop-api-1"}, State: "exited",
+		Labels: map[string]string{docker.ProjectLabel: "shop", docker.OneoffLabel: "False"},
+	}}}
+	a.docker = docker.NewService(list)
+	got := make(chan ProjectLogBatch, 8)
+	a.attach(func(name string, data any) {
+		rec.emit(name, data)
+		if b, ok := data.(ProjectLogBatch); ok && len(b.Lines) > 0 {
+			got <- b
+		}
+	}, func(string) {})
+
+	gen, err := a.FollowProjectLogs("shop", 100)
+	if err != nil || gen == 0 {
+		t.Fatalf("FollowProjectLogs = %d, %v", gen, err)
+	}
+	b := <-got
+	if b.Project != "shop" || b.Gen != gen || b.Lines[0].Text != "last words" {
+		t.Fatalf("batch %+v", b)
+	}
+	// Hiding the window stops it, and says neither that it ended nor failed.
+	a.streams.pause()
+	a.streams.wait()
+	for _, e := range rec.take() {
+		if e.name != eventProjectLogs {
+			t.Errorf("emitted %v", e)
+		}
+	}
+
+	a.streams.resume()
+	list.err = errors.New("down")
+	gen, _ = a.FollowProjectLogs("shop", 100)
+	a.streams.wait()
+	events := rec.take()
+	if len(events) != 1 || events[0].name != eventStreamError || events[0].data.(StreamError).Gen != gen {
+		t.Errorf("a failed list emitted %v", events)
+	}
+}

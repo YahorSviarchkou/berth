@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"fmt"
@@ -11,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	dockerevents "github.com/moby/moby/api/types/events"
 	"github.com/moby/moby/client"
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -32,6 +34,7 @@ const (
 	eventStatsList      = "stats:list"
 	eventStatsContainer = "stats:container"
 	eventLogsLines      = "logs:lines"
+	eventProjectLogs    = "logs:project"
 	eventStreamError    = "stream:error"
 	eventStreamEnded    = "stream:ended"
 	eventVisibility     = "app:visibility"
@@ -73,11 +76,21 @@ type LogBatch struct {
 	Lines       []logs.Line `json:"lines"`
 }
 
+// ProjectLogBatch is the payload of the logs:project event: containers and
+// lines of the followed compose project. Gen is the generation
+// FollowProjectLogs returned.
+type ProjectLogBatch struct {
+	Project string `json:"project"`
+	Gen     uint64 `json:"gen"`
+	logs.ProjectBatch
+}
+
 // StreamError is the payload of the stream:error event: a stream stopped on
 // an error after its binding had returned. Kind is "logs" or "stats".
 // "list-stats" is kept for the list refresh, which today skips containers
 // that fail and never stops on an error, so it is not sent. Gen is the
-// generation FollowLogs returned for a logs stream, 0 for stats.
+// generation FollowLogs or FollowProjectLogs returned for a logs stream, 0
+// for stats; ContainerID is empty for the logs of a project.
 type StreamError struct {
 	Kind        string `json:"kind"`
 	ContainerID string `json:"containerId"`
@@ -214,7 +227,10 @@ func (a *App) ServiceStartup(ctx context.Context, _ application.ServiceOptions) 
 				a.notices.Missed()
 			}
 		}
-		hub.Observe = a.notices.Handle
+		hub.Observe = func(m dockerevents.Message) {
+			a.notices.Handle(m)
+			a.logs.Observe(m)
+		}
 		go hub.Run(ctx)
 	}
 	return nil
@@ -333,6 +349,13 @@ func (a *App) ready() error {
 func requireID(id string) error {
 	if id == "" {
 		return errors.New("no container selected")
+	}
+	return nil
+}
+
+func requireProject(name string) error {
+	if name == "" {
+		return errors.New("no project selected")
 	}
 	return nil
 }
@@ -711,6 +734,33 @@ func (a *App) FollowLogs(id string, tail int) (uint64, error) {
 	return gen, nil
 }
 
+// FollowProjectLogs streams the last tail lines of every container of a
+// compose project, merged by time, and then new ones as logs:project
+// events. It replaces the previous log stream, of a container or a project,
+// and returns the generation of the new one, as FollowLogs does; StopLogs
+// stops it. Containers that come, go or start again are picked up from the
+// Docker events.
+func (a *App) FollowProjectLogs(project string, tail int) (uint64, error) {
+	if err := a.ready(); err != nil {
+		return 0, err
+	}
+	if err := requireProject(project); err != nil {
+		return 0, err
+	}
+	gen, _ := a.streams.start(streamLogs, "", func(ctx context.Context, gen uint64) {
+		err := a.logs.FollowProject(ctx, project, tail, a.docker.Containers, func(b logs.ProjectBatch) {
+			if ctx.Err() == nil {
+				a.emit(eventProjectLogs, ProjectLogBatch{Project: project, Gen: gen, ProjectBatch: b})
+			}
+		})
+		// It ends by itself only on an error.
+		if err != nil {
+			a.streamEnded(ctx, streamKindLogs, "", gen, err)
+		}
+	})
+	return gen, nil
+}
+
 // StopLogs stops the log stream of generation gen. A newer stream stays:
 // the stop may arrive after the start that replaced gen.
 func (a *App) StopLogs(gen uint64) {
@@ -754,6 +804,41 @@ func (a *App) ExportLogs(ctx context.Context, id string) (string, error) {
 	}
 	return exportLogFile(dir, exportFileName(c.Name, id, time.Now()), func(w io.Writer) error {
 		return a.logs.Export(ctx, id, w)
+	})
+}
+
+// ExportProjectLogs writes the whole logs of the given containers of a
+// compose project, merged by time, to one .log file in the Downloads folder
+// and returns its path.
+func (a *App) ExportProjectLogs(ctx context.Context, project string, ids []string) (string, error) {
+	if err := a.ready(); err != nil {
+		return "", err
+	}
+	if err := requireProject(project); err != nil {
+		return "", err
+	}
+	if len(ids) == 0 {
+		return "", errors.New("no service is chosen")
+	}
+	cs, err := a.docker.Containers(ctx)
+	if err != nil {
+		return "", err
+	}
+	sources, err := logs.ProjectSources(cs, project, ids)
+	if err != nil {
+		return "", err
+	}
+	dir, err := a.desktop.DownloadsDir()
+	if err != nil {
+		return "", err
+	}
+	return exportLogFile(dir, exportFileName(project, "", time.Now()), func(w io.Writer) error {
+		// The merged log is written line by line.
+		buf := bufio.NewWriterSize(w, 64<<10)
+		if err := a.logs.ExportProject(ctx, sources, buf); err != nil {
+			return err
+		}
+		return buf.Flush()
 	})
 }
 

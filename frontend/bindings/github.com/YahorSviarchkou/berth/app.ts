@@ -215,6 +215,15 @@ export function ExportLogs(id: string): $CancellablePromise<string> {
 }
 
 /**
+ * ExportProjectLogs writes the whole logs of the given containers of a
+ * compose project, merged by time, to one .log file in the Downloads folder
+ * and returns its path.
+ */
+export function ExportProjectLogs(project: string, ids: string[] | null): $CancellablePromise<string> {
+    return $Call.ByID(1729809323, project, ids);
+}
+
+/**
  * FollowLogs streams the last tail lines of a container and then new ones as
  * logs:lines events, replacing the previous stream. It returns the
  * generation of the new stream, which every batch it sends carries; the
@@ -223,6 +232,18 @@ export function ExportLogs(id: string): $CancellablePromise<string> {
  */
 export function FollowLogs(id: string, tail: number): $CancellablePromise<number> {
     return $Call.ByID(3849673179, id, tail);
+}
+
+/**
+ * FollowProjectLogs streams the last tail lines of every container of a
+ * compose project, merged by time, and then new ones as logs:project
+ * events. It replaces the previous log stream, of a container or a project,
+ * and returns the generation of the new one, as FollowLogs does; StopLogs
+ * stops it. Containers that come, go or start again are picked up from the
+ * Docker events.
+ */
+export function FollowProjectLogs(project: string, tail: number): $CancellablePromise<number> {
+    return $Call.ByID(1122678382, project, tail);
 }
 
 /**

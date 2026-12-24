@@ -24,3 +24,73 @@ export interface Line {
      */
     "level": string;
 }
+
+/**
+ * ProjectLine is a line of the merged log. Its Seq grows by one over all
+ * containers, in the order the lines are sent.
+ */
+export interface ProjectLine {
+    "seq": number;
+
+    /**
+     * Stream is "stdout" or "stderr".
+     */
+    "stream": string;
+
+    /**
+     * Time is the Docker timestamp in RFC 3339 with nanoseconds.
+     */
+    "time": string;
+    "text": string;
+
+    /**
+     * Level is the level found by ParseLevel, empty when none.
+     */
+    "level": string;
+
+    /**
+     * Src is the Index of the container that wrote it.
+     */
+    "src": number;
+}
+
+/**
+ * Source is one container of a followed project.
+ */
+export interface Source {
+    /**
+     * Index names the container in ProjectLine.Src, for this stream only.
+     */
+    "index": number;
+    "id": string;
+    "name": string;
+
+    /**
+     * Service is the compose service, and Replica its container number. A
+     * container of docker compose run, or of a hook, has 0.
+     */
+    "service": string;
+    "replica": number;
+
+    /**
+     * Cut says that older lines than the ones sent were left out, because
+     * all the containers together went over the limit.
+     */
+    "cut": boolean;
+
+    /**
+     * Waiting says that Berth already follows as many containers as it does
+     * at once, so this one waits until another stops.
+     */
+    "waiting": boolean;
+
+    /**
+     * Gone says that the container was removed.
+     */
+    "gone": boolean;
+
+    /**
+     * Error is why its log cannot be read.
+     */
+    "error": string;
+}

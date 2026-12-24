@@ -32,6 +32,7 @@ declare module "@wailsio/runtime" {
             "docker:state": main$0.DockerState;
             "files:dropped": string[] | null;
             "logs:lines": main$0.LogBatch;
+            "logs:project": main$0.ProjectLogBatch;
             "notices:changed": notices$0.Update;
             "notices:open": string;
             "scenario:done": scenarios$0.Done;

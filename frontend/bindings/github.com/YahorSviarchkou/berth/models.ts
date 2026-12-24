@@ -46,6 +46,35 @@ export interface LogBatch {
 }
 
 /**
+ * ProjectLogBatch is the payload of the logs:project event: containers and
+ * lines of the followed compose project. Gen is the generation
+ * FollowProjectLogs returned.
+ */
+export interface ProjectLogBatch {
+    "project": string;
+    "gen": number;
+
+    /**
+     * Sources, unless nil, are all the containers. A removed one is among
+     * them, as Gone, at least until its last lines are sent.
+     */
+    "sources": logs$0.Source[] | null;
+    "lines": logs$0.ProjectLine[] | null;
+
+    /**
+     * Skipped is how many lines were left out right before Lines, because
+     * the project writes faster than the view shows.
+     */
+    "skipped": number;
+
+    /**
+     * Ready says that the last lines of the containers were read; until
+     * then the view has nothing to show.
+     */
+    "ready": boolean;
+}
+
+/**
  * StreamEnded is the payload of the stream:ended event: a logs stream
  * reached the end of the log, which happens when the container stops. Kind
  * is "logs"; Gen is the generation FollowLogs returned.
@@ -61,7 +90,8 @@ export interface StreamEnded {
  * an error after its binding had returned. Kind is "logs" or "stats".
  * "list-stats" is kept for the list refresh, which today skips containers
  * that fail and never stops on an error, so it is not sent. Gen is the
- * generation FollowLogs returned for a logs stream, 0 for stats.
+ * generation FollowLogs or FollowProjectLogs returned for a logs stream, 0
+ * for stats; ContainerID is empty for the logs of a project.
  */
 export interface StreamError {
     "kind": string;

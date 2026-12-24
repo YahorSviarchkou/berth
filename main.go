@@ -37,6 +37,7 @@ func init() {
 	application.RegisterEvent[[]stats.Sample]("stats:list")
 	application.RegisterEvent[stats.Sample]("stats:container")
 	application.RegisterEvent[LogBatch]("logs:lines")
+	application.RegisterEvent[ProjectLogBatch]("logs:project")
 	application.RegisterEvent[StreamError]("stream:error")
 	application.RegisterEvent[StreamEnded]("stream:ended")
 	application.RegisterEvent[scenarios.Output]("scenario:output")
