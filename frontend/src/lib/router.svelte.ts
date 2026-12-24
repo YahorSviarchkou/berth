@@ -1,12 +1,16 @@
 export const tabs = ['logs', 'env', 'mounts', 'access'] as const
 export type Tab = (typeof tabs)[number]
 
+// The screen the logs of a project were opened from, which Back leads to.
+export type ProjectLogsFrom = 'containers' | 'projects'
+
 export type Route =
   | { name: 'containers' }
   | { name: 'container'; id: string; tab: Tab }
   | { name: 'images' }
   | { name: 'volumes' }
   | { name: 'projects' }
+  | { name: 'projectLogs'; project: string; from: ProjectLogsFrom }
 
 export function parse(hash: string): Route {
   const parts = hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent)
@@ -15,6 +19,9 @@ export function parse(hash: string): Route {
       return { name: 'images' }
     case 'volumes':
       return { name: 'volumes' }
+    case 'project-logs':
+      if (parts[2]) return { name: 'projectLogs', project: parts[2], from: parts[1] === 'projects' ? 'projects' : 'containers' }
+      return { name: 'containers' }
     // The screen was called Scenarios before it also held Dockerfile apps.
     case 'projects':
     case 'scenarios':
@@ -36,6 +43,7 @@ export const href = {
   volumes: '#/volumes',
   projects: '#/projects',
   container: (id: string, tab: Tab = 'logs') => `#/containers/${encodeURIComponent(id)}/${tab}`,
+  projectLogs: (project: string, from: ProjectLogsFrom) => `#/project-logs/${from}/${encodeURIComponent(project)}`,
 }
 
 class Router {

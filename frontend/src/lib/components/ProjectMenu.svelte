@@ -7,6 +7,7 @@
   import { dependencyGraph } from '../depgraph.svelte'
   import { docker } from '../docker.svelte'
   import { projects } from '../projects.svelte'
+  import { href, router } from '../router.svelte'
   import { scenarioRunning, scenarios, stopsOthers } from '../scenarios.svelte'
   import Icon from './Icon.svelte'
   import Menu from './Menu.svelte'
@@ -66,6 +67,15 @@
     <button class="menu-item" onclick={() => pick(close, () => scenarios.create(project))}>
       <span class="lead"><Icon name="plus" size={13} /></span>New scenario…
     </button>
+    {#if created}
+      <button
+        class="menu-item"
+        title="The logs of all its services in one view"
+        onclick={() => pick(close, () => router.go(href.projectLogs(project.name, 'projects')))}
+      >
+        <span class="lead"><Icon name="list" size={13} /></span>Logs
+      </button>
+    {/if}
     <button class="menu-item" onclick={() => pick(close, () => dependencyGraph.open(project))}>
       <span class="lead"><Icon name="graph" size={13} /></span>Dependencies
     </button>

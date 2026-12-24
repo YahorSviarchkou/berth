@@ -156,6 +156,14 @@
     >
       <span class="lead"><Icon name="edit" size={13} /></span>Edit run settings…
     </button>
+    {#if created}
+      <button
+        class="menu-item"
+        onclick={() => pick(false, close, () => router.go(href.projectLogs(name, onProjects ? 'projects' : 'containers')))}
+      >
+        <span class="lead"><Icon name="list" size={13} /></span>Logs
+      </button>
+    {/if}
     {#if onProjects}
       {#if created}
         <button class="menu-item" onclick={() => pick(false, close, () => projects.showInContainers(name))}>

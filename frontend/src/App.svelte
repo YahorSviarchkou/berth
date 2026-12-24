@@ -29,6 +29,7 @@
   import ContainerDetails from './routes/ContainerDetails.svelte'
   import Containers from './routes/Containers.svelte'
   import Images from './routes/Images.svelte'
+  import ProjectLogs from './routes/ProjectLogs.svelte'
   import Projects from './routes/Projects.svelte'
   import Volumes from './routes/Volumes.svelte'
 
@@ -42,7 +43,9 @@
   Backend.Version().then((v) => (version = v))
 
   const route = $derived(router.route)
-  const section = $derived(route.name === 'container' ? 'containers' : route.name)
+  const section = $derived(
+    route.name === 'container' ? 'containers' : route.name === 'projectLogs' ? route.from : route.name,
+  )
 
   // A run the panel does not show: the footer leads back to it.
   const hiddenRun = $derived(scenarios.hiddenRun)
@@ -140,6 +143,10 @@
         {:else if route.name === 'container'}
           {#key route.id}
             <ContainerDetails id={route.id} tab={route.tab} />
+          {/key}
+        {:else if route.name === 'projectLogs'}
+          {#key route.project}
+            <ProjectLogs project={route.project} from={route.from} />
           {/key}
         {:else if route.name === 'images'}
           <Images />

@@ -94,6 +94,13 @@
       <!-- Green only while it would start something. -->
       <span class="lead" class:start={!projectRunning(project.name)}><Icon name="play" size={13} /></span>Up all
     </button>
+    <button
+      class="menu-item"
+      title="The logs of all its services in one view"
+      onclick={() => pick(false, close, () => router.go(href.projectLogs(project.name, 'containers')))}
+    >
+      <span class="lead"><Icon name="list" size={13} /></span>Logs
+    </button>
     <button class="menu-item" onclick={() => pick(false, close, () => dependencyGraph.open(project))}>
       <span class="lead"><Icon name="graph" size={13} /></span>Dependencies
     </button>
