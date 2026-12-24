@@ -87,10 +87,11 @@ the official Docker Go SDK.
 **Projects**
 
 - Everything Berth can start, also while nothing of it runs: the compose
-  projects that have scenarios, and the Dockerfile apps. Each has one
-  primary action (Up all; Build & Run, Run, Start or Stop for an app) and a ⋯
-  menu. A project without scenarios is not listed: New scenario… picks it,
-  and Up all for it is in its group's ⋯ menu on Containers.
+  projects you opened or made scenarios for, and the Dockerfile apps. Each
+  has one primary action (Up all; Build & Run, Run, Start or Stop for an
+  app) and a ⋯ menu. A project that is only on Docker is not listed: Open…
+  or New scenario… adds it, and Up all for it is in its group's ⋯ menu on
+  Containers.
 - Group by Type lists compose projects, then Dockerfile apps. Group by
   Folder puts both, by name, under their repository (the nearest folder
   with `.git` above the project's folder or the app's build context) and
@@ -101,14 +102,15 @@ the official Docker Go SDK.
   tooltip and Copy keep the full path. Folders collapse, and both the
   choice and the collapsed folders are remembered.
 - Delete all scenarios… in a compose project's ⋯ menu deletes its
-  scenarios after naming each one; the containers stay, and the project
-  leaves the list.
+  scenarios after naming each one; the containers stay. A project opened
+  with Open… stays listed, any other leaves the list. Remove from
+  Projects… makes Berth forget an opened project, with its scenarios if it
+  has any; the containers and the compose files stay.
 - Open… (or a file dropped on the window) takes a compose file or a
-  Dockerfile. A compose file opens New scenario… for its project, named
-  as `docker compose config` names it, so a scenario works before the
-  project ever ran. Berth keeps the project only through its scenarios:
-  cancelled, nothing is kept, and once its last scenario is deleted it
-  leaves the screen.
+  Dockerfile. A compose file adds its project, named as `docker compose
+  config` names it, so Up all works before the project ever ran and
+  without a scenario. Compose tells projects apart by name: opening
+  another file of the same name asks whether it takes the project over.
 - A Dockerfile opens the run form: name; the Dockerfile, picked from the
   ones in the build context and its subfolders or any other file (one
   outside the context is allowed and marked), and the build context

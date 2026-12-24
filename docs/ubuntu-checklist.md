@@ -91,9 +91,9 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
       a running container shows Restart and Stop, a running group Stop
       all. On Projects, the berth-dev card with every container up shows a
       neutral Stop all and offers Up all (applies changes) in ⋯; a
-      scenario whose services all run has a grey ▷ titled Up again
-      (applies changes); in the Containers ⋯ menu, Up all and a scenario
-      are green only while something of theirs is stopped.
+      scenario whose services all run has Restart, and its Up (applies
+      changes) in ⋯; in the Containers ⋯ menu, Up all and a scenario are
+      green only while something of theirs is stopped.
 - [ ] Filter chips (All, Running, Stopped) and search by name, image and
       port (`18080`) work.
 - [ ] Hide stopped in the `berth-dev` ⋯ menu folds `seed` into a last row
@@ -170,6 +170,9 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
       (`docker compose -f testdata/compose/compose.yaml up -d --no-deps
       <name>`): it appears without Reload. Remove it from the file and the
       container afterwards. Reload (the round arrow) reads the files again.
+- [ ] Scale `logger` to two (`up -d --no-deps --scale logger=2 logger`) and
+      `docker stop` one of them: the graph says "1 of 2 running", the
+      tooltip names both, and a click opens the stopped one.
 - [ ] Rename `testdata/compose/compose.yaml` for a moment and open the
       graph again: it says docker compose config failed and the graph comes
       from the container labels (only services with a container); rename it
@@ -273,8 +276,14 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
 - [ ] Delete asks first and names the scenario; the containers stay.
 - [ ] Delete all scenarios… in berth-dev's ⋯ menu on Projects names every
       scenario; Delete removes them all in one go, the containers stay
-      (`docker ps`), and berth-dev leaves Projects with a toast. During a
+      (`docker ps`), and berth-dev leaves Projects with a toast (it stays,
+      without scenarios, when it was opened with Open…). During a
       run of the project the item is dimmed. Recreate the scenarios after.
+- [ ] A scenario whose services all run has Restart (blue on hover) instead
+      of Up: it spins until the containers are back, and the bell does not
+      report them as restarted outside Berth. Up "name" (applies changes)
+      is in the header's ⋯ menu then. With Stop the other services ticked
+      and another service running, the row keeps a grey Up.
 - [ ] Group by Folder on Projects: berth-dev sits under `berth` (the
       repository) under the folder that holds the clone, `~/…` for home;
       a Dockerfile app from `testdata/dockerfile` lands in the same
@@ -288,25 +297,29 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
 
 - [ ] Every project header on Projects looks like its group on Containers:
       name, a teal `compose` badge and `N of M running`, the compose file with Copy and Open
-      folder, Up all and ⋯ on the right. Only projects with scenarios are
-      listed, and the heading counts them. Same at the minimum window
-      size.
+      folder, Up all and ⋯ on the right. Only projects that were opened or
+      have scenarios are listed, and the heading counts them. Same at the
+      minimum window size.
 - [ ] With no scenarios and no apps (rename `scenarios.json` away and
-      restart), the screen explains scenarios and Dockerfile apps and
-      offers New scenario… and Open….
+      restart), the screen explains compose projects, scenarios and
+      Dockerfile apps and offers New scenario… and Open….
 - [ ] Open… shows the GTK file dialog with the filter "Compose files and
       Dockerfiles"; `compose.yaml`, `docker-compose.yml`, `Dockerfile` and
       `api.Dockerfile` are listed. Cancel does nothing.
 - [ ] Copy `testdata/compose` to `/tmp/berth-dev-open`, set `name:
-      berth-dev-open` in its `compose.yaml` and Open it: New scenario…
-      opens with `berth-dev-open` picked and lists its services. Cancel:
-      the project is not listed and New scenario… does not offer it. Open
-      it again and save a scenario: the project is listed as `not
-      created`, and Up all starts it. Delete the scenario: the project
-      leaves the screen, and its containers stay on Containers. Remove them
+      berth-dev-open` in its `compose.yaml` and Open it: the project is
+      listed at once as `not created`, with a line that offers New
+      scenario…, and no editor opens. Open it again: still one card.
+      Restart Berth: it is still there, and Up all starts it. Copy the
+      folder to `/tmp/berth-dev-open2` and Open that file: Berth asks
+      whether it takes `berth-dev-open` over; Cancel. ⋯ → Remove from
+      Projects… is dimmed during a run; after it, the card goes and the
+      containers stay on Containers. Remove them
       with `docker compose -p berth-dev-open down -v --rmi local`.
 - [ ] Drag `testdata/compose/compose.yaml` from Files onto the window: the
       window shows the drop outline and the project opens as with Open….
+      Dropped while New scenario… is open, it goes to the editor instead,
+      and Cancel keeps nothing of it.
 - [ ] Open `testdata/dockerfile/Dockerfile`: the run form shows the name
       `dockerfile`, ports `8080 → 8080 tcp` and `9000 → 9000 udp`, the build
       context, and under Advanced the build args `ALPINE` and `GREETING`
@@ -401,8 +414,8 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
       as `berth-dev-moved`, then `mv /tmp/berth-dev-moved /tmp/gone`: Stop,
       Start and Remove… (with the image) still work. Delete `/tmp/gone`
       afterwards.
-- [ ] `~/.config/berth/scenarios.json` has `"version": 3` with `scenarios`
-      and `apps` (no `projects`), each app's `envFilePath` a path or empty
+- [ ] `~/.config/berth/scenarios.json` has `"version": 3` with `scenarios`,
+      `apps` and `opened` (no `projects`), each app's `envFilePath` a path or empty
       and no `envFile` key, and nothing was written into
       `testdata/dockerfile` (`git status`). A version 2 file whose app had
       `"envFile": true` reads as the `.env` next to its Dockerfile. Berth
@@ -546,7 +559,8 @@ Needs a build with a version older than the newest release, for example
       see on the ice. At the start snow falls for about 10 s and piles up.
       It falls again after the window was hidden for more than 30 minutes,
       not after a short time, and after a click on the hat; ten showers in
-      a row leave the snow low and uneven.
+      a row leave the snow low and uneven. The hat takes the click all over
+      and a little around it; Containers next to it stays a tab.
 - [ ] A click on the tree shakes its snow off. Dragging over the snow pushes
       it into a round hill up to about half the header, never cut off, and
       stops at the sleigh. Nothing covers the tabs, the bell or its panel.
