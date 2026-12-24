@@ -42,7 +42,7 @@ func (s *Store) App(id string) (apps.App, error) {
 // SaveApp adds a when its ID is empty, giving it one, or replaces the app
 // with its ID, and returns it as stored. The time and the settings of the
 // last build are the store's to keep, whatever a says. Its name must not be
-// another app's or the project of a scenario.
+// another app's, the project of a scenario or an opened project's.
 func (s *Store) SaveApp(a apps.App) (apps.App, error) {
 	if err := a.Normalize(); err != nil {
 		return apps.App{}, err
@@ -97,6 +97,9 @@ func (s *Store) nameTaken(a apps.App) error {
 		if sc.Project.Name == a.Name {
 			return fmt.Errorf("a compose project with scenarios is named %s: choose another name", a.Name)
 		}
+	}
+	if s.openedIndex(a.Name) >= 0 {
+		return fmt.Errorf("a compose project on the Projects screen is named %s: choose another name", a.Name)
 	}
 	return nil
 }

@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/YahorSviarchkou/berth/internal/apps"
+	"github.com/YahorSviarchkou/berth/internal/compose"
 )
 
 // fileVersion is the format of the scenarios file this Berth writes.
@@ -23,12 +24,15 @@ import (
 // written as the current version on the next change, which an older Berth
 // then refuses instead of dropping them. Early version 2 files also kept a
 // "projects" list of compose projects opened with Open…: it is ignored
-// and goes with the next write, since a scenario carries its project.
+// and goes with the next write.
 // Version 3 replaced an app's envFile, a flag for the .env next to the
 // Dockerfile, with envFilePath (migrateApp). The keys differ so that Berth
 // 0.2.1, which decodes the whole file before it checks the version, still
 // gets to the check and says the file is newer, instead of calling it
 // damaged; written back by 0.2.1, the file would lose the path.
+// The "opened" list came later without a new version: Berth 0.2.5 reads
+// such a file and drops the list with its next write, and opening the files
+// again costs less than scenarios that an older Berth refuses to load.
 const fileVersion = 3
 
 // ErrNotFound means no scenario has the given ID.
@@ -38,10 +42,12 @@ type file struct {
 	Version   int        `json:"version"`
 	Scenarios []Scenario `json:"scenarios"`
 	Apps      []apps.App `json:"apps"`
+	// Opened are the compose projects opened with Open…, one per name.
+	Opened []compose.Project `json:"opened"`
 }
 
-// DefaultPath is where scenarios and Dockerfile apps live: berth/scenarios.json in the user's config folder (~/.config on
-// Linux). They are personal, so never in the project's own files.
+// DefaultPath is where scenarios, Dockerfile apps and opened projects live:
+// berth/scenarios.json in the user's config folder (~/.config on Linux). They are personal, so never in the project's own files.
 func DefaultPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
@@ -50,11 +56,12 @@ func DefaultPath() (string, error) {
 	return filepath.Join(dir, "berth", "scenarios.json"), nil
 }
 
-// Store keeps scenarios and Dockerfile apps in one JSON file. Every call reads the file again
-// when its time or size changed, so edits made by hand while Berth runs are
-// kept; every change writes it whole, through a temporary file and a
-// rename, so a crash never leaves half a file. A file it cannot read stays
-// untouched, and every call returns the error until it is fixed.
+// Store keeps scenarios, Dockerfile apps and opened projects in one JSON
+// file. Every call reads the file again when its time or size changed, so
+// edits made by hand while Berth runs are kept; every change writes it
+// whole, through a temporary file and a rename, so a crash never leaves
+// half a file. A file it cannot read stays untouched, and every call
+// returns the error until it is fixed.
 type Store struct {
 	path string
 
@@ -269,11 +276,12 @@ func decodeFile(data []byte) (file, error) {
 		Version   int               `json:"version"`
 		Scenarios []Scenario        `json:"scenarios"`
 		Apps      []json.RawMessage `json:"apps"`
+		Opened    []compose.Project `json:"opened"`
 	}
 	if err := json.Unmarshal(data, &raw); err != nil {
 		return file{}, err
 	}
-	f := file{Version: raw.Version, Scenarios: raw.Scenarios}
+	f := file{Version: raw.Version, Scenarios: raw.Scenarios, Opened: raw.Opened}
 	if raw.Version > fileVersion {
 		return f, nil
 	}
@@ -329,6 +337,9 @@ func (s *Store) write(f file) error {
 	}
 	if f.Apps == nil {
 		f.Apps = []apps.App{}
+	}
+	if f.Opened == nil {
+		f.Opened = []compose.Project{}
 	}
 	data, err := json.MarshalIndent(f, "", "  ")
 	if err != nil {

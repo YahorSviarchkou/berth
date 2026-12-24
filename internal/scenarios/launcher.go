@@ -87,8 +87,9 @@ const (
 type Opened struct {
 	Kind string `json:"kind"`
 	Path string `json:"path"`
-	// Project is the compose project of a compose file. Nothing keeps it:
-	// the scenario editor takes it, and the first scenario saved keeps it.
+	// Project is the compose project of a compose file, not kept yet: the
+	// Projects screen keeps it with Store.KeepProject, and the scenario
+	// editor only with the scenario saved for it.
 	Project compose.Project `json:"project"`
 	// App is a new Dockerfile app with the run form's defaults, not saved
 	// yet; Info is what the form shows about its Dockerfile.
@@ -97,9 +98,9 @@ type Opened struct {
 }
 
 // OpenPath tells a compose file from a Dockerfile. A compose file gives its
-// project, stored only with a scenario; a Dockerfile gives a new app with
-// the run form's defaults, saved only when the form is. composeOnly
-// refuses a Dockerfile, for the scenario editor.
+// project, a Dockerfile a new app with the run form's defaults, saved only
+// when the form is; neither is stored here. composeOnly refuses a
+// Dockerfile, for the scenario editor.
 func (l *Launcher) OpenPath(ctx context.Context, path string, composeOnly bool) (Opened, error) {
 	if !filepath.IsAbs(path) {
 		return Opened{}, fmt.Errorf("%s is not an absolute path", path)
@@ -159,7 +160,7 @@ func (l *Launcher) openDockerfile(ctx context.Context, path string) (Opened, err
 }
 
 // takenNames are the project names a new app must not take: compose
-// projects on Docker, projects of scenarios and apps.
+// projects on Docker, projects of scenarios, opened ones and apps.
 func (l *Launcher) takenNames(ctx context.Context) (map[string]bool, error) {
 	names := map[string]bool{}
 	cs, err := l.docker.Containers(ctx)
@@ -178,6 +179,9 @@ func (l *Launcher) takenNames(ctx context.Context) (map[string]bool, error) {
 	}
 	for _, sc := range l.store.data.Scenarios {
 		names[sc.Project.Name] = true
+	}
+	for _, p := range l.store.data.Opened {
+		names[p.Name] = true
 	}
 	for _, a := range l.store.data.Apps {
 		names[a.Name] = true
