@@ -437,7 +437,8 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
 - [ ] Closing the window hides Berth to the tray; it keeps running
       (`pgrep -x berth`).
 - [ ] The first close in a run shows the notification "Berth is still
-      running"; later closes in the same run do not.
+      running"; later closes in the same run do not, and neither does the
+      first with Desktop notifications under the bell off.
 
 ## Notifications
 
@@ -593,9 +594,8 @@ one. Tick each one and remove the TODO in the code once it is confirmed.
       interactive in it.
 - [ ] `internal/desktop/desktop_linux.go:59`: `xdg-user-dir DOWNLOAD`
       resolves a localised Downloads folder.
-- [ ] `internal/desktop/desktop_linux.go:80`: a notification with the ID of
-      an earlier one replaces it in GNOME and shows its banner again, and a
-      click comes back with the ID (Notifications section above).
+- [ ] `internal/desktop/desktop_linux.go`: a click in GNOME's notification
+      list comes back with the ID (Notifications section above).
 - [ ] `shell.go:40`: the tray icon shows in the GNOME top bar (AppIndicator
       extension) and a click opens Berth.
 - [ ] `shell.go:65`: the GTK3 build reports no minimise or restore, so a
@@ -604,12 +604,5 @@ one. Tick each one and remove the TODO in the code once it is confirmed.
       (`docker info`: Storage Driver, `driver-type`), and what the container
       root filesystem path looks like with it (`docker inspect --format
       '{{json .GraphDriver}}' <container>`).
-- [ ] `internal/compose/cli.go:374`: Cancel of a scenario run stops the
-      compose plugin too (Projects and scenarios section above).
-- [ ] `projects.go:91`: a file dropped from Files onto the window reaches
-      Berth (Open… and Dockerfile apps section above).
 - [ ] `frontend/src/lib/theme.css:80`: the thin dark scrollbars show in
       WebKitGTK (log pane, tables, the details page).
-- [ ] `frontend/src/lib/components/DependencyGraph.svelte:313`: a touchpad
-      pinch on the dependency graph zooms the graph, not the page
-      (Dependencies section above).
