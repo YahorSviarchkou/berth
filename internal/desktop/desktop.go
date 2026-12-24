@@ -31,8 +31,7 @@ type Desktop interface {
 	// OnNotificationClick sets what a click on a notification calls, with
 	// the notification's ID. Set it before the first Notify.
 	OnNotificationClick(click func(id string))
-	// Notify shows a desktop notification. It needs the running Wails
-	// application.
+	// Notify shows a desktop notification.
 	Notify(n Notification) error
 }
 

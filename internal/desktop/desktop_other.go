@@ -22,8 +22,7 @@ func (platform) OpenTerminal(command []string) error {
 	return ErrUnsupported
 }
 
-// CanNotify is false here: on Windows the Wails notifications write toast
-// activator keys to the registry, which a development build should not do.
+// CanNotify is false here: notifications go over D-Bus, on Linux only.
 func (platform) CanNotify() bool {
 	return false
 }
@@ -32,6 +31,11 @@ func (platform) OnNotificationClick(click func(id string)) {}
 
 func (platform) Notify(n Notification) error {
 	return ErrUnsupported
+}
+
+// SessionBus is nil here: only Linux needs D-Bus.
+func SessionBus() error {
+	return nil
 }
 
 // DownloadsDir works here too, so log export can be tried while developing

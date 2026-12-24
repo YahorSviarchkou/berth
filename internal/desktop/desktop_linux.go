@@ -1,17 +1,14 @@
 package desktop
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"sync"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/services/notifications"
+	"github.com/godbus/dbus/v5"
 )
 
 type platform struct {
@@ -84,52 +81,15 @@ func (p platform) Notify(n Notification) error {
 	return p.notifier.send(n)
 }
 
-// notifier sends notifications through the Wails notifications service over
-// D-Bus. The service is not registered with the application: it starts on
-// the first notification, since most runs never send one, and its D-Bus
-// connection then lives until the process exits.
-type notifier struct {
-	// click is set before the first send and only read after it.
-	click func(id string)
-	once  sync.Once
-	svc   *notifications.NotificationService
-	err   error
-}
-
-func (n *notifier) send(msg Notification) error {
-	n.once.Do(func() {
-		svc := notifications.New()
-		if err := svc.ServiceStartup(context.Background(), application.ServiceOptions{}); err != nil {
-			n.err = fmt.Errorf("start notifications: %w", err)
-			return
-		}
-		svc.OnNotificationResponse(func(r notifications.NotificationResult) {
-			if n.click != nil && isClick(r) {
-				n.click(r.Response.ID)
-			}
-		})
-		n.svc = svc
-	})
-	if n.err != nil {
-		return n.err
-	}
-	err := n.svc.SendNotification(notifications.NotificationOptions{
-		// Wails passes the notification it still tracks under this ID as
-		// replaces_id.
-		ID:    msg.ID,
-		Title: msg.Title,
-		Body:  msg.Body,
-	})
+// SessionBus reports why there is no D-Bus session bus, or nil when there is
+// one. Without one Berth has no notifications and cannot find a copy of
+// itself that runs already.
+func SessionBus() error {
+	conn, err := dbus.ConnectSessionBus()
 	if err != nil {
-		return fmt.Errorf("send notification: %w", err)
+		return err
 	}
-	return nil
-}
-
-// isClick tells a click on a notification from an error; Berth's
-// notifications have no other action.
-func isClick(r notifications.NotificationResult) bool {
-	return r.Error == nil && r.Response.ActionIdentifier == notifications.DefaultActionIdentifier
+	return conn.Close()
 }
 
 // openFolderCommand is the command line that shows path in the file

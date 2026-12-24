@@ -3,22 +3,9 @@
 package desktop
 
 import (
-	"errors"
 	"reflect"
 	"testing"
-
-	"github.com/wailsapp/wails/v3/pkg/services/notifications"
 )
-
-func TestIsClick(t *testing.T) {
-	click := notifications.NotificationResponse{ID: "run-shop", ActionIdentifier: notifications.DefaultActionIdentifier}
-	if !isClick(notifications.NotificationResult{Response: click}) {
-		t.Error("a click on the notification does not count")
-	}
-	if isClick(notifications.NotificationResult{Response: click, Error: errors.New("bus gone")}) {
-		t.Error("an error counts as a click")
-	}
-}
 
 func TestOpenFolderCommand(t *testing.T) {
 	got := openFolderCommand("/home/me/my project")
