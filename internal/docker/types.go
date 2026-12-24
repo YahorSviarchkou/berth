@@ -34,6 +34,13 @@ type Container struct {
 	Labels  map[string]string `json:"labels"`
 }
 
+// ImageSelection is an image the user confirmed to remove, with the tags the
+// confirmation showed: none for an untagged one.
+type ImageSelection struct {
+	ID   string   `json:"id"`
+	Tags []string `json:"tags"`
+}
+
 // EnvVar is one environment variable of a container. Secret marks values the
 // UI hides until the user reveals them.
 type EnvVar struct {

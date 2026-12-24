@@ -94,6 +94,15 @@ export interface EnvVar {
 }
 
 /**
+ * ImageSelection is an image the user confirmed to remove, with the tags the
+ * confirmation showed: none for an untagged one.
+ */
+export interface ImageSelection {
+    "id": string;
+    "tags": string[] | null;
+}
+
+/**
  * Mount is one volume, bind or tmpfs mount of a container.
  */
 export interface Mount {

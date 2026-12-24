@@ -95,7 +95,7 @@ func TestRunAppIntegration(t *testing.T) {
 			t.Errorf("clean up: %v", err)
 		}
 		if id, err := engine.LabelledImage(ctx, a.Image(), apps.Label, a.ID); err == nil && id != "" {
-			if err := engine.RemoveImage(ctx, id); err != nil {
+			if err := engine.RemoveImage(ctx, id, []string{a.Image() + ":latest"}); err != nil {
 				t.Errorf("clean up: %v", err)
 			}
 		}
@@ -339,7 +339,7 @@ func TestBuildOnlyIntegration(t *testing.T) {
 			if firstImage == "" {
 				return
 			}
-			if err := engine.RemoveImage(ctx, firstImage); err != nil && !docker.IsNotFound(err) && !strings.Contains(err.Error(), "No such image") {
+			if err := engine.RemoveImage(ctx, firstImage, nil); err != nil && !docker.IsNotFound(err) && !strings.Contains(err.Error(), "No such image") {
 				t.Errorf("clean up the first image: %v", err)
 			}
 		}()
@@ -357,7 +357,7 @@ func TestBuildOnlyIntegration(t *testing.T) {
 			t.Errorf("clean up: %v", err)
 		}
 		if id, err := engine.LabelledImage(ctx, a.Image(), apps.Label, a.ID); err == nil && id != "" {
-			if err := engine.RemoveImage(ctx, id); err != nil {
+			if err := engine.RemoveImage(ctx, id, []string{a.Image() + ":latest"}); err != nil {
 				t.Errorf("clean up: %v", err)
 			}
 		}

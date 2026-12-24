@@ -6,6 +6,7 @@ export type {
     ContainerDetail,
     Engine,
     EnvVar,
+    ImageSelection,
     Mount,
     Port,
     ProjectContainer,

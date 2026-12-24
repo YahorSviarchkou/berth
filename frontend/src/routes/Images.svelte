@@ -51,6 +51,11 @@
   const removable = $derived(images.items.filter((i) => i.dangling && !used(i)))
   const removableSize = $derived(removable.reduce((sum, i) => sum + i.size, 0))
 
+  // Go removes the image only while it still has the tags the dialog showed.
+  function selection(img: ImageView) {
+    return { id: img.id, tags: imageTags(img) }
+  }
+
   async function removeDangling() {
     const list = removable
     if (list.length === 0) return
@@ -60,7 +65,7 @@
       items: list.flatMap(removalItems),
       confirmLabel: 'Remove dangling',
     })
-    if (ok) await attempt(() => App.RemoveImages(list.map((i) => i.id)))
+    if (ok) await attempt(() => App.RemoveImages(list.map(selection)))
   }
 
   async function removeImage(img: ImageView) {
@@ -73,7 +78,7 @@
       items: removalItems(img),
       confirmLabel: 'Remove',
     })
-    if (ok) await attempt(() => App.RemoveImages([img.id]))
+    if (ok) await attempt(() => App.RemoveImages([selection(img)]))
   }
 
   function containerLink(name: string) {

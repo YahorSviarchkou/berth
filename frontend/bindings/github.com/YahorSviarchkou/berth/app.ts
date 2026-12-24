@@ -373,10 +373,12 @@ export function RemoveContainers(ids: string[] | null): $CancellablePromise<void
 }
 
 /**
- * RemoveImages removes the given images. The frontend confirms first.
+ * RemoveImages removes the given images. The frontend confirms first. An
+ * image whose tags changed since then stays, and so does one that fails;
+ * the others still go.
  */
-export function RemoveImages(ids: string[] | null): $CancellablePromise<void> {
-    return $Call.ByID(2036821003, ids);
+export function RemoveImages(images: docker$0.ImageSelection[] | null): $CancellablePromise<void> {
+    return $Call.ByID(2036821003, images);
 }
 
 /**

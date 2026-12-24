@@ -128,8 +128,9 @@ func isDangling(tags []string) bool {
 	return true
 }
 
-// RemoveImage removes one image by ID. It neither forces the removal nor
-// removes untagged parent images.
+// RemoveImage removes one image by ID, unless its tags are no longer the
+// ones the user confirmed, in any order; none for an untagged image.
+// It neither forces the removal nor removes untagged parent images.
 //
 // The Engine refuses to remove an image with several tags by ID unless
 // forced, so such an image is removed the way `docker rmi tag1 tag2` does:
@@ -138,10 +139,17 @@ func isDangling(tags []string) bool {
 // have moved it to another image since the user confirmed. It stops at the
 // first error. An image that dependent child images keep after its last
 // tag is gone is reported as an error.
-func (s *Service) RemoveImage(ctx context.Context, id string) error {
-	tags, err := s.imageTags(ctx, id)
+func (s *Service) RemoveImage(ctx context.Context, id string, confirmed []string) error {
+	tags, listed, err := s.imageTags(ctx, id)
 	if err != nil {
 		return fmt.Errorf("remove image %s: %w", shortID(id), err)
+	}
+	if listed && !sameTags(tags, confirmed) {
+		now := "it has no tags now"
+		if len(tags) > 0 {
+			now = "it is " + strings.Join(tags, ", ") + " now"
+		}
+		return fmt.Errorf("remove image %s: its tags changed, %s: check the list and try again", shortID(id), now)
 	}
 	refs := []string{id}
 	if len(tags) > 1 {
@@ -225,26 +233,30 @@ func (s *Service) checkTag(ctx context.Context, tag, id string) error {
 	return nil
 }
 
-// imageTags returns the real repo tags of image id; none when the image is
-// not listed, so that removing it by ID reports the Engine's own error.
-func (s *Service) imageTags(ctx context.Context, id string) ([]string, error) {
+func sameTags(a, b []string) bool {
+	return slices.Equal(slices.Sorted(slices.Values(a)), slices.Sorted(slices.Values(b)))
+}
+
+// imageTags returns the real repo tags of image id. listed is false when
+// there is no such image in the list: removing it by ID then reports the
+// Engine's own error.
+func (s *Service) imageTags(ctx context.Context, id string) (tags []string, listed bool, err error) {
 	res, err := s.api.ImageList(ctx, client.ImageListOptions{})
 	if err != nil {
-		return nil, fmt.Errorf("list images: %w", err)
+		return nil, false, fmt.Errorf("list images: %w", err)
 	}
 	for _, img := range res.Items {
 		if img.ID != id && img.ID != "sha256:"+id {
 			continue
 		}
-		var tags []string
 		for _, t := range img.RepoTags {
 			if t != none+":"+none {
 				tags = append(tags, t)
 			}
 		}
-		return tags, nil
+		return tags, true, nil
 	}
-	return nil, nil
+	return nil, false, nil
 }
 
 // imageConflict turns the Engine's 409 on image removal into a sentence the

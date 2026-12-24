@@ -536,17 +536,19 @@ func (a *App) Images(ctx context.Context) ([]ImageView, error) {
 	return views, nil
 }
 
-// RemoveImages removes the given images. The frontend confirms first.
-func (a *App) RemoveImages(ctx context.Context, ids []string) error {
+// RemoveImages removes the given images. The frontend confirms first. An
+// image whose tags changed since then stays, and so does one that fails;
+// the others still go.
+func (a *App) RemoveImages(ctx context.Context, images []docker.ImageSelection) error {
 	if err := a.ready(); err != nil {
 		return err
 	}
-	if len(ids) == 0 {
+	if len(images) == 0 {
 		return errors.New("no images selected")
 	}
 	var errs []error
-	for _, id := range ids {
-		if err := a.docker.RemoveImage(ctx, id); err != nil {
+	for _, img := range images {
+		if err := a.docker.RemoveImage(ctx, img.ID, img.Tags); err != nil {
 			errs = append(errs, err)
 		}
 	}

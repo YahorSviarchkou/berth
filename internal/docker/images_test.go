@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -177,7 +178,7 @@ func TestServiceRemoveImage(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			api := &listAPI{actionErr: tt.err}
-			err := NewService(api).RemoveImage(context.Background(), id)
+			err := NewService(api).RemoveImage(context.Background(), id, nil)
 			if want := []any{client.ImageListOptions{}, "remove image " + id, client.ImageRemoveOptions{}}; !reflect.DeepEqual(api.calls, want) {
 				t.Errorf("calls = %v, want %v", api.calls, want)
 			}
@@ -202,8 +203,10 @@ func TestServiceRemoveImageTags(t *testing.T) {
 	inUse := cerrdefs.ErrConflict.WithMessage("conflict: unable to delete 0123456789ab (must be forced) - image is being used by stopped container 5f2c")
 	errDown := errors.New("daemon down")
 	tests := []struct {
-		name       string
-		tags       []string
+		name string
+		tags []string
+		// confirmed are the tags the user saw, tags when nil.
+		confirmed  []string
 		listErr    error
 		users      []string
 		removeErrs map[string]error
@@ -273,6 +276,30 @@ func TestServiceRemoveImageTags(t *testing.T) {
 			wantRefs: []string{id},
 		},
 		{
+			name:      "dangling when confirmed, tagged since: kept",
+			tags:      []string{"app:v1"},
+			confirmed: []string{},
+			wantErr:   "remove image 0123456789ab: its tags changed, it is app:v1 now: check the list and try again",
+		},
+		{
+			name:      "another tag since: kept",
+			tags:      []string{"app:v1", "app:v2"},
+			confirmed: []string{"app:v1"},
+			wantErr:   "remove image 0123456789ab: its tags changed, it is app:v1, app:v2 now: check the list and try again",
+		},
+		{
+			name:      "untagged since: kept",
+			tags:      []string{"<none>:<none>"},
+			confirmed: []string{"app:v1"},
+			wantErr:   "remove image 0123456789ab: its tags changed, it has no tags now: check the list and try again",
+		},
+		{
+			name:      "the same tags in another order",
+			tags:      []string{"app:v1", "app:v2"},
+			confirmed: []string{"app:v2", "app:v1"},
+			wantRefs:  []string{"app:v1", "app:v2"},
+		},
+		{
 			name:    "list fails",
 			listErr: errDown,
 			wantErr: "remove image 0123456789ab: list images: daemon down",
@@ -302,7 +329,11 @@ func TestServiceRemoveImageTags(t *testing.T) {
 				imageRefs:  refs,
 				keepImage:  tt.keepImage,
 			}
-			err := NewService(api).RemoveImage(context.Background(), id)
+			confirmed := tt.confirmed
+			if confirmed == nil {
+				confirmed = slices.DeleteFunc(slices.Clone(tt.tags), func(s string) bool { return s == "<none>:<none>" })
+			}
+			err := NewService(api).RemoveImage(context.Background(), id, confirmed)
 			var removed []string
 			for i, c := range api.calls {
 				if s, ok := c.(string); ok {
