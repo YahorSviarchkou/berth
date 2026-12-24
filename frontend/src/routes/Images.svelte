@@ -205,13 +205,16 @@
               <td class="mono">{formatBytes(img.size)}</td>
               <td title={users.join(', ')}>
                 {#if users.length > 0}
-                  <div class="users">
-                    {#each users as name, i (name)}
-                      {@const link = containerLink(name)}
-                      {#if i > 0}{', '}{/if}{#if link.href}<a href={link.href}>{name}</a>{:else}{name}{/if}{#if link.state}
-                        <span class="muted">&nbsp;({link.state})</span>{/if}
-                    {/each}
-                  </div>
+                  {#each users.slice(0, 2) as name, i (name)}
+                    {@const link = containerLink(name)}
+                    <div class="user">
+                      <span class="ellipsis"
+                        >{#if link.href}<a href={link.href}>{name}</a>{:else}{name}{/if}{#if link.state}<span class="muted"
+                            >&nbsp;({link.state})</span
+                          >{/if}</span
+                      >{#if i === 1 && users.length > 2}<span class="more">+{users.length - 2}</span>{/if}
+                    </div>
+                  {/each}
                 {:else if img.dangling}
                   <span class="badge amber">dangling</span>
                 {:else}
@@ -277,26 +280,19 @@
     min-width: 900px;
   }
 
-  .tag {
+  /* Two containers fit the row; the cell's tooltip lists them all. */
+  .tag,
+  .user {
     display: flex;
     min-width: 0;
   }
 
-  .tag .ellipsis {
+  .tag .ellipsis,
+  .user .ellipsis {
     min-width: 0;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-  }
-
-  /* Two lines fit the row; the cell's tooltip lists them all. */
-  .users {
-    display: -webkit-box;
-    -webkit-box-orient: vertical;
-    -webkit-line-clamp: 2;
-    line-clamp: 2;
-    overflow: hidden;
-    overflow-wrap: anywhere;
   }
 
   .row {

@@ -285,7 +285,7 @@
               {@const from = label?.(l)}
               <div class="line {levelClass(l.level)}" class:mark={l.mark}>{#if from}<span
                   class="from"
-                  style:width="{labelWidth}ch"
+                  style:width="{labelWidth + 1}ch"
                   style:color={from.color}
                   title={from.title}>{from.text}</span>{/if}{#if timestamps && !l.mark}<span class="ts">{formatLogTime(l.time)}</span>{/if}{l.text}</div>
             {/each}
@@ -441,7 +441,8 @@
     display: inline-block;
     box-sizing: content-box;
     height: 20px;
-    padding-right: 2ch;
+    /* The other half of the gap is in the width: WebKit rounds ch down. */
+    padding-right: 1ch;
     overflow: hidden;
     text-overflow: ellipsis;
     vertical-align: top;
