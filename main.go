@@ -6,6 +6,7 @@ import (
 	"io"
 	"log"
 	"os"
+	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
@@ -84,6 +85,8 @@ func run() error {
 		log.Printf("notifications: %v", nerr)
 	}
 	berth := NewApp(cli, err, desktop.New(), scenarios.NewStore(path), noticesPath)
+	// A second launch can come before the window of this one is there.
+	var sh atomic.Pointer[shell]
 	app := application.New(application.Options{
 		Name:        "Berth",
 		Description: "Lightweight desktop GUI for the Docker Engine",
@@ -93,6 +96,11 @@ func run() error {
 		Assets: application.AssetOptions{
 			Handler: application.AssetFileServerFS(assets),
 		},
+		SingleInstance: singleInstance(func() {
+			if s := sh.Load(); s != nil {
+				s.show()
+			}
+		}),
 	})
 
 	window := app.Window.NewWithOptions(application.WebviewWindowOptions{
@@ -108,10 +116,30 @@ func run() error {
 	})
 	berth.useWindow(app, window)
 
-	sh := newShell(app, window, berth, trayIcon, version)
-	berth.attach(func(name string, data any) { app.Event.Emit(name, data) }, sh.setTooltip)
+	s := newShell(app, window, berth, trayIcon, version)
+	berth.attach(func(name string, data any) { app.Event.Emit(name, data) }, s.setTooltip)
+	sh.Store(s)
 
 	return app.Run()
+}
+
+// singleInstance makes a second launch of Berth exit and call show in the
+// copy that runs already. It is nil without a session bus, where Wails would
+// not start at all.
+func singleInstance(show func()) *application.SingleInstanceOptions {
+	if err := desktop.SessionBus(); err != nil {
+		log.Printf("a second launch will open a second Berth: no session bus: %v", err)
+		return nil
+	}
+	id := "io.github.yahorsviarchkou.berth"
+	if version == "dev" {
+		// wails3 dev runs next to an installed Berth.
+		id += ".dev"
+	}
+	return &application.SingleInstanceOptions{
+		UniqueID:               id,
+		OnSecondInstanceLaunch: func(application.SecondInstanceData) { show() },
+	}
 }
 
 // printVersion writes "berth <version>" to w and reports true when the
