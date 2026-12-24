@@ -98,7 +98,6 @@ body {
 /* Thin dark scrollbars. Only the pseudo-elements: WebKitGTK and WebView2
    both read them, and Chromium ignores them once scrollbar-width or
    scrollbar-color is set. */
-/* TODO(linux): check the scrollbars in WebKitGTK on Ubuntu. */
 ::-webkit-scrollbar {
   width: 10px;
   height: 10px;

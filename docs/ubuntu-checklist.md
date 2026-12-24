@@ -451,8 +451,7 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
 - [ ] Its tooltip counts containers: "Berth · N running · M stopped", and
       the counts change when a container stops or starts.
 - [ ] The menu has the version, Check for updates…, Open Berth and Quit
-      Berth; all work. A left click on the icon opens Berth (GNOME may open
-      the menu instead: note which).
+      Berth; all work. A click on the icon opens the menu.
 - [ ] With the window hidden to the tray, Check for updates… shows the
       window with the version popover open and checking; the answer shows
       in the popover.
@@ -514,8 +513,8 @@ an entry under the bell. Remove the containers afterwards with
 
 - [ ] Minimise the window, then restore it from the dock: the screen comes
       back with current data.
-- [ ] While minimised, check whether the streams stopped (see Performance).
-      The GTK3 build may report no minimise; note the result.
+- [ ] While minimised, the CPU of `berth` and `WebKitWebProcess` stays near
+      0. The streams go on: GTK3 on Wayland does not report a minimise.
 
 ## Folders, terminal, exports
 
@@ -621,13 +620,7 @@ one. Tick each one and remove the TODO in the code once it is confirmed.
       resolves a localised Downloads folder.
 - [ ] `internal/desktop/desktop_linux.go`: a click in GNOME's notification
       list comes back with the ID (Notifications section above).
-- [ ] `shell.go:40`: the tray icon shows in the GNOME top bar (AppIndicator
-      extension) and a click opens Berth.
-- [ ] `shell.go:65`: the GTK3 build reports no minimise or restore, so a
-      minimised window may keep its streams: check with the socket count.
 - [ ] `.claude/context/docker.md:34`: which image store `docker-ce` uses
       (`docker info`: Storage Driver, `driver-type`), and what the container
       root filesystem path looks like with it (`docker inspect --format
       '{{json .GraphDriver}}' <container>`).
-- [ ] `frontend/src/lib/theme.css:80`: the thin dark scrollbars show in
-      WebKitGTK (log pane, tables, the details page).
