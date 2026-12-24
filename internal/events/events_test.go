@@ -151,7 +151,7 @@ func (h *harness) noChange(t *testing.T, d time.Duration) {
 func TestHubSubscribesToListTypes(t *testing.T) {
 	h := start(t, 10*time.Millisecond, time.Hour)
 	opts := <-h.src.opts
-	want := map[string]bool{"container": true, "image": true, "volume": true}
+	want := map[string]bool{"container": true, "image": true, "volume": true, "builder": true}
 	got := opts.Filters["type"]
 	if len(got) != len(want) {
 		t.Fatalf("type filter = %v, want %v", got, want)
@@ -184,7 +184,8 @@ func TestHubMapsEventTypes(t *testing.T) {
 		{"container", []events.Type{events.ContainerEventType}, Change{Containers: true}},
 		{"image", []events.Type{events.ImageEventType}, Change{Images: true}},
 		{"volume", []events.Type{events.VolumeEventType}, Change{Volumes: true}},
-		{"all three merged", []events.Type{events.VolumeEventType, events.ImageEventType, events.ContainerEventType}, Change{Containers: true, Images: true, Volumes: true}},
+		{"builder", []events.Type{events.BuilderEventType}, Change{BuildCache: true}},
+		{"all merged", []events.Type{events.BuilderEventType, events.VolumeEventType, events.ImageEventType, events.ContainerEventType}, Change{Containers: true, Images: true, Volumes: true, BuildCache: true}},
 		{"other types ignored", []events.Type{events.NetworkEventType, events.ImageEventType}, Change{Images: true}},
 	}
 	for _, tt := range tests {
@@ -218,6 +219,7 @@ func TestChangeFor(t *testing.T) {
 		{events.ContainerEventType, "exec_create: /bin/true", Change{}},
 		{events.ImageEventType, events.ActionPull, Change{Images: true}},
 		{events.VolumeEventType, events.ActionCreate, Change{Volumes: true}},
+		{events.BuilderEventType, events.ActionPrune, Change{BuildCache: true}},
 		{events.NetworkEventType, events.ActionConnect, Change{}},
 	}
 	for _, tt := range tests {

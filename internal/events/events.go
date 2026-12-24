@@ -18,11 +18,12 @@ type Change struct {
 	Containers bool `json:"containers"`
 	Images     bool `json:"images"`
 	Volumes    bool `json:"volumes"`
+	BuildCache bool `json:"buildCache"`
 	Resync     bool `json:"resync"`
 }
 
 func (c Change) empty() bool {
-	return !c.Containers && !c.Images && !c.Volumes && !c.Resync
+	return !c.Containers && !c.Images && !c.Volumes && !c.BuildCache && !c.Resync
 }
 
 func (c Change) merge(o Change) Change {
@@ -30,6 +31,7 @@ func (c Change) merge(o Change) Change {
 		Containers: c.Containers || o.Containers,
 		Images:     c.Images || o.Images,
 		Volumes:    c.Volumes || o.Volumes,
+		BuildCache: c.BuildCache || o.BuildCache,
 		Resync:     c.Resync || o.Resync,
 	}
 }
@@ -54,6 +56,10 @@ func changeFor(m events.Message) Change {
 		return Change{Images: true}
 	case events.VolumeEventType:
 		return Change{Volumes: true}
+	case events.BuilderEventType:
+		// Only a clean-up sends one; a build ends with an image event, or
+		// with none when it failed or was asked for no image.
+		return Change{BuildCache: true}
 	}
 	return Change{}
 }
@@ -165,7 +171,8 @@ func (h *Hub) subscribe(ctx context.Context, b *batch, resync bool) (bool, error
 		Filters: make(client.Filters).Add("type",
 			string(events.ContainerEventType),
 			string(events.ImageEventType),
-			string(events.VolumeEventType)),
+			string(events.VolumeEventType),
+			string(events.BuilderEventType)),
 	})
 
 	confirm := time.NewTimer(h.confirmAfter)
