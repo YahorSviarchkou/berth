@@ -6,7 +6,7 @@
   import SearchBox from '../lib/components/SearchBox.svelte'
   import Spinner from '../lib/components/Spinner.svelte'
   import VirtualRows from '../lib/components/VirtualRows.svelte'
-  import { isStopped } from '../lib/containers'
+  import { isRunning } from '../lib/containers'
   import { docker } from '../lib/docker.svelte'
   import { formatBytes, relativeTime } from '../lib/format'
   import { href } from '../lib/router.svelte'
@@ -100,7 +100,7 @@
 
   function containerLink(name: string) {
     const c = docker.containerByName(name)
-    return { href: c ? href.container(c.id) : undefined, exited: c ? isStopped(c.state) : false }
+    return { href: c ? href.container(c.id) : undefined, state: c && !isRunning(c.state) ? c.state : '' }
   }
 </script>
 
@@ -163,8 +163,8 @@
                 {#if users.length > 0}
                   {#each users as name, i (name)}
                     {@const link = containerLink(name)}
-                    {#if i > 0}{', '}{/if}{#if link.href}<a href={link.href}>{name}</a>{:else}{name}{/if}{#if link.exited}
-                      <span class="muted">&nbsp;(exited)</span>{/if}
+                    {#if i > 0}{', '}{/if}{#if link.href}<a href={link.href}>{name}</a>{:else}{name}{/if}{#if link.state}
+                      <span class="muted">&nbsp;({link.state})</span>{/if}
                   {/each}
                 {:else}
                   <span class="badge amber">unused</span>

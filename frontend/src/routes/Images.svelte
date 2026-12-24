@@ -6,7 +6,7 @@
   import SearchBox from '../lib/components/SearchBox.svelte'
   import Spinner from '../lib/components/Spinner.svelte'
   import VirtualRows from '../lib/components/VirtualRows.svelte'
-  import { isStopped } from '../lib/containers'
+  import { isRunning } from '../lib/containers'
   import { docker } from '../lib/docker.svelte'
   import { abbreviateHome, dirname, formatBytes, relativeTime, shortId } from '../lib/format'
   import { imageTags, isUntagged, registryLabel, removalItems } from '../lib/images'
@@ -61,7 +61,7 @@
     if (list.length === 0) return
     const ok = await confirm.ask({
       title: `Remove ${list.length} dangling ${list.length === 1 ? 'image' : 'images'}?`,
-      message: `These untagged images are deleted and free ${formatBytes(list.reduce((s, i) => s + i.size, 0))}.`,
+      message: `These untagged images are deleted and free up to ${formatBytes(list.reduce((s, i) => s + i.size, 0))}.`,
       items: list.flatMap(removalItems),
       confirmLabel: 'Remove dangling',
     })
@@ -83,7 +83,7 @@
 
   function containerLink(name: string) {
     const c = docker.containerByName(name)
-    return { href: c ? href.container(c.id) : undefined, exited: c ? isStopped(c.state) : false }
+    return { href: c ? href.container(c.id) : undefined, state: c && !isRunning(c.state) ? c.state : '' }
   }
 </script>
 
@@ -166,8 +166,8 @@
                   <div class="users">
                     {#each users as name, i (name)}
                       {@const link = containerLink(name)}
-                      {#if i > 0}{', '}{/if}{#if link.href}<a href={link.href}>{name}</a>{:else}{name}{/if}{#if link.exited}
-                        <span class="muted">&nbsp;(exited)</span>{/if}
+                      {#if i > 0}{', '}{/if}{#if link.href}<a href={link.href}>{name}</a>{:else}{name}{/if}{#if link.state}
+                        <span class="muted">&nbsp;({link.state})</span>{/if}
                     {/each}
                   </div>
                 {:else if img.dangling}
