@@ -36,7 +36,7 @@ Pushes from Go to the frontend; `main.go` registers their payload types.
 
 | Event | Payload | When |
 |---|---|---|
-| `docker:changed` | `events.Change` | Lists to reload, batched per ~100 ms; a container `create` or `destroy` also sets `volumes` |
+| `docker:changed` | `events.Change` | Lists to reload, batched per ~100 ms; a container `create` or `destroy` also sets `volumes`, and a clean-up of the build cache sets `buildCache` |
 | `docker:state` | `DockerState` | The `/events` stream connected or broke |
 | `stats:list` | `[]stats.Sample` | A round of the list stats refresh |
 | `stats:container` | `stats.Sample` | A sample of the open container |
@@ -73,7 +73,7 @@ Dependencies in a compose group's ⋯ menu opens a dialog mounted in `App.svelte
 
 ## Volumes
 
-`Volumes()` returns the volume list and its users at once, with sizes unknown (`-1`). The Volumes screen then calls `VolumeSizes()`, which runs the slow `system df`, and fills sizes and totals when it returns. Only that screen calls it.
+`Volumes()` returns the volume list and its users at once, with sizes unknown (`-1`). The Volumes screen then calls `VolumeSizes()`, which runs the slow `system df`, and fills sizes and totals when it returns. Only that screen calls it. The Images screen does the same with `BuildCache()`; both share the class `Measure` in `docker.svelte.ts`, which cancels the call when the screen closes. `CleanBuildCache()` runs on when the screen closes.
 
 ## Lifecycle
 

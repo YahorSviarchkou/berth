@@ -11,10 +11,12 @@ What Berth reads from the Docker Engine API and how. Check the SDK docs before u
 | Actions | `start`, `stop`, `restart`, `DELETE /containers/{id}` | Remove of a running container needs `force`; ask the user |
 | Stats | `GET /containers/{id}/stats` | `stream=false` returns after a second sample (about a second), so CPU % can use `precpu_stats`; do not use `one-shot`. The list refreshes running containers about every 5 s while the Containers screen is visible and the window is shown, with at most 4 containers in flight. The memory limit is in the answer (the machine's memory when the container has none), the CPU limit is not |
 | Logs | `GET /containers/{id}/logs` | `follow`, `tail`, `timestamps`; non-TTY output is multiplexed with 8-byte headers (`stdcopy`) |
-| Events | `GET /events` | Filter `type=container,image,volume`; one subscription for the app. `docker update` sends a container `update` event. A container event's attributes hold its name and labels; `die` adds `exitCode` and `execDuration` (seconds it ran), `kill` adds `signal` (a number) |
+| Events | `GET /events` | Filter `type=container,image,volume,builder`; the only builder event is `prune`; one subscription for the app. `docker update` sends a container `update` event. A container event's attributes hold its name and labels; `die` adds `exitCode` and `execDuration` (seconds it ran), `kill` adds `signal` (a number) |
 | Images | `GET /images/json` | `identity=1` for the origin (Image store, below). With overlay2, empty `RepoDigests` usually means built locally (a local build that was pushed has a digest too). Dangling means untagged (`dangling=true`), whether or not a container uses it |
 | Volumes | `GET /volumes` (`VolumeList`) | Fast; "Used by" comes from the mounts in the containers list |
 | Volume sizes | `GET /system/df` (`DiskUsage`, volumes only) | Slow on large data: a separate call, only while the Volumes screen is open; a missing size is `-1` |
+| Build cache size | `GET /system/df` (`DiskUsage`, build cache only) | A separate call, only while the Images screen is open; see Build cache below |
+| Build cache clean-up | `POST /build/prune` (`BuildCachePrune`, never `All`) | Only on the user's confirmation; answers when all is deleted. Tests: only against a throwaway Engine (`BERTH_TEST_PRUNE_HOST`, `buildcache_integration_test.go`) |
 | Prune | `POST /images/prune`, `POST /volumes/prune` | Image prune removes dangling images that no container uses; show what will go before calling |
 | Networks | `GET /networks` (`NetworkList`), `DELETE /networks/{id}` | Only for removing a compose project: its networks by the project label, never `bridge`, `host`, `none` |
 
@@ -52,6 +54,17 @@ Root filesystem path (`docker.rootFS`, Files card):
 - Otherwise `rootFsNote` says why there is no path; `docker cp` is the way out.
 
 <!-- TODO(linux): check the derived rootfs path on docker-ce with the containerd image store, and with rootless Docker, where the mount lives in RootlessKit's namespace. -->
+
+## Build cache
+
+Checked on 29.10.2 (containerd) and 28.5.2 (overlay2), and in the moby and BuildKit sources:
+
+- Both endpoints see only the builder inside the Engine (buildx's `docker` driver, which compose uses by default). The cache of builders made with `docker buildx create` lies in their own containers' volumes and is not in this API.
+- Records with `Shared` are layers that images hold too: deleting them frees nothing. `TotalSize` counts them from API 1.52 on, and the SDK leaves them out before, so Berth sums the records itself (`Verbose`).
+- A prune without `all` takes records that are not `InUse`, not `Shared` and not of type `internal` or `frontend` (the image of a `# syntax=` line). The Engine's `Reclaimable` counts the last two, so it promises more than a prune frees.
+- A prune with `all` adds those and the shared ones, and reports the shared ones as freed although the images keep the space: 139 MB reported, 45 MB of it not shared. Berth does not offer it.
+- A prune during a build skips what the build uses, and the build ends well; two prunes run one after the other.
+- A build that makes an image ends with an image event. One that fails or has no image output (`--output type=cacheonly`) sends none, so the Images screen also measures again when a run in Berth ends.
 
 ## Platform notes
 
