@@ -227,8 +227,9 @@ func (a *App) CheckPorts(ctx context.Context, id string, ports []apps.Port) ([]a
 	return a.launcher.CheckPorts(ctx, id, ports)
 }
 
-// AppStale reports whether app id's Dockerfile changed after its last
-// successful build. The ⋯ menu asks when it opens; nothing watches files.
+// AppStale reports whether app id's Dockerfile or build settings changed
+// after its last successful build. The ⋯ menu asks when it opens; nothing
+// watches files.
 func (a *App) AppStale(id string) (bool, error) {
 	app, err := a.scenarios.App(id)
 	if err != nil {

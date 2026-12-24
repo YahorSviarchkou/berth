@@ -391,6 +391,51 @@ func TestStale(t *testing.T) {
 	}
 }
 
+func TestBuildChanged(t *testing.T) {
+	built := App{
+		Dockerfile: "/src/web/Dockerfile", Context: "/src/web", Target: "prod",
+		BuildArgs: []KeyValue{{Key: "V", Value: "1"}, {Key: "W", Value: "2"}},
+		BuiltAt:   1,
+	}
+	built.BuildStamp = BuildSettingsStamp(built)
+	// Stamps are stored: another way to make them turns every app stale.
+	if built.BuildStamp != "7a3156158bec3da5" {
+		t.Errorf("stamp = %s", built.BuildStamp)
+	}
+	for _, tt := range []struct {
+		name   string
+		change func(*App)
+		want   bool
+	}{
+		{"nothing", func(*App) {}, false},
+		{"target", func(a *App) { a.Target = "dev" }, true},
+		{"build arg", func(a *App) { a.BuildArgs = []KeyValue{{Key: "V", Value: "2"}, {Key: "W", Value: "2"}} }, true},
+		{"order of build args", func(a *App) { a.BuildArgs = []KeyValue{{Key: "W", Value: "2"}, {Key: "V", Value: "1"}} }, false},
+		{"context", func(a *App) { a.Context = "/src" }, true},
+		{"Dockerfile path", func(a *App) { a.Dockerfile = "/src/web/api.Dockerfile" }, true},
+		{"run settings", func(a *App) {
+			a.Ports = []Port{{Host: "1", Container: "1", Protocol: "tcp"}}
+			a.PublishAll = true
+			a.Env = []KeyValue{{Key: "A", Value: "1"}}
+			a.EnvFile = "/src/web/.env"
+			a.Volumes = []Volume{{Kind: "volume", Source: "v", Target: "/v"}}
+			a.Restart = "always"
+		}, false},
+		{"target, never built", func(a *App) { a.Target, a.BuiltAt, a.BuildStamp = "dev", 0, "" }, false},
+		{"target, built before Berth kept the stamp", func(a *App) { a.Target, a.BuildStamp = "dev", "" }, false},
+	} {
+		a := built
+		tt.change(&a)
+		if got := BuildChanged(a); got != tt.want {
+			t.Errorf("%s: changed %v, want %v", tt.name, got, tt.want)
+		}
+		// The Dockerfile is not there, so only the settings can say so.
+		if stale, _ := Stale(a); stale != tt.want {
+			t.Errorf("%s: stale %v, want %v", tt.name, stale, tt.want)
+		}
+	}
+}
+
 func TestInspect(t *testing.T) {
 	dir := t.TempDir()
 	df := filepath.Join(dir, "Dockerfile")

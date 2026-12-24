@@ -264,6 +264,82 @@ func TestStoreApps(t *testing.T) {
 	}
 }
 
+// Saving other build settings after a build makes the build stale, and
+// going back to them does not; a change of the run settings never does.
+func TestStoreBuildStamp(t *testing.T) {
+	stale := func(t *testing.T, s *Store, id string) bool {
+		t.Helper()
+		a, err := s.App(id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return apps.BuildChanged(a)
+	}
+	for name, legacy := range map[string]bool{"built now": false, "built by 0.2.5": true} {
+		t.Run(name, func(t *testing.T) {
+			s, path := newTestStore(t)
+			web := dockerApp(t, "web")
+			web.ID = ""
+			web, err := s.SaveApp(web)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := s.MarkBuilt(web.ID, time.UnixMilli(1_700_000_000_000), web); err != nil {
+				t.Fatal(err)
+			}
+			if legacy {
+				// The file as 0.2.5 wrote it: without the stamp.
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				var f map[string]any
+				if err := json.Unmarshal(data, &f); err != nil {
+					t.Fatal(err)
+				}
+				delete(f["apps"].([]any)[0].(map[string]any), "buildStamp")
+				data, _ = json.Marshal(f)
+				if err := os.WriteFile(path, data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+				s = NewStore(path)
+			}
+			if stale(t, s, web.ID) {
+				t.Error("stale right after the build")
+			}
+			save := func(change func(*apps.App)) {
+				t.Helper()
+				a := web
+				change(&a)
+				if _, err := s.SaveApp(a); err != nil {
+					t.Fatal(err)
+				}
+			}
+			save(func(a *apps.App) { a.Restart = "always" })
+			if stale(t, s, web.ID) {
+				t.Error("stale after a change of the restart policy")
+			}
+			save(func(a *apps.App) { a.Target = "prod" })
+			if !stale(t, s, web.ID) {
+				t.Error("not stale after a change of the target")
+			}
+			save(func(a *apps.App) {})
+			if stale(t, s, web.ID) {
+				t.Error("stale after going back to the built target")
+			}
+			// A new build of the new settings is current.
+			save(func(a *apps.App) { a.Target = "prod" })
+			prod, _ := s.App(web.ID)
+			if err := s.MarkBuilt(web.ID, time.UnixMilli(1_700_000_000_001), prod); err != nil {
+				t.Fatal(err)
+			}
+			if stale(t, s, web.ID) {
+				t.Error("stale after building the new target")
+			}
+		})
+	}
+}
+
 func TestStoreAppNames(t *testing.T) {
 	s, _ := newTestStore(t)
 	if _, err := s.Save(Scenario{Name: "a", Project: project(t, "blog"), Services: []string{"x"}}); err != nil {

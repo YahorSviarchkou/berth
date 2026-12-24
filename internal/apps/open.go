@@ -301,11 +301,22 @@ func answers(ctx context.Context, port int, timeout time.Duration, dial func(ctx
 // ErrNotFound means no app has the given ID.
 var ErrNotFound = errors.New("app not found")
 
-// Stale reports whether the Dockerfile changed after the last successful
-// build started; never before the first build.
+// BuildChanged reports whether the build settings of a are not those of its
+// last successful build, so that its image is not the one they describe. A
+// build without a stamp counts as current.
+func BuildChanged(a App) bool {
+	return a.BuiltAt != 0 && a.BuildStamp != "" && a.BuildStamp != BuildSettingsStamp(a)
+}
+
+// Stale reports whether the last successful build is out of date: the build
+// settings changed (BuildChanged), or the Dockerfile did after the build
+// started. Never before the first build.
 func Stale(a App) (bool, error) {
 	if a.BuiltAt == 0 {
 		return false, nil
+	}
+	if BuildChanged(a) {
+		return true, nil
 	}
 	fi, err := os.Stat(a.Dockerfile)
 	if err != nil {

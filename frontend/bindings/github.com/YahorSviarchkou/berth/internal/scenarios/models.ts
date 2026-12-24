@@ -35,6 +35,12 @@ export interface AppImage {
      * label counts as current.
      */
     "settingsChanged": boolean;
+
+    /**
+     * BuildChanged says the build settings changed after the last build
+     * (apps.BuildChanged): a restart without building cannot apply them.
+     */
+    "buildChanged": boolean;
 }
 
 /**
@@ -136,12 +142,20 @@ export interface AppView {
     "builtAt": number;
 
     /**
+     * BuildStamp is the stamp of the build settings that build used
+     * (BuildSettingsStamp); empty before the first, and for one from before
+     * Berth kept it.
+     */
+    "buildStamp": string;
+
+    /**
      * Image is the image Berth builds for it.
      */
     "image": string;
 
     /**
-     * Stale says the Dockerfile changed after the last successful build.
+     * Stale says the Dockerfile or the build settings changed after the
+     * last successful build.
      */
     "stale": boolean;
 }

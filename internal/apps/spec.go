@@ -71,6 +71,21 @@ func SettingsStamp(a App) (string, error) {
 	return stamp(data), nil
 }
 
+// BuildSettingsStamp is a short hash of the settings that decide what
+// building a gives: the Dockerfile, the context, the target and the build
+// args. A change of the rest, such as ports, leaves the image as it is.
+func BuildSettingsStamp(a App) string {
+	// Its own struct: a field added to the spec must not turn every stored
+	// stamp stale. Strings and a map of them always marshal.
+	data, _ := json.Marshal(struct {
+		Dockerfile string
+		Context    string
+		Target     string
+		Args       map[string]string
+	}{a.Dockerfile, a.Context, a.Target, pairs(a.BuildArgs)})
+	return stamp(data)
+}
+
 func stamp(spec []byte) string {
 	sum := sha256.Sum256(spec)
 	return hex.EncodeToString(sum[:8])

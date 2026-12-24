@@ -2,8 +2,8 @@
   The "more" menu of a Dockerfile app, on its group on Containers and its
   header on Projects. Compose-file items (Up all, scenarios) do not apply:
   the app has no compose file, Berth writes its spec. Opening the menu
-  checks whether the Dockerfile changed since the last build, and whether
-  the container runs an older image than the newest build; nothing watches
+  checks whether the Dockerfile or the build settings changed since the last
+  build, and whether the container runs an older image than the newest build; nothing watches
   the file or the image.
 -->
 <script lang="ts">
@@ -50,6 +50,8 @@
   // saved run settings differ from the container's.
   let outdated = $state(false)
   let settingsChanged = $state(false)
+  // The build settings changed: only a build applies them, not a restart.
+  let buildChanged = $state(false)
 
   function pick(disabled: boolean, close: () => void, fn: () => void) {
     if (disabled) return
@@ -61,6 +63,7 @@
     stale = false
     outdated = false
     settingsChanged = false
+    buildChanged = false
     if (!app || !created) return
     const id = app.id
     const [s, img] = await Promise.allSettled([App.AppStale(id), App.AppImage(id)])
@@ -70,6 +73,7 @@
     if (img.status === 'fulfilled') {
       outdated = img.value.outdated
       settingsChanged = img.value.settingsChanged
+      buildChanged = img.value.buildChanged
     }
   }
 
@@ -101,7 +105,7 @@
         <span class="lead"><Icon name="restart" size={13} /></span>Restart
       </button>
     {/if}
-    {#if created && (outdated || settingsChanged)}
+    {#if created && !buildChanged && (outdated || settingsChanged)}
       <button
         class="menu-item stale"
         aria-disabled={!app || runBusy}
@@ -126,7 +130,7 @@
         <span class="lead"><Icon name="build" size={13} /></span>
         <span class="text">
           Rebuild & restart
-          {#if stale}<span class="hint">The Dockerfile changed since the last build</span>{/if}
+          {#if stale}<span class="hint">The Dockerfile or build settings changed since the last build</span>{/if}
         </span>
       </button>
     {/if}

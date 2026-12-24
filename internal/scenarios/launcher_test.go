@@ -616,6 +616,21 @@ func TestLauncherBuildOnlyThenRun(t *testing.T) {
 	if img, _ := l.AppImage(context.Background(), web.ID); !img.SettingsChanged || img.Outdated {
 		t.Errorf("AppImage after new settings = %+v, want settings changed", img)
 	}
+	// Another target, not built yet: restarting would not apply it.
+	target := changed
+	target.Target = "prod"
+	if _, err := l.SaveApp(context.Background(), target); err != nil {
+		t.Fatal(err)
+	}
+	if img, _ := l.AppImage(context.Background(), web.ID); !img.BuildChanged {
+		t.Errorf("AppImage after a new target = %+v, want the build changed", img)
+	}
+	if _, err := l.SaveApp(context.Background(), changed); err != nil {
+		t.Fatal(err)
+	}
+	if img, _ := l.AppImage(context.Background(), web.ID); img.BuildChanged {
+		t.Errorf("AppImage after going back to the built target = %+v", img)
+	}
 	// A container from before the label is taken as current.
 	delete(d.containers[0].Labels, apps.SettingsLabel)
 	if img, _ := l.AppImage(context.Background(), web.ID); img.SettingsChanged {

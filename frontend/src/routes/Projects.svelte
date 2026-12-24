@@ -375,7 +375,7 @@
     <!-- Built with Build only, or its container removed: the image waits to run. -->
     {@const builtOnly = !offline && st.total === 0 && !!app.builtAt}
     <!-- One primary action that follows the state, as on Containers; the rest is in the menu.
-         A Dockerfile changed since the build is built again rather than run as it was. -->
+         A Dockerfile or build settings changed since the build are built again rather than run as they were. -->
     {@const primary = builtOnly && !app.stale
       ? { label: 'Run', icon: 'play' as const, tone: 'start', action: 'app-run' as const, title: 'Create and start the container from the built image, without building' }
       : st.total === 0
@@ -421,7 +421,7 @@
             {/if}
           {/if}
           {#if app.stale}
-            <span class="stale">· The Dockerfile changed since the last build</span>
+            <span class="stale">· The Dockerfile or build settings changed since the last build</span>
           {/if}
         </div>
       </div>

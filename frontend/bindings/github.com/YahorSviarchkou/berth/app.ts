@@ -62,8 +62,9 @@ export function AppResources(id: string): $CancellablePromise<scenarios$0.AppRes
 }
 
 /**
- * AppStale reports whether app id's Dockerfile changed after its last
- * successful build. The ⋯ menu asks when it opens; nothing watches files.
+ * AppStale reports whether app id's Dockerfile or build settings changed
+ * after its last successful build. The ⋯ menu asks when it opens; nothing
+ * watches files.
  */
 export function AppStale(id: string): $CancellablePromise<boolean> {
     return $Call.ByID(1772900209, id);

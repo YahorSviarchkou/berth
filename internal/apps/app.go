@@ -70,6 +70,10 @@ type App struct {
 	// BuiltAt is when the last successful build started, in Unix
 	// milliseconds; 0 before the first.
 	BuiltAt int64 `json:"builtAt"`
+	// BuildStamp is the stamp of the build settings that build used
+	// (BuildSettingsStamp); empty before the first, and for one from before
+	// Berth kept it.
+	BuildStamp string `json:"buildStamp"`
 }
 
 // Port publishes container ports on the host. Host and Container are a

@@ -379,8 +379,11 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
       build with `docker rmi <ID>` (`docker images --filter
       label=berth.app`).
 - [ ] `touch testdata/dockerfile/Dockerfile`, then open the app's ⋯:
-      Rebuild & restart says the Dockerfile changed; run it, the container
-      is recreated and the hint is gone on the next open.
+      Rebuild & restart says the Dockerfile or build settings changed; run
+      it, the container is recreated and the hint is gone on the next open.
+- [ ] Build only, then save another build arg without a run: the card
+      offers Build & Run, not Run. Save the old one again, then another
+      port: it offers Run.
 - [ ] Edit run settings…: change the restart policy and Save & rebuild;
       `docker inspect` shows the new policy.
 - [ ] On Projects, the app's primary button follows its state (Build & Run,

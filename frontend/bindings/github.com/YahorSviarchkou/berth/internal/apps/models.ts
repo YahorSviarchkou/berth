@@ -58,6 +58,13 @@ export interface App {
      * milliseconds; 0 before the first.
      */
     "builtAt": number;
+
+    /**
+     * BuildStamp is the stamp of the build settings that build used
+     * (BuildSettingsStamp); empty before the first, and for one from before
+     * Berth kept it.
+     */
+    "buildStamp": string;
 }
 
 /**

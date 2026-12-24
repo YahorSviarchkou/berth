@@ -37,7 +37,7 @@ the official Docker Go SDK.
   actions still include them.
 - A Dockerfile app shows as a group with a `Dockerfile` badge and its
   Dockerfile path; its ⋯ menu has Rebuild & restart (marked when the
-  Dockerfile changed since the last build), Build image (the container
+  Dockerfile or the build settings changed since the last build), Build image (the container
   keeps running; the menu then offers Restart to use the new image until
   it is recreated, or Restart to apply the new settings after run
   settings were saved without a run), Edit run settings… and Remove….

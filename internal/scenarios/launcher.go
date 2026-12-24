@@ -190,12 +190,13 @@ type AppView struct {
 	apps.App
 	// Image is the image Berth builds for it.
 	Image string `json:"image"`
-	// Stale says the Dockerfile changed after the last successful build.
+	// Stale says the Dockerfile or the build settings changed after the
+	// last successful build.
 	Stale bool `json:"stale"`
 }
 
 // AppViews returns the Dockerfile apps of s by name, each with its image
-// and whether its Dockerfile changed since the last build. It needs no
+// and whether its last build is out of date (apps.Stale). It needs no
 // Docker, so the Projects screen lists the apps while Docker is down.
 func AppViews(s *Store) ([]AppView, error) {
 	list, err := s.Apps()
@@ -452,6 +453,9 @@ type AppImage struct {
 	// Build only with new settings. A container from before Berth set the
 	// label counts as current.
 	SettingsChanged bool `json:"settingsChanged"`
+	// BuildChanged says the build settings changed after the last build
+	// (apps.BuildChanged): a restart without building cannot apply them.
+	BuildChanged bool `json:"buildChanged"`
 }
 
 // AppImage looks up the image of app id and whether its containers run it.
@@ -476,7 +480,7 @@ func (l *Launcher) appImage(ctx context.Context, a apps.App) (AppImage, error) {
 	if err != nil {
 		return AppImage{}, err
 	}
-	out := AppImage{ID: id}
+	out := AppImage{ID: id, BuildChanged: apps.BuildChanged(a)}
 	for _, c := range appReplicas(cs, a) {
 		if c.ImageID != "" && strings.TrimPrefix(c.ImageID, "sha256:") != strings.TrimPrefix(id, "sha256:") {
 			out.Outdated = true

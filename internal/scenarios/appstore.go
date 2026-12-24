@@ -40,9 +40,9 @@ func (s *Store) App(id string) (apps.App, error) {
 }
 
 // SaveApp adds a when its ID is empty, giving it one, or replaces the app
-// with its ID, and returns it as stored. The time of the last build is the
-// store's to keep, whatever a says. Its name must not be another app's or
-// the project of a scenario.
+// with its ID, and returns it as stored. The time and the settings of the
+// last build are the store's to keep, whatever a says. Its name must not be
+// another app's or the project of a scenario.
 func (s *Store) SaveApp(a apps.App) (apps.App, error) {
 	if err := a.Normalize(); err != nil {
 		return apps.App{}, err
@@ -55,14 +55,20 @@ func (s *Store) SaveApp(a apps.App) (apps.App, error) {
 	i := -1
 	if a.ID == "" {
 		a.ID = s.newID()
-		a.BuiltAt = 0
+		a.BuiltAt, a.BuildStamp = 0, ""
 	} else if i = s.appIndex(a.ID); i < 0 {
 		return apps.App{}, apps.ErrNotFound
 	} else {
-		a.BuiltAt = s.data.Apps[i].BuiltAt
+		old := s.data.Apps[i]
+		a.BuiltAt, a.BuildStamp = old.BuiltAt, old.BuildStamp
+		if old.BuiltAt != 0 && old.BuildStamp == "" {
+			// Built before Berth kept the stamp: the settings this save
+			// replaces are the closest to what that build used.
+			a.BuildStamp = apps.BuildSettingsStamp(old)
+		}
 		// A renamed app is a new compose project: its build is not there.
-		if s.data.Apps[i].Name != a.Name {
-			a.BuiltAt = 0
+		if old.Name != a.Name {
+			a.BuiltAt, a.BuildStamp = 0, ""
 		}
 	}
 	if err := s.nameTaken(a); err != nil {
@@ -132,6 +138,7 @@ func (s *Store) MarkBuilt(id string, at time.Time, built apps.App) error {
 	f := s.data
 	f.Apps = slices.Clone(s.data.Apps)
 	f.Apps[i].BuiltAt = at.UnixMilli()
+	f.Apps[i].BuildStamp = apps.BuildSettingsStamp(f.Apps[i])
 	return s.write(f)
 }
 
@@ -151,7 +158,7 @@ func (s *Store) ClearBuilt(id string) error {
 	}
 	f := s.data
 	f.Apps = slices.Clone(s.data.Apps)
-	f.Apps[i].BuiltAt = 0
+	f.Apps[i].BuiltAt, f.Apps[i].BuildStamp = 0, ""
 	return s.write(f)
 }
 
