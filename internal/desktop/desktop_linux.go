@@ -74,9 +74,8 @@ func (p platform) OnNotificationClick(click func(id string)) {
 	p.notifier.click = click
 }
 
-// TODO(linux): check on Ubuntu that a second notification with the same ID
-// replaces the first in GNOME and shows its banner again, and that a click
-// on one comes back with its ID, also from the notification list.
+// TODO(linux): check on Ubuntu that a click in GNOME's notification list,
+// not on the banner, comes back with the notification's ID.
 func (p platform) Notify(n Notification) error {
 	return p.notifier.send(n)
 }
