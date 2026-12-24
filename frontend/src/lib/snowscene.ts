@@ -1,6 +1,6 @@
 // The snow scene of the winter look, drawn on one canvas over the header:
-// showers, drifts on its bottom edge, a small fir tree, a sleigh, a strip of
-// ice and a snowman.
+// showers, drifts on its bottom edge, a small fir tree with a gift box beside
+// it, a sleigh, a strip of ice and a snowman.
 //
 // A running CSS animation or requestAnimationFrame makes the WebView draw at
 // the screen's refresh rate, so the scene draws from a timer of its own that
@@ -23,6 +23,9 @@ const sharpest = 0.3
 const settleTime = 2.5
 const shakeTime = 1.1
 export const lightsTime = 3
+// The lid of the gift box is up after this long, and its sparks are out.
+const lidTime = 0.35
+const sparksTime = 0.9
 
 // The heap in front of the plough that turns into a snowman at the end of a
 // stroke, if an earlier stroke ended there too.
@@ -62,9 +65,11 @@ export interface Layout {
   // The free part of the bottom edge, where the drifts lie.
   left: number
   right: number
-  // The middle of the tree and of the sleigh, or null where one has no room.
+  // The middle of the tree, the sleigh and the gift box, or null where one
+  // has no room.
   tree: number | null
   sleigh: number | null
+  gift: number | null
   // The strip of ice under the tabs.
   ice: [number, number] | null
   // Where flakes may fall: the columns between the words.
@@ -142,6 +147,16 @@ const sleighBody = new Path2D(
 )
 const sleighRunners = new Path2D('M-14-.8H11C15.5-.8 17-4 15.4-7M-7.5-5V-.8M5.5-5V-.8')
 const sack = new Path2D('M-6.5-9C-8.5-14-6-17-3.2-18L-4.2-20.6H.8L0-18C3-17 4.6-13 3.2-9Z')
+// The gift box beside the tree, its foot in the middle at 0, 0.
+export const giftHalf = 8
+const sparks = [
+  { vx: -26, vy: -50, color: '#ffd76a' },
+  { vx: -15, vy: -72, color: '#ffffff' },
+  { vx: -5, vy: -60, color: '#ff8f8f' },
+  { vx: 4, vy: -78, color: '#ffd76a' },
+  { vx: 13, vy: -58, color: '#8ab4ff' },
+  { vx: 22, vy: -68, color: '#ffd76a' },
+]
 const balls = [
   { y: -7, r: 7.6 },
   { y: -17.6, r: 5.6 },
@@ -168,6 +183,12 @@ export class SnowScene {
   private growing = 0
   private due = 0
   private sway = 0
+  private sparkling = 0
+
+  // The gift box: whether it is to be open, and how far its lid is up, 0 to 1.
+  private giftOpen = false
+  private lid = 0
+  private onopen: (() => void) | null = null
 
   // The strokes of the plough within one press, the current one last.
   private strokes: Stroke[] = []
@@ -276,6 +297,31 @@ export class SnowScene {
     this.wake()
   }
 
+  // Lifts the lid of the gift box, with a few sparks, and then calls onopen.
+  // The lid stays up until closeGift.
+  openGift(onopen: () => void) {
+    if (this.giftOpen) return
+    this.giftOpen = true
+    this.onopen = onopen
+    if (this.still) {
+      this.finish()
+      this.draw()
+      return
+    }
+    this.sparkling = sparksTime
+    this.wake()
+  }
+
+  closeGift() {
+    this.giftOpen = false
+    if (this.still) {
+      this.finish()
+      this.draw()
+      return
+    }
+    this.wake()
+  }
+
   press(x: number, time: number) {
     this.strokes = [{ from: x, to: x, began: time }]
     this.whirled = false
@@ -321,6 +367,7 @@ export class SnowScene {
   }
 
   dispose() {
+    this.onopen = null
     this.finish()
     this.active = false
     this.at = null
@@ -333,6 +380,8 @@ export class SnowScene {
       this.shaking > 0 ||
       this.settling > 0 ||
       this.growing > 0 ||
+      this.sparkling > 0 ||
+      this.lid !== Number(this.giftOpen) ||
       this.snow.lights > 0 ||
       this.flakes.length > 0
     )
@@ -360,8 +409,18 @@ export class SnowScene {
     this.halt()
     if (this.at) for (const f of this.flakes) if (f.x > this.at.left && f.x < this.at.right) this.arrive(f)
     this.flakes = []
-    this.showering = this.shaking = this.growing = this.sway = this.snow.lights = 0
+    this.showering = this.shaking = this.growing = this.sway = this.sparkling = this.snow.lights = 0
     this.settle()
+    this.lid = Number(this.giftOpen)
+    this.opened()
+  }
+
+  // Tells once that the lid is up.
+  private opened() {
+    if (this.lid < 1) return
+    const { onopen } = this
+    this.onopen = null
+    onopen?.()
   }
 
   private tick() {
@@ -386,6 +445,9 @@ export class SnowScene {
     this.snow.lights = Math.max(0, this.snow.lights - dt)
     this.growing = Math.max(0, this.growing - dt)
     this.shaking = Math.max(0, this.shaking - dt)
+    this.sparkling = Math.max(0, this.sparkling - dt)
+    this.lid = clamp(this.lid + ((this.giftOpen ? 1 : -1) * dt) / lidTime, 0, 1)
+    this.opened()
     // Follows the time left, so a click in the middle does not jerk the tree.
     this.sway = this.shaking > 0 ? this.sway + (this.shaking / shakeTime - this.sway) * 0.4 : 0
 
@@ -676,7 +738,7 @@ export class SnowScene {
   private draw() {
     if (!this.at) return
     const { ctx, man } = this
-    const { width, height, ratio, tree, sleigh } = this.at
+    const { width, height, ratio, tree, sleigh, gift } = this.at
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0)
     ctx.clearRect(0, 0, width, height)
     if (this.at.ice) this.drawIce(this.at.ice, height)
@@ -690,6 +752,7 @@ export class SnowScene {
     this.drawFlakes((f) => f.kind === 'clump')
     this.drawDrifts(height)
     if (sleigh !== null) this.drawSleigh(sleigh, height - 1.6)
+    if (gift !== null) this.drawGift(gift, height - 1.6)
   }
 
   private dot(x: number, y: number, r: number, color: string | CanvasGradient) {
@@ -818,6 +881,40 @@ export class SnowScene {
     ctx.stroke(sleighRunners)
     ctx.fillStyle = '#e5534b'
     ctx.fill(sleighBody)
+    ctx.restore()
+  }
+
+  private drawGift(x: number, foot: number) {
+    const { ctx } = this
+    ctx.save()
+    ctx.translate(x, foot)
+    ctx.fillStyle = '#5b9dff'
+    ctx.fillRect(-6, -9, 12, 9)
+    ctx.fillStyle = '#ffd76a'
+    ctx.fillRect(-1.1, -9, 2.2, 9)
+
+    if (this.sparkling > 0) {
+      const t = sparksTime - this.sparkling
+      ctx.globalAlpha = this.sparkling / sparksTime
+      for (const s of sparks) this.dot(s.vx * t, -10 + s.vy * t + 45 * t * t, 1.1, s.color)
+      ctx.globalAlpha = 1
+    }
+
+    // The lid tips back around its right end.
+    const up = ramp(this.lid, 1)
+    ctx.translate(7, -9 - up * 1.5)
+    ctx.rotate(up * 0.65)
+    ctx.translate(-7, 0)
+    ctx.fillStyle = '#7db1ff'
+    ctx.fillRect(-7, -3, 14, 3)
+    ctx.fillStyle = ctx.strokeStyle = '#ffd76a'
+    ctx.fillRect(-1.1, -3, 2.2, 3)
+    ctx.lineWidth = 1.2
+    for (const side of [-1, 1]) {
+      ctx.beginPath()
+      ctx.ellipse(side * 2, -4.6, 2, 1.2, side * -0.5, 0, Math.PI * 2)
+      ctx.stroke()
+    }
     ctx.restore()
   }
 

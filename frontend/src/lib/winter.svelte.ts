@@ -1,5 +1,11 @@
 import { lightsTime, newSnow, type Snow, type SnowScene } from './snowscene'
 
+// What the gift box in the header says.
+export const greeting = {
+  title: 'Happy New Year!',
+  text: 'Wishing you fair winds, calm seas and zero restarts.',
+}
+
 const storageKey = 'berth.winterLook'
 
 function load(): boolean {
@@ -10,8 +16,8 @@ function load(): boolean {
   }
 }
 
-// The winter look of 0.2.5 in the header: a hat on the logo and a snow
-// scene, on unless the user turned it off. To take it out, delete this
+// The winter look in the header: a hat on the logo, a snow scene and a gift
+// box with a greeting, on unless the user turned it off. To take it out, delete this
 // module, snowscene.ts and Winter.svelte with their lines in App.svelte,
 // VersionPopover.svelte and notices.svelte.ts.
 class Winter {

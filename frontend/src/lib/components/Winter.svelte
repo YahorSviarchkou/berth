@@ -1,15 +1,16 @@
 <!--
   The winter look of the header, which is its containing block: a hat on the
-  ring of the logo's anchor, and the snow scene behind the content. Only the
-  hat, the tree, the snowman and the drifts take the pointer.
+  ring of the logo's anchor, the snow scene behind the content, and the
+  greeting in the gift box. Only the hat, the tree, the gift box, the snowman
+  and the drifts take the pointer.
 -->
 <script lang="ts">
   import { untrack } from 'svelte'
   import { prefersReducedMotion } from 'svelte/motion'
   import { devicePixelRatio } from 'svelte/reactivity/window'
   import { docker } from '../docker.svelte'
-  import { SnowScene, sleighHalf, type Layout } from '../snowscene'
-  import { winter } from '../winter.svelte'
+  import { giftHalf, SnowScene, sleighHalf, type Layout } from '../snowscene'
+  import { greeting, winter } from '../winter.svelte'
 
   // How long flakes set out, in s; the last ones take about 3 s to land.
   const longShower = 6
@@ -22,6 +23,7 @@
   let layout: Layout | null = $state.raw(null)
   let logo = $state.raw({ x: 0, y: 0 })
   let man: number | null = $state(null)
+  let card: HTMLDialogElement | undefined = $state()
 
   let focused = $state(document.hasFocus())
   let pageShown = $state(!document.hidden)
@@ -79,7 +81,7 @@
     const { left: x, top: y, width, height, bottom } = root.getBoundingClientRect()
     const header = root.parentElement!
     // Whatever stands where the tree and the drifts would.
-    const others = [...header.children].filter((el) => el !== root).map((el) => el.getBoundingClientRect())
+    const others = [...header.children].filter((el) => el !== root && el !== card).map((el) => el.getBoundingClientRect())
     const ground = free(others.filter((r) => r.bottom > bottom - 40), 12)
     const [left, right] = ground.reduce((a, b) => (b[1] - b[0] > a[1] - a[0] ? b : a), [0, 0])
 
@@ -101,6 +103,8 @@
       // The sleigh goes first where the room gets small.
       tree: right - left > 200 ? right - 34 : null,
       sleigh: right - left > 330 ? left + sleighHalf + 5 : null,
+      // Where the snow thins out behind the tree.
+      gift: right - left > 260 ? right - giftHalf - 3 : null,
       ice: tabs.bottom > bottom - 10 ? [logo.x, left + 40] : null,
       gaps: free(words, 5),
     }
@@ -140,6 +144,14 @@
       {#if layout.tree !== null}
         <div class="tree" style:left="{layout.tree - 12}px" onclick={() => scene?.shake()}></div>
       {/if}
+      {#if layout.gift !== null}
+        <div
+          class="gift"
+          style:left="{layout.gift - giftHalf - 2}px"
+          style:width="{giftHalf * 2 + 4}px"
+          onclick={() => scene?.openGift(() => card?.showModal())}
+        ></div>
+      {/if}
       {#if man !== null}
         <div class="man" style:left="{man - 8}px" onclick={() => scene?.topple()}></div>
       {/if}
@@ -165,6 +177,34 @@
       ></div>
     {/if}
   </div>
+  <!-- A click outside its content is one on the dialog itself. -->
+  <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_noninteractive_element_interactions -->
+  <dialog
+    class="confirm greeting"
+    bind:this={card}
+    aria-labelledby="greeting-title"
+    aria-describedby="greeting-text"
+    onclose={() => scene?.closeGift()}
+    onclick={(e) => e.target === card && card.close()}
+  >
+    <div class="wish">
+      <svg viewBox="0 0 48 48" width="48" height="48" aria-hidden="true">
+        <path fill="#5b9dff" d="M9 23h30v19H9z" />
+        <path fill="#7db1ff" d="M6 15h36v9H6z" />
+        <path fill="#ffd76a" d="M21 15h6v27h-6z" />
+        <path
+          fill="none"
+          stroke="#ffd76a"
+          stroke-width="3"
+          stroke-linejoin="round"
+          d="M24 14C20 5 11 5 12 10c.6 3 6 4 12 4zM24 14c4-9 13-9 12-4-.6 3-6 4-12 4z"
+        />
+      </svg>
+      <h2 id="greeting-title">{greeting.title}</h2>
+      <p id="greeting-text">{greeting.text}</p>
+      <button class="btn" onclick={() => card?.close()}>Close</button>
+    </div>
+  </dialog>
 {/if}
 
 <style>
@@ -183,6 +223,7 @@
 
   .drifts,
   .tree,
+  .gift,
   .man {
     position: absolute;
     bottom: 0;
@@ -204,6 +245,11 @@
     bottom: 8px;
     width: 24px;
     height: 29px;
+    cursor: pointer;
+  }
+
+  .gift {
+    height: 22px;
     cursor: pointer;
   }
 
@@ -230,6 +276,31 @@
     height: 26px;
     pointer-events: auto;
     cursor: pointer;
+  }
+
+  /* Header places its children relative; a dialog stays fixed. */
+  .greeting {
+    position: fixed;
+    width: min(340px, calc(100vw - 48px));
+    padding: 0;
+  }
+
+  .wish {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 28px 24px 20px;
+    text-align: center;
+  }
+
+  .wish h2 {
+    margin: 14px 0 8px;
+    font-size: 17px;
+  }
+
+  .wish p {
+    margin-bottom: 20px;
+    text-wrap: balance;
   }
 
   .cloth {
