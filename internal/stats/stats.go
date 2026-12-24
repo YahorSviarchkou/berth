@@ -21,6 +21,11 @@ import (
 // container's CPU limit the first time runs in the same slot.
 const maxInFlight = 4
 
+// sampleTimeout bounds one container's sample in a round. The daemon needs
+// one to two seconds for its two samples, and more on a busy machine; a
+// request that never answers must not hold back the others for longer.
+const sampleTimeout = 8 * time.Second
+
 // Sample is the resource usage of one container at one moment. Byte counters
 // are cumulative since the container started. CPU is in percent of one core:
 // CPUMax is the most the container can use, its own CPU limit or the online
@@ -115,8 +120,8 @@ func NewService(api API) *Service {
 }
 
 // Once takes one sample of each container in ids, a few requests at a time,
-// and returns them in the order of ids. Containers that fail are left out;
-// the result is never nil.
+// and returns them in the order of ids. Containers that fail or do not
+// answer within sampleTimeout are left out; the result is never nil.
 func (s *Service) Once(ctx context.Context, ids []string) []Sample {
 	samples := make([]Sample, len(ids))
 	ok := make([]bool, len(ids))
@@ -152,6 +157,8 @@ func (s *Service) Once(ctx context.Context, ids []string) []Sample {
 }
 
 func (s *Service) one(ctx context.Context, id string) (Sample, error) {
+	ctx, cancel := context.WithTimeout(ctx, sampleTimeout)
+	defer cancel()
 	// IncludePreviousSample sends stream=false without one-shot: the daemon
 	// waits for a second sample so precpu_stats is filled and CPU % works.
 	res, err := s.api.ContainerStats(ctx, id, client.ContainerStatsOptions{IncludePreviousSample: true})

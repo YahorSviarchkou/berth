@@ -9,6 +9,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/moby/moby/api/types/container"
@@ -133,6 +134,8 @@ type fakeAPI struct {
 
 	gate    chan struct{}
 	started chan string
+	// hang are the containers whose request never answers.
+	hang map[string]bool
 
 	mu       sync.Mutex
 	calls    int
@@ -163,6 +166,10 @@ func (f *fakeAPI) ContainerStats(ctx context.Context, id string, opts client.Con
 		case <-ctx.Done():
 			return client.ContainerStatsResult{}, ctx.Err()
 		}
+	}
+	if f.hang[id] {
+		<-ctx.Done()
+		return client.ContainerStatsResult{}, ctx.Err()
 	}
 	if err := f.errs[id]; err != nil {
 		return client.ContainerStatsResult{}, err
@@ -219,6 +226,25 @@ func TestOnceKeepsOrderAndSkipsFailures(t *testing.T) {
 			t.Fatalf("options = %+v, want stream=false with a previous sample", o)
 		}
 	}
+}
+
+func TestOnceGivesUpOnAHungRequest(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		api := &fakeAPI{
+			bodies: map[string]string{"a": statsJSON(1), "c": statsJSON(3)},
+			hang:   map[string]bool{"b": true},
+		}
+		ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+		defer cancel()
+		started := time.Now()
+		got := NewService(api).Once(ctx, []string{"a", "b", "c"})
+		if len(got) != 2 || got[0].ID != "a" || got[1].ID != "c" {
+			t.Errorf("samples = %+v, want a and c", got)
+		}
+		if took := time.Since(started); took != sampleTimeout {
+			t.Errorf("the round took %v, want %v", took, sampleTimeout)
+		}
+	})
 }
 
 func TestOnceCapsRequestsInFlight(t *testing.T) {
