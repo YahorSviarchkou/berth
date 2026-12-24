@@ -120,6 +120,15 @@ type Origin struct {
 	Pulled []string
 }
 
+// BuildCache is the disk space the build cache takes, in bytes. Size leaves
+// out Shared, the layers that images hold as well and that count in their
+// sizes; Unused is the part of Size that CleanBuildCache removes.
+type BuildCache struct {
+	Size   int64 `json:"size"`
+	Unused int64 `json:"unused"`
+	Shared int64 `json:"shared"`
+}
+
 // Volume is one row of the volumes list. UsedBy holds the names of
 // containers that mount the volume.
 type Volume struct {

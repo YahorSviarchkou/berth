@@ -27,6 +27,7 @@ type listAPI struct {
 	du          client.DiskUsageResult
 	duErr       error
 	duOpts      client.DiskUsageOptions
+	prune       client.BuildCachePruneResult
 	volumes     client.VolumeListResult
 	volumesErr  error
 	volumeOpts  []client.VolumeListOptions
@@ -91,6 +92,11 @@ func (f *listAPI) ImageInspect(_ context.Context, ref string, _ ...client.ImageI
 func (f *listAPI) DiskUsage(_ context.Context, o client.DiskUsageOptions) (client.DiskUsageResult, error) {
 	f.duOpts = o
 	return f.du, f.duErr
+}
+
+func (f *listAPI) BuildCachePrune(_ context.Context, o client.BuildCachePruneOptions) (client.BuildCachePruneResult, error) {
+	f.calls = append(f.calls, "prune build cache", o)
+	return f.prune, f.actionErr
 }
 
 func (f *listAPI) VolumeList(_ context.Context, o client.VolumeListOptions) (client.VolumeListResult, error) {
