@@ -23,7 +23,7 @@
   import { abbreviateHome, relativeTime } from '../lib/format'
   import { projects } from '../lib/projects.svelte'
   import { attempt } from '../lib/ui.svelte'
-  import { scenarioCounts, scenarioRunning, scenarios, stopsOthers } from '../lib/scenarios.svelte'
+  import { projectRunning, scenarioCounts, scenarioRunning, scenarios, stopsOthers } from '../lib/scenarios.svelte'
 
   // A file edited by hand or a failed first load shows up when the screen
   // opens.
@@ -315,7 +315,7 @@
     {@const st = projectState(p.name)}
     <!-- As on Containers: a project that runs whole offers Stop all; Up all,
          which would only apply changes then, moves into the menu. -->
-    {@const allUp = st.total > 0 && st.up === st.total}
+    {@const allUp = !offline && projectRunning(p.name)}
     <section data-project={p.name}>
       <GroupHeader name={p.name} state={st.text} issues={st.issues} files={p.configFiles ?? []} workingDir={p.workingDir} {base}>
         {#snippet actions()}
@@ -367,12 +367,15 @@
               <span class="count">
                 {#if offline}
                   <span class="muted">—</span>
-                {:else if n.known === 0}
+                {:else if n.known + n.completed === 0}
                   <span class="muted" title="None of its services has a container yet">not created</span>
-                {:else}
+                {:else if n.known > 0}
                   <span class:muted={n.up === 0}>{n.up} of {n.known} running</span>
                 {/if}
-                {#if n.missing > 0 && n.known > 0}
+                {#if n.completed > 0}
+                  <span class="muted" title="Did its work and ended with exit code 0; other services wait for that">{n.known > 0 ? '· ' : ''}{n.completed} done</span>
+                {/if}
+                {#if n.missing > 0 && n.known + n.completed > 0}
                   <span class="missing" title="No container yet, or no longer in the compose files">· {n.missing} missing</span>
                 {/if}
               </span>

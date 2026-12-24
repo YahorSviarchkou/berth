@@ -5,8 +5,8 @@ import { App } from '../../bindings/github.com/YahorSviarchkou/berth'
 import type { Project, Service } from '../../bindings/github.com/YahorSviarchkou/berth/internal/compose'
 import type { Container } from '../../bindings/github.com/YahorSviarchkou/berth/internal/docker'
 import type { Run, Scenario } from '../../bindings/github.com/YahorSviarchkou/berth/internal/scenarios'
-import { isRunning } from './containers'
-import { containersByService } from './depgraph.svelte'
+import { exitCodeOf, isRunning } from './containers'
+import { conditionCompleted, containersByService } from './depgraph.svelte'
 import { docker } from './docker.svelte'
 import { panelSize } from './runpanel.svelte'
 import { confirm, errorText, layout, toasts } from './ui.svelte'
@@ -54,21 +54,56 @@ export function dependencyClosure(services: Pick<Service, 'name' | 'dependsOn'>[
 
 const allRun = (list: Container[]) => list.every((c) => isRunning(c.state))
 
-// How many of the scenario's services run, all replicas of them, and how
+// What a container's service depends on. Compose writes it on the container
+// as "service:condition:restart" entries joined by commas.
+function dependenciesOf(c: Container): { service: string; condition: string }[] {
+  return (c.labels?.['com.docker.compose.depends_on'] ?? '')
+    .split(',')
+    .map((d) => d.split(':'))
+    .filter(([service]) => service)
+    .map(([service, condition = '']) => ({ service, condition }))
+}
+
+// The services that did their work and ended, such as a migration: others
+// wait for them to complete, and every container of theirs exited with 0.
+// Exit code 0 alone does not tell: many services end with it when stopped.
+function completedServices(byService: Map<string, Container[]>): Set<string> {
+  const awaited = [...byService.values()].flatMap((list) =>
+    dependenciesOf(list[0])
+      .filter((d) => d.condition === conditionCompleted)
+      .map((d) => d.service),
+  )
+  return new Set(
+    awaited.filter((s) => byService.get(s)?.every((c) => c.state === 'exited' && exitCodeOf(c.status) === 0)),
+  )
+}
+
+// How many of the scenario's services run, all replicas of them, out of the
+// known ones; how many completed, which are not among the known; and how
 // many have no container at all (never created, or no longer in the compose
 // files). running are the containers of its services that run.
-export function scenarioCounts(sc: Scenario): { known: number; up: number; missing: number; running: Container[] } {
+export function scenarioCounts(sc: Scenario): {
+  known: number
+  up: number
+  completed: number
+  missing: number
+  running: Container[]
+} {
   const byService = containersByService(sc.project.name, docker.containers)
-  const lists = (sc.services ?? []).map((s) => byService.get(s)).filter((l) => l !== undefined)
+  const done = completedServices(byService)
+  const services = sc.services ?? []
+  const lists = services.filter((s) => !done.has(s)).flatMap((s) => [byService.get(s)].filter((l) => l !== undefined))
+  const completed = services.filter((s) => done.has(s)).length
   return {
     known: lists.length,
     up: lists.filter(allRun).length,
-    missing: (sc.services ?? []).length - lists.length,
+    completed,
+    missing: services.length - completed - lists.length,
     running: lists.flat().filter((c) => isRunning(c.state)),
   }
 }
 
-// Every service of the scenario runs: Up would start nothing, only apply
+// Every service of the scenario runs or completed: Up would start nothing, only apply
 // changes, so it is not offered as a start.
 export function scenarioRunning(sc: Scenario): boolean {
   const n = scenarioCounts(sc)
@@ -82,21 +117,17 @@ export function stopsOthers(sc: Scenario): boolean {
   const byService = containersByService(sc.project.name, docker.containers)
   const services = [...byService].map(([name, list]) => ({
     name,
-    // "service:condition:restart" entries joined by commas, as compose
-    // writes them.
-    dependsOn: (list[0].labels?.['com.docker.compose.depends_on'] ?? '')
-      .split(',')
-      .map((d) => d.split(':')[0])
-      .filter(Boolean),
+    dependsOn: dependenciesOf(list[0]).map((d) => d.service),
   }))
   const keep = dependencyClosure(services, sc.services ?? [])
   return [...byService].some(([name, list]) => !keep.has(name) && list.some((c) => isRunning(c.state)))
 }
 
-// Every container of the project runs, as the Containers group's Stop all
-// sees it.
+// Every service of the project that has containers runs or completed.
 export function projectRunning(project: string): boolean {
-  const lists = [...containersByService(project, docker.containers).values()]
+  const byService = containersByService(project, docker.containers)
+  const done = completedServices(byService)
+  const lists = [...byService].filter(([name]) => !done.has(name)).map(([, list]) => list)
   return lists.length > 0 && lists.every(allRun)
 }
 
