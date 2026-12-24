@@ -149,7 +149,6 @@
         style:left="{logo.x}px"
         style:top="{logo.y}px"
         viewBox="0 0 24 24"
-        onclick={() => scene?.shower(shortShower)}
       >
         <g transform="translate(0 -.6) rotate(-12 12 2) translate(12 2) scale(1.3) translate(-12 -2)">
           <path class="cloth" d="M7.7 1C8.6-3 10.8-7.2 13.6-7.2c2.4 0 4.6 1.6 5.4 5.2L15.6-3.4c.5 1.4.7 2.8.7 4.4z" />
@@ -157,6 +156,13 @@
           <circle class="fur" cx="19.2" cy="-1.2" r=".4" />
         </g>
       </svg>
+      <!-- Around the whole hat, which is small and reaches out of its svg. -->
+      <div
+        class="hat-area"
+        style:left="{logo.x - 7}px"
+        style:top="{logo.y - 15}px"
+        onclick={() => scene?.shower(shortShower)}
+      ></div>
     {/if}
   </div>
 {/if}
@@ -217,7 +223,11 @@
     overflow: visible;
   }
 
-  .hat g {
+  .hat-area {
+    position: absolute;
+    z-index: 1;
+    width: 40px;
+    height: 26px;
     pointer-events: auto;
     cursor: pointer;
   }
