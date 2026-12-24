@@ -57,8 +57,12 @@
 
   // The list stats refresh runs only while this screen is visible.
   $effect(() => {
-    void attempt(() => App.WatchListStats(true))
-    const off = docker.onResume(() => void attempt(() => App.WatchListStats(true)))
+    const show = () => {
+      docker.agesNow()
+      void attempt(() => App.WatchListStats(true))
+    }
+    show()
+    const off = docker.onResume(show)
     return () => {
       off()
       void App.WatchListStats(false).catch(() => {})

@@ -128,10 +128,12 @@ class Docker {
   volumeSizes = new VolumeSizes(() => this.visible)
 
   listStats: Record<string, Sample> = $state.raw({})
-  // When the last round of list stats arrived, empty while nothing runs: the
-  // list's uptimes and exit ages count on from its load to here, with no
-  // timer of their own.
-  listStatsAt = $state(0)
+  // The containers the last round of list stats had a sample of.
+  private sampled = new Set<string>()
+  // The moment the list's uptimes and exit ages count on to from its load:
+  // the last round of list stats, or when the list came into view. They have
+  // no timer of their own.
+  private agesAt = $state(0)
 
   containers: Container[] = $derived(this.groups.items.flatMap((g) => g.containers ?? []))
   runningCount = $derived(this.containers.filter((c) => isRunning(c.state)).length)
@@ -163,10 +165,15 @@ class Docker {
     })
 
     Events.On(StatsList, (ev) => {
-      const next = { ...this.listStats }
-      for (const s of ev.data ?? []) next[s.id] = s
+      const round = ev.data ?? []
+      const next: Record<string, Sample> = {}
+      // A container missing from one round, slow to answer or just restarted,
+      // keeps its last sample; missing from two in a row, it shows none.
+      for (const [id, s] of Object.entries(this.listStats)) if (this.sampled.has(id)) next[id] = s
+      for (const s of round) next[s.id] = s
+      this.sampled = new Set(round.map((s) => s.id))
       this.listStats = this.runningOnly(next)
-      this.listStatsAt = Date.now()
+      this.agesNow()
     })
 
     // The screen that owns the stream marks its own view; the toast says why.
@@ -213,9 +220,15 @@ class Docker {
     return kept
   }
 
-  // Seconds from the last containers load to the last stats round.
+  // Brings the list's ages up to date. The list calls it when it comes into
+  // view, since no round of stats has moved them on while it was away.
+  agesNow() {
+    this.agesAt = Date.now()
+  }
+
+  // Seconds the list's ages have moved on since the last containers load.
   get sinceLoad(): number {
-    return Math.max(0, (this.listStatsAt - this.groups.loadedAt) / 1000)
+    return Math.max(0, (this.agesAt - this.groups.loadedAt) / 1000)
   }
 
   containerByName(name: string): Container | undefined {
