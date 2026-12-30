@@ -196,8 +196,13 @@ docker compose -f testdata/compose/compose.yaml --profile "*" down -v        # r
 
 - [ ] Open `logger`. Logs: lines follow live; tail length, timestamps and
       the text filter work; WARN and ERROR lines are visible.
-- [ ] Copy the visible lines; Export .log writes a file to Downloads and
-      the toast names it.
+- [ ] With the newest line in view, two fingers moved up slowly on the
+      touchpad leave the end, and the view stays there while lines come.
+      Back at the end it follows again. The same in the logs of a project.
+- [ ] Copy the visible lines; Export .log writes a file to Downloads, and
+      its path shows under the log. The folder button next to it opens Files
+      with the file selected; so does its entry under the bell. With the
+      file deleted both say that it does not exist any more.
 - [ ] Environment of `app`: `API_TOKEN` and `DB_PASSWORD` are hidden until
       revealed; `APP_MODE` is shown.
 - [ ] Mounts of `app`: the `./config` bind mount has Open folder, which
@@ -301,6 +306,10 @@ Needs the compose plugin: `docker compose version` prints v2 or later.
       (`docker ps`), and berth-dev leaves Projects with a toast (it stays,
       without scenarios, when it was opened with Open…). During a
       run of the project the item is dimmed. Recreate the scenarios after.
+- [ ] With Projects open, rename the folder of a stopped project in a
+      terminal and go back to Berth: "Project folder not found" stands next
+      to its name, Up all and Up of its scenarios are off and say why. With
+      the old name back, the mark goes when Berth gets the focus.
 - [ ] A scenario whose services all run has Restart (blue on hover) instead
       of Up: it spins until the containers are back, and the bell does not
       report them as restarted outside Berth. Up "name" (applies changes)
@@ -611,15 +620,8 @@ Needs a build with a version older than the newest release, for example
 Line numbers may have moved since; search for `TODO(linux)` to find each
 one. Tick each one and remove the TODO in the code once it is confirmed.
 
-- [ ] `internal/desktop/desktop_linux.go:26`: `xdg-open` shows the folder in
-      Files (Folders section above).
-- [ ] `internal/desktop/desktop_linux.go:41`: which terminal
-      `x-terminal-emulator` opens, and the `docker exec` session stays
-      interactive in it.
-- [ ] `internal/desktop/desktop_linux.go:59`: `xdg-user-dir DOWNLOAD`
+- [ ] `internal/desktop/desktop_linux.go`: `xdg-user-dir DOWNLOAD`
       resolves a localised Downloads folder.
-- [ ] `internal/desktop/desktop_linux.go`: a click in GNOME's notification
-      list comes back with the ID (Notifications section above).
 - [ ] `.claude/context/docker.md:34`: which image store `docker-ce` uses
       (`docker info`: Storage Driver, `driver-type`), and what the container
       root filesystem path looks like with it (`docker inspect --format

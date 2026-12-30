@@ -65,7 +65,7 @@ the official Docker Go SDK.
 **Container details**
 
 - Logs: follow, tail length, timestamps, text filter, copy, and Export .log
-  to the Downloads folder.
+  to the Downloads folder, with a button that shows the file there.
 - Environment: every variable, with secrets hidden until revealed.
 - Mounts: bind mounts with Open folder, volumes and tmpfs.
 - Shell & files: open `docker exec` in your terminal (sh, bash or ash), and a
@@ -99,6 +99,8 @@ the official Docker Go SDK.
   app) and a ⋯ menu. A project that is only on Docker is not listed: Open…
   or New scenario… adds it, and Up all for it is in its group's ⋯ menu on
   Containers.
+- A project or an app whose folder, compose file or Dockerfile is gone is
+  marked, and what needs those files is off until they are back.
 - Group by Type lists compose projects, then Dockerfile apps. Group by
   Folder puts both, by name, under their repository (the nearest folder
   with `.git` above the project's folder or the app's build context) and
@@ -184,6 +186,8 @@ the official Docker Go SDK.
   problems that are new since you last looked; a dot means that only other
   things are.
 - An entry leads to the container's logs, the project or the run's output.
+- A log you exported has an entry with its path, which shows the file in its
+  folder; it does not light the bell.
 - Containers of one project that fail together are one entry, and a
   container that Docker restarts in a loop keeps one entry that counts
   ("failed 5 times"); one you start again yourself is reported anew.
