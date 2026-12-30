@@ -43,6 +43,8 @@ const (
 	// KindActivity is a compose project that was started, stopped, restarted
 	// or removed outside Berth. A project has only its latest.
 	KindActivity Kind = "activity"
+	// KindExport is a log exported to a file.
+	KindExport Kind = "export"
 )
 
 // Notice is one entry of the panel. Its text carries names and exit codes
@@ -51,7 +53,7 @@ const (
 type Notice struct {
 	ID   string `json:"id"`
 	Kind Kind   `json:"kind"`
-	// Problem is false only for a run that succeeded and for activity.
+	// Problem is false only for a run that succeeded, activity and exports.
 	Problem bool   `json:"problem"`
 	Text    string `json:"text"`
 	// At is when it last happened, in Unix milliseconds.
@@ -63,6 +65,9 @@ type Notice struct {
 	Project string `json:"project"`
 	// RunID names the run of a KindRun entry.
 	RunID string `json:"runId"`
+	// Path is the file of a KindExport entry. It stays in the panel, since
+	// such an entry never shows on the desktop.
+	Path string `json:"path"`
 }
 
 // State is everything the panel shows.
@@ -140,8 +145,10 @@ type Service struct {
 	// is the work of Berth itself, by containerKey and projectKey.
 	activities map[string]*activity
 	own        map[string]*ownWork
-	// added are the IDs of entries Run still has to show, in order.
-	added []string
+	// added are the IDs of entries Run still has to show, in order, and
+	// changes says that it has to push the state for another reason.
+	added   []string
+	changes bool
 }
 
 // New returns a Service. docker may be nil, when there is no Docker to
@@ -212,13 +219,30 @@ func (s *Service) sendDesktop(ctx context.Context, send <-chan desktop.Notificat
 	}
 }
 
+// Exported records that the log of name, a container or a project, was
+// written to path. The user just asked for it and the page confirms it, so
+// it is no news: the entry is there to find the file again.
+func (s *Service) Exported(name, path string) {
+	s.mu.Lock()
+	s.addLocked(&entry{Notice: Notice{Kind: KindExport, Text: name + ": logs exported", Path: path}}, time.Now(), true)
+	s.changes = true
+	s.mu.Unlock()
+	s.poke()
+}
+
 // show pushes the entries added since the last call: with the focus on the
 // window as a toast, else as a desktop notification when they are on.
 func (s *Service) show(send chan<- desktop.Notification) {
 	s.mu.Lock()
 	added := s.added
 	s.added = nil
+	changes := s.changes
+	s.changes = false
+	st := s.stateLocked()
 	s.mu.Unlock()
+	if changes {
+		s.changed(Update{State: st})
+	}
 
 	for _, id := range added {
 		focused := s.focused()

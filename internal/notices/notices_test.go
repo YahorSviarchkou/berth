@@ -560,3 +560,25 @@ func TestSwitchIsRemembered(t *testing.T) {
 		t.Error("a broken file was not replaced")
 	}
 }
+
+func TestExported(t *testing.T) {
+	run(t, func(t *testing.T, b *bench) {
+		b.Exported("shop", "/home/me/Downloads/shop.log")
+		synctest.Wait()
+		st := b.State()
+		if len(st.Items) != 1 || st.Unread != 0 || st.News {
+			t.Fatalf("state = %+v, want one entry that is no news", st)
+		}
+		n := st.Items[0]
+		if n.Kind != KindExport || n.Problem || n.Text != "shop: logs exported" || n.Path != "/home/me/Downloads/shop.log" {
+			t.Errorf("entry = %+v", n)
+		}
+		if len(b.desktop.sent) != 0 {
+			t.Errorf("sent %+v to the desktop, want nothing", b.desktop.sent)
+		}
+		// The open panel gets it, without a toast.
+		if len(b.updates) != 1 || b.updates[0].Added != "" || b.updates[0].Toast || len(b.updates[0].State.Items) != 1 {
+			t.Errorf("updates = %+v, want one plain update", b.updates)
+		}
+	})
+}
