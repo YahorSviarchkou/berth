@@ -247,9 +247,7 @@ too), and a
 Check the downloads against the release's `SHA256SUMS` with
 `sha256sum -c --ignore-missing SHA256SUMS`. The newest full release is also
 at
-[releases/latest/download/berth-linux-amd64.tar.gz](https://github.com/YahorSviarchkou/berth/releases/latest/download/berth-linux-amd64.tar.gz);
-`latest` skips pre-releases, so until the first full release use the
-Releases page.
+[releases/latest/download/berth-linux-amd64.tar.gz](https://github.com/YahorSviarchkou/berth/releases/latest/download/berth-linux-amd64.tar.gz).
 
 ### Tarball, no sudo
 
@@ -406,13 +404,13 @@ The manual test plan for Ubuntu is [docs/ubuntu-checklist.md](docs/ubuntu-checkl
 |---|---|
 | ![Projects grouped by folder: compose projects with scenarios and Dockerfile apps](docs/screenshots/projects.png) | ![The run form of a Dockerfile with ports and an env file preview, secrets hidden](docs/screenshots/build-run.png) |
 
+| Project logs | Notifications |
+|---|---|
+| ![The logs of all services of a compose project as one, each line with its service's name and colour](docs/screenshots/project-logs.png) | ![The notifications panel: exported logs with their path, an unhealthy and a failed container, projects started from a terminal, a Dockerfile app built and started, and the switch for desktop notifications](docs/screenshots/notifications.png) |
+
 | Images | Volumes |
 |---|---|
-| ![Images with their registry or Dockerfile path, the containers that use them, and a dangling one](docs/screenshots/images.png) | ![Volumes with sizes, mountpoints and the containers that use them](docs/screenshots/volumes.png) |
-
-| Notifications |
-|---|
-| ![The notifications panel: an unhealthy and a failed container, projects started from a terminal, a Dockerfile app built and started, and the switch for desktop notifications](docs/screenshots/notifications.png) |
+| ![Images with their registry or Dockerfile path, the containers that use them, a dangling one, and the button that cleans the build cache](docs/screenshots/images.png) | ![Volumes with sizes, mountpoints and the containers that use them](docs/screenshots/volumes.png) |
 
 ## License
 
