@@ -7,7 +7,7 @@
   import type { Snippet } from 'svelte'
   import { App } from '../../../bindings/github.com/YahorSviarchkou/berth'
   import type { IssueCounts } from '../containers'
-  import { abbreviateHome, relativeTo } from '../format'
+  import { abbreviateHome, missingWhat, relativeTo } from '../format'
   import { attempt, copyText } from '../ui.svelte'
   import Icon from './Icon.svelte'
 
@@ -19,6 +19,7 @@
     files = [],
     workingDir = '',
     base = '',
+    missing = '',
     collapse,
     extra,
     actions,
@@ -37,6 +38,8 @@
     // Shows the paths relative to this folder (the repository, in the
     // Projects folder view); the tooltip and Copy keep them whole.
     base?: string
+    // Which folder or file a run would miss: what, a colon, its path.
+    missing?: string
     // Makes the name a collapse toggle.
     collapse?: { folded: boolean; disabled?: boolean; title?: string; ontoggle: () => void }
     // After the state on the title line (CPU and memory of a folded group).
@@ -80,6 +83,7 @@
             class="unhealthy-text">{issues.unhealthy} unhealthy</span
           >{/if}
       </span>
+      {#if missing}<span class="badge amber" title={missing}>{missingWhat(missing)}</span>{/if}
       {@render extra?.()}
     </div>
     {#if files.length > 0 || workingDir}

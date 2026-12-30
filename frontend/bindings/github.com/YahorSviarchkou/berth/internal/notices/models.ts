@@ -30,6 +30,11 @@ export enum Kind {
      * or removed outside Berth. A project has only its latest.
      */
     KindActivity = "activity",
+
+    /**
+     * KindExport is a log exported to a file.
+     */
+    KindExport = "export",
 };
 
 /**
@@ -42,7 +47,7 @@ export interface Notice {
     "kind": Kind;
 
     /**
-     * Problem is false only for a run that succeeded and for activity.
+     * Problem is false only for a run that succeeded, activity and exports.
      */
     "problem": boolean;
     "text": string;
@@ -67,6 +72,12 @@ export interface Notice {
      * RunID names the run of a KindRun entry.
      */
     "runId": string;
+
+    /**
+     * Path is the file of a KindExport entry. It stays in the panel, since
+     * such an entry never shows on the desktop.
+     */
+    "path": string;
 }
 
 /**

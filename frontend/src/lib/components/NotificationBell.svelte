@@ -1,12 +1,13 @@
 <!--
   The bell at the end of the header and its panel: what ended, broke or was
-  done outside Berth, newest first, each entry leading to its container, project or run, and
-  the switch for desktop notifications.
+  done outside Berth, and the logs exported, newest first, each entry leading
+  to its container, project, run or file, and the switch for desktop
+  notifications.
 -->
 <script lang="ts">
   import { tick } from 'svelte'
   import { Kind, type Notice } from '../../../bindings/github.com/YahorSviarchkou/berth/internal/notices'
-  import { compactAgo, plural } from '../format'
+  import { abbreviateHome, compactAgo, plural } from '../format'
   import { notices, noticeTone } from '../notices.svelte'
   import Icon from './Icon.svelte'
   import StatusDot from './StatusDot.svelte'
@@ -125,12 +126,12 @@
                 type="button"
                 class="entry"
                 aria-disabled={gone}
-                title={`${n.text}\n${new Date(n.at).toLocaleString()}`}
+                title={[n.text, ...(n.path ? [n.path, 'Click to show it in its folder'] : []), new Date(n.at).toLocaleString()].join('\n')}
                 onclick={() => open(n)}
               >
-                {#if n.kind === Kind.KindActivity}<span class="activity"></span>{:else}<StatusDot {tone} />{/if}
+                {#if n.kind === Kind.KindActivity || n.kind === Kind.KindExport}<span class="activity"></span>{:else}<StatusDot {tone} />{/if}
                 <span class="text" class:failed-text={tone === 'failed'} class:unhealthy-text={tone === 'busy'}
-                  >{n.text}</span
+                  >{n.text}{#if n.path}<span class="mono path"><span class="ltr">{abbreviateHome(n.path)}</span></span>{/if}</span
                 >
                 <span class="age">{gone ? 'Removed' : compactAgo((notices.now - n.at) / 1000)}</span>
               </button>
@@ -301,6 +302,22 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+  }
+
+  /* Cut at the start, so the file name stays in view. */
+  .path {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    direction: rtl;
+    text-align: left;
+    font-size: 11px;
+    color: var(--text-muted);
+  }
+
+  .ltr {
+    direction: ltr;
+    unicode-bidi: isolate;
   }
 
   .age {

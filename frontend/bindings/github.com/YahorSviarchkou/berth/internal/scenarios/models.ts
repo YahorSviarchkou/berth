@@ -158,6 +158,12 @@ export interface AppView {
      * last successful build.
      */
     "stale": boolean;
+
+    /**
+     * Missing says which file a build would miss (apps.CheckBuildFiles),
+     * empty when they are there.
+     */
+    "missing": string;
 }
 
 /**

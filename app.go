@@ -133,6 +133,8 @@ type App struct {
 	launcher *scenarios.Launcher
 	// folders places the items of the Projects screen; it needs no Docker.
 	folders *scenarios.Folders
+	// fileCheck finds the projects whose files are gone.
+	fileCheck *scenarios.FileCheck
 	// dockerErr is why the Docker client could not be created; the services
 	// are nil then.
 	dockerErr error
@@ -166,6 +168,7 @@ func NewApp(cli *client.Client, dockerErr error, d desktop.Desktop, store *scena
 		dockerErr: dockerErr,
 		scenarios: store,
 		folders:   scenarios.NewFolders(home),
+		fileCheck: scenarios.NewFileCheck(),
 		streams:   newStreams(context.Background()),
 		emit:      func(string, any) {},
 		tooltip:   func(string) {},
@@ -802,9 +805,13 @@ func (a *App) ExportLogs(ctx context.Context, id string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return exportLogFile(dir, exportFileName(c.Name, id, time.Now()), func(w io.Writer) error {
+	path, err := exportLogFile(dir, exportFileName(c.Name, id, time.Now()), func(w io.Writer) error {
 		return a.logs.Export(ctx, id, w)
 	})
+	if err == nil {
+		a.notices.Exported(c.Name, path)
+	}
+	return path, err
 }
 
 // ExportProjectLogs writes the whole logs of the given containers of a
@@ -832,7 +839,7 @@ func (a *App) ExportProjectLogs(ctx context.Context, project string, ids []strin
 	if err != nil {
 		return "", err
 	}
-	return exportLogFile(dir, exportFileName(project, "", time.Now()), func(w io.Writer) error {
+	path, err := exportLogFile(dir, exportFileName(project, "", time.Now()), func(w io.Writer) error {
 		// The merged log is written line by line.
 		buf := bufio.NewWriterSize(w, 64<<10)
 		if err := a.logs.ExportProject(ctx, sources, buf); err != nil {
@@ -840,6 +847,10 @@ func (a *App) ExportProjectLogs(ctx context.Context, project string, ids []strin
 		}
 		return buf.Flush()
 	})
+	if err == nil {
+		a.notices.Exported(project, path)
+	}
+	return path, err
 }
 
 // OpenFolder opens a host folder, such as a bind mount source or a compose
@@ -849,6 +860,15 @@ func (a *App) OpenFolder(path string) error {
 		return errors.New("no folder to open")
 	}
 	return a.desktop.OpenFolder(path)
+}
+
+// ShowFile shows a host file, such as an exported log, in its folder in the
+// file manager.
+func (a *App) ShowFile(path string) error {
+	if path == "" {
+		return errors.New("no file to show")
+	}
+	return a.desktop.ShowFile(path)
 }
 
 // OpenTerminal opens a terminal with a shell inside a running container.

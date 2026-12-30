@@ -19,7 +19,7 @@ export function noticeTone(n: Notice): Tone {
 }
 
 // Where an entry leads; null when nothing of it is left.
-type Target = { to: 'run' | 'container' | 'group' | 'projects' } | null
+type Target = { to: 'run' | 'container' | 'group' | 'projects' | 'file' } | null
 
 // The entries live in Go, so they outlast the window and a reload; this is
 // the page's copy, and what opens them.
@@ -124,6 +124,8 @@ class Notices {
   }
 
   private target(n: Notice): Target {
+    // Whether the file is still there shows on the click.
+    if (n.kind === Kind.KindExport) return { to: 'file' }
     if (n.runId && scenarios.has(n.runId)) return { to: 'run' }
     const known = docker.connection === 'connected' && docker.groups.loaded
     if (n.containerId) {
@@ -149,6 +151,10 @@ class Notices {
     const target = this.target(n)
     if (!target) return false
     this.panel = false
+    if (target.to === 'file') {
+      void attempt(() => App.ShowFile(n.path))
+      return true
+    }
     layout.logsFullScreen = false
     if (target.to === 'run') {
       scenarios.show(n.runId)

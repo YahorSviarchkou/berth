@@ -126,3 +126,10 @@ export function relativeTo(dir: string, path: string): string {
   }
   return path
 }
+
+// What is missing, without its path: "Project folder not found" of
+// "project folder not found: /home/me/shop" (CheckFiles in Go).
+export function missingWhat(text: string): string {
+  const what = text.split(': ', 1)[0]
+  return what.charAt(0).toUpperCase() + what.slice(1)
+}

@@ -161,6 +161,13 @@ func (a *App) ProjectFolders(dirs []string) []scenarios.Placement {
 	return a.folders.Place(dirs)
 }
 
+// MissingFiles says for each of projects, in order, which folder or compose
+// file a run of it would miss, "" when they are there. It reads only the
+// file system, so it works while Docker is down.
+func (a *App) MissingFiles(projects []compose.Project) []string {
+	return a.fileCheck.MissingFiles(projects)
+}
+
 // DockerfileInfo reads a Dockerfile for the run form: its stages with the
 // ports they expose, its ARG names, and the nearest .env to suggest.
 func (a *App) DockerfileInfo(path string) (apps.Info, error) {

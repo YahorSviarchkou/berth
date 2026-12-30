@@ -271,6 +271,15 @@ export function KeepProject(project: compose$0.Project): $CancellablePromise<voi
 }
 
 /**
+ * MissingFiles says for each of projects, in order, which folder or compose
+ * file a run of it would miss, "" when they are there. It reads only the
+ * file system, so it works while Docker is down.
+ */
+export function MissingFiles(projects: compose$0.Project[] | null): $CancellablePromise<string[] | null> {
+    return $Call.ByID(2757116294, projects);
+}
+
+/**
  * Notices returns the entries of the Notifications panel and its switch.
  * Changes arrive as notices:changed events.
  */
@@ -531,6 +540,14 @@ export function Scenarios(): $CancellablePromise<scenarios$0.Scenario[] | null> 
  */
 export function SetDesktopNotices(on: boolean): $CancellablePromise<void> {
     return $Call.ByID(4220520402, on);
+}
+
+/**
+ * ShowFile shows a host file, such as an exported log, in its folder in the
+ * file manager.
+ */
+export function ShowFile(path: string): $CancellablePromise<void> {
+    return $Call.ByID(3695986834, path);
 }
 
 /**

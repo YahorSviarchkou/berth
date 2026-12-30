@@ -20,7 +20,7 @@
   import { countIssues, isRunning, publishedPorts, type IssueCounts } from '../lib/containers'
   import { docker } from '../lib/docker.svelte'
   import { collapsedFolders } from '../lib/collapsed.svelte'
-  import { abbreviateHome, relativeTime } from '../lib/format'
+  import { abbreviateHome, missingWhat, relativeTime } from '../lib/format'
   import { projects } from '../lib/projects.svelte'
   import { attempt } from '../lib/ui.svelte'
   import { projectRunning, scenarioCounts, scenarioRunning, scenarios, stopsOthers } from '../lib/scenarios.svelte'
@@ -32,9 +32,37 @@
     void projects.load()
   })
 
+  // The files may come or go while the user is in another window.
+  let looks = $state(0)
+  function lookAgain() {
+    looks++
+    void projects.load()
+  }
+
   const composeProjects = $derived(projects.listed)
   const loaded = $derived(scenarios.loaded && projects.loaded)
   const loadError = $derived(scenarios.error || projects.error)
+
+  // What a run of a card or a scenario, which keeps its own files, would
+  // miss; asked when the list changes and when the window gets the focus.
+  let missing = $state.raw<Record<string, string>>({})
+  const filesKey = (p: Project) => JSON.stringify([p.workingDir, p.configFiles ?? []])
+  const missingOf = (p: Project) => missing[filesKey(p)] ?? ''
+  $effect(() => {
+    void looks
+    const asked = new Map<string, Project>()
+    for (const p of [...composeProjects, ...scenarios.items.map((s) => s.project)]) asked.set(filesKey(p), p)
+    if (asked.size === 0) return
+    let current = true
+    App.MissingFiles([...asked.values()])
+      .then((list) => {
+        if (current) missing = Object.fromEntries([...asked.keys()].map((k, i) => [k, list?.[i] ?? '']))
+      })
+      .catch(() => {
+        // Without an answer nothing is marked; a run says what is wrong.
+      })
+    return () => (current = false)
+  })
 
   // With Docker down the screen still lists what Berth keeps; whatever needs
   // Docker waits for it.
@@ -242,6 +270,8 @@
   }
 </script>
 
+<svelte:window onfocus={lookAgain} />
+
 <div class="toolbar">
   <span class="muted lead">Everything Berth can start, also while nothing of it runs.</span>
   <div class="grow"></div>
@@ -316,8 +346,9 @@
     <!-- As on Containers: a project that runs whole offers Stop all; Up all,
          which would only apply changes then, moves into the menu. -->
     {@const allUp = !offline && projectRunning(p.name)}
+    {@const gone = missingOf(p)}
     <section data-project={p.name}>
-      <GroupHeader name={p.name} state={st.text} issues={st.issues} files={p.configFiles ?? []} workingDir={p.workingDir} {base}>
+      <GroupHeader name={p.name} state={st.text} issues={st.issues} files={p.configFiles ?? []} workingDir={p.workingDir} {base} missing={gone}>
         {#snippet actions()}
           {#if allUp}
             <button
@@ -331,8 +362,8 @@
           {:else}
             <button
               class="btn start"
-              disabled={offline || busy}
-              title={offline ? offlineTitle : busy ? 'A run of this project is going' : upAllTitle}
+              disabled={offline || busy || !!gone}
+              title={gone || (offline ? offlineTitle : busy ? 'A run of this project is going' : upAllTitle)}
               onclick={() => scenarios.upAll(p)}
             >
               <Icon name="play" size={14} />Up all
@@ -344,8 +375,12 @@
 
       {#if items.length === 0}
         <p class="no-scenarios">
-          No scenarios: Up all starts everything.
-          <button class="link" disabled={offline} title={offline ? offlineTitle : undefined} onclick={() => scenarios.create(p)}>New scenario…</button>
+          {#if gone}
+            Its files are gone. If they do not come back, remove it from Projects in the ⋯ menu.
+          {:else}
+            No scenarios: Up all starts everything.
+            <button class="link" disabled={offline} title={offline ? offlineTitle : undefined} onclick={() => scenarios.create(p)}>New scenario…</button>
+          {/if}
         </p>
       {:else}
         <div class="box">
@@ -355,12 +390,16 @@
             <!-- Every service runs: Up would only apply changes, so the row restarts them and Up moves into the
                  header's menu, unless it still has other services to stop. -->
             {@const whole = !offline && scenarioRunning(sc)}
+            {@const lost = missingOf(sc.project)}
             {@const again = restarting.has(sc.id) || (whole && !stopsOthers(sc))}
             <div class="row">
               <div class="name-cell">
                 <span class="name" title={sc.name}>{sc.name}</span>
                 {#if sc.stopOthers}
                   <span class="badge grey tag" title="Up first stops the project's other services">stops others</span>
+                {/if}
+                {#if lost && lost !== gone}
+                  <span class="badge amber tag" title={lost}>{missingWhat(lost)}</span>
                 {/if}
               </div>
               <span class="mono services" title={services.join(', ')}>{services.join(', ')}</span>
@@ -395,8 +434,8 @@
                     class="ib"
                     class:start={!whole}
                     aria-label="Up {sc.name}"
-                    title={offline ? offlineTitle : sc.stopOthers ? 'Stop the others, then up' : 'Up'}
-                    disabled={offline || busy}
+                    title={lost || (offline ? offlineTitle : sc.stopOthers ? 'Stop the others, then up' : 'Up')}
+                    disabled={offline || busy || !!lost}
                     onclick={() => scenarios.up(sc)}
                   >
                     <Icon name="play" />
@@ -405,8 +444,8 @@
                 <button
                   class="ib stop"
                   aria-label="Stop {sc.name}"
-                  title={offline ? offlineTitle : n.running.length === 0 ? 'None of its services runs' : "Stop the scenario's services"}
-                  disabled={offline || busy || restarting.has(sc.id) || n.running.length === 0}
+                  title={lost || (offline ? offlineTitle : n.running.length === 0 ? 'None of its services runs' : "Stop the scenario's services")}
+                  disabled={offline || busy || restarting.has(sc.id) || n.running.length === 0 || !!lost}
                   onclick={() => scenarios.stop(sc)}
                 >
                   <Icon name="stop" />
@@ -440,6 +479,8 @@
         : st.up === 0
           ? { label: 'Start', icon: 'play' as const, tone: 'start', action: 'app-start' as const, title: 'Start without building' }
           : { label: 'Stop', icon: 'stop' as const, tone: 'stop', action: 'app-stop' as const, title: 'Stop the container' }}
+    <!-- Start and Stop go through Docker alone; compose reads the files for the rest. -->
+    {@const lost = primary.action === 'app-up' || primary.action === 'app-run' ? app.missing : ''}
     <section>
       <GroupHeader
         name={app.name}
@@ -449,12 +490,13 @@
         files={[app.dockerfile]}
         workingDir={app.context}
         {base}
+        missing={app.missing}
       >
         {#snippet actions()}
           <button
             class="btn {primary.tone}"
-            disabled={offline || busy}
-            title={offline ? offlineTitle : busy ? 'A run of this app is going' : primary.title}
+            disabled={offline || busy || !!lost}
+            title={lost || (offline ? offlineTitle : busy ? 'A run of this app is going' : primary.title)}
             onclick={() => (primary.action === 'app-run' ? projects.runImage(app) : projects.run(app, primary.action))}
           >
             <Icon name={primary.icon} size={14} />{primary.label}

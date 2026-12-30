@@ -5,9 +5,10 @@
 -->
 <script lang="ts" generics="L extends LogLine">
   import { onDestroy, untrack, type Snippet } from 'svelte'
+  import { App } from '../../../bindings/github.com/YahorSviarchkou/berth'
   import { formatLogTime } from '../format'
   import type { LogBuffer, LogLine } from '../logs.svelte'
-  import { copyText, layout, toasts } from '../ui.svelte'
+  import { attempt, copyText, layout, toasts } from '../ui.svelte'
   import Icon from './Icon.svelte'
   import SearchBox from './SearchBox.svelte'
 
@@ -308,6 +309,7 @@
     {#if savedPath}
       Saved to <span class="mono">{savedPath}</span>
       <button class="sib" aria-label="Copy path" title="Copy path" onclick={() => copyText(savedPath)}><Icon name="copy" size={13} /></button>
+      <button class="sib" aria-label="Show in folder" title="Show in folder" onclick={() => attempt(() => App.ShowFile(savedPath))}><Icon name="folder" size={13} /></button>
     {:else}
       {hint}
     {/if}
