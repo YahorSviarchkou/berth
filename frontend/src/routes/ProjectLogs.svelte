@@ -342,7 +342,6 @@
     {only}
     label={(l) => labels.get(l.src) ?? null}
     {labelWidth}
-    keepPlace
     {head}
     notice={stoppedError ? `Log stream stopped: ${stoppedError}` : ''}
     {placeholder}

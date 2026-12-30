@@ -26,7 +26,6 @@
     only = null,
     label,
     labelWidth = 0,
-    keepPlace = false,
     head = '',
     notice = '',
     placeholder = '',
@@ -50,9 +49,6 @@
     // Who wrote a line, in a column of labelWidth characters.
     label?: (l: L) => Label | null
     labelWidth?: number
-    // The line at the top stays there while older ones are dropped or the
-    // filter changes, unless the pane follows the newest line.
-    keepPlace?: boolean
     // Notes before the first and after the last line.
     head?: string
     notice?: string
@@ -180,7 +176,9 @@
     return () => ro.disconnect()
   })
 
-  // Keep the newest line in view while following, unless the user scrolled up.
+  // Keep the newest line in view while following, unless the user scrolled
+  // up: then the line at the top stays there while older ones are dropped or
+  // the filter changes.
   $effect(() => {
     void view
     void notice
@@ -198,7 +196,7 @@
     if (follow && stick) {
       pane.scrollTop = pane.scrollHeight
       scrollTop = pane.scrollTop
-    } else if (keepPlace && view.list.length > 0) {
+    } else if (view.list.length > 0) {
       const at = (indexOf(view.list, top.seq) + lead) * rowHeight + top.offset
       if (Math.abs(pane.scrollTop - at) >= 1) {
         pane.scrollTop = at
