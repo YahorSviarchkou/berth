@@ -11,6 +11,8 @@ import os
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 
 import gi
 
@@ -278,6 +280,27 @@ def details_logs():
     shoot("details-logs")
 
 
+def project_logs():
+    click("Containers")
+    click("More actions for shop")
+    click("Logs")
+    wait_text("Export saves the whole logs of the services shown")
+    # Visitors, so that web writes between the lines of api.
+    for path in ("/", "/", "/favicon.ico", "/", "/robots.txt", "/", "/", "/favicon.ico"):
+        request = urllib.request.Request(f"http://localhost:8080{path}", headers={"User-Agent": "Mozilla/5.0"})
+        try:
+            urllib.request.urlopen(request, timeout=5).close()
+        except urllib.error.HTTPError:
+            pass  # The page is not there; web logs that too.
+        time.sleep(2)
+    shoot("project-logs")
+    # Gives the notifications an entry that leads to the file.
+    click("Export .log")
+    wait_text("Saved to")
+    # Its message in the corner goes after 6 s.
+    time.sleep(7)
+
+
 def projects():
     click("Projects")
     wait_text("wiki-search")
@@ -328,7 +351,7 @@ def main():
     # A step that fails leaves its picture out and the rest goes on, so that
     # one run shows all that is wrong.
     # The lists come last, when their containers have run for a few minutes.
-    for step in (winter_off, dependencies, bring_up, details_logs, projects, build_run, images, volumes,
+    for step in (winter_off, dependencies, bring_up, details_logs, project_logs, projects, build_run, images, volumes,
                  group_menu, containers, notifications):
         try:
             step()
