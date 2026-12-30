@@ -1,6 +1,6 @@
 // Turns the install methods into tabs, adds Copy to the commands, and shows
-// the newest release, pre-releases included, in the hero and the install
-// commands, pointing the download buttons at its files. The page is complete
+// the newest release, pre-releases included but not test builds such as
+// 0.3.0-dev, in the hero and the install commands, pointing the download buttons at its files. The page is complete
 // without it: the methods stay stacked and the buttons keep pointing at the
 // Releases page.
 (function () {
@@ -110,19 +110,21 @@
 
   function showRelease() {
     if (!window.fetch) return;
-    var api = 'https://api.github.com/repos/YahorSviarchkou/berth/releases?per_page=1';
+    var api = 'https://api.github.com/repos/YahorSviarchkou/berth/releases?per_page=10';
 
     fetch(api, { headers: { Accept: 'application/vnd.github+json' } })
       .then(function (res) {
         return res.ok ? res.json() : null;
       })
       .then(function (list) {
-        var rel = list && list[0];
-        if (!rel || typeof rel.tag_name !== 'string') return;
+        // Newest first; a tag with a suffix is a test build.
+        var rel = (list || []).filter(function (r) {
+          return /^v?\d+\.\d+\.\d+$/.test(r.tag_name);
+        })[0];
+        if (!rel) return;
 
         var tag = rel.tag_name;
         var version = tag.replace(/^v/, '');
-        if (!/^\d+\.\d+\.\d+$/.test(version)) return;
 
         var label = document.getElementById('release');
         var link = document.createElement('a');
