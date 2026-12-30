@@ -18,6 +18,10 @@ func (platform) OpenFolder(path string) error {
 	return ErrUnsupported
 }
 
+func (platform) ShowFile(path string) error {
+	return ErrUnsupported
+}
+
 func (platform) OpenTerminal(command []string) error {
 	return ErrUnsupported
 }

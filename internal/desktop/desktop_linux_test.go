@@ -3,7 +3,9 @@
 package desktop
 
 import (
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
@@ -12,6 +14,25 @@ func TestOpenFolderCommand(t *testing.T) {
 	want := []string{"xdg-open", "/home/me/my project"}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("openFolderCommand = %q, want %q", got, want)
+	}
+}
+
+func TestFileURI(t *testing.T) {
+	for path, want := range map[string]string{
+		"/home/me/Downloads/shop.log":     "file:///home/me/Downloads/shop.log",
+		"/home/me/Загрузки/my shop#1.log": "file:///home/me/%D0%97%D0%B0%D0%B3%D1%80%D1%83%D0%B7%D0%BA%D0%B8/my%20shop%231.log",
+		"/tmp/100%.log":                   "file:///tmp/100%25.log",
+	} {
+		if got := fileURI(path); got != want {
+			t.Errorf("fileURI(%q) = %q, want %q", path, got, want)
+		}
+	}
+}
+
+func TestShowFileGone(t *testing.T) {
+	err := platform{}.ShowFile(filepath.Join(t.TempDir(), "gone.log"))
+	if err == nil || !strings.HasSuffix(err.Error(), "does not exist any more") {
+		t.Errorf("ShowFile of a missing file: %v", err)
 	}
 }
 

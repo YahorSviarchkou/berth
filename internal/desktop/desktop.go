@@ -21,6 +21,9 @@ type Notification struct {
 type Desktop interface {
 	// OpenFolder opens path in the file manager.
 	OpenFolder(path string) error
+	// ShowFile opens the folder of the file path in the file manager, with
+	// the file selected where the file manager can.
+	ShowFile(path string) error
 	// OpenTerminal opens a terminal window that runs command, the program
 	// first and then its arguments.
 	OpenTerminal(command []string) error

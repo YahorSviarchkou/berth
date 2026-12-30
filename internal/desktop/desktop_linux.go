@@ -1,15 +1,22 @@
 package desktop
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log"
+	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/godbus/dbus/v5"
 )
+
+// showTimeout bounds the call to a file manager that may have to start.
+const showTimeout = 5 * time.Second
 
 type platform struct {
 	notifier *notifier
@@ -19,7 +26,6 @@ func newPlatform() platform {
 	return platform{notifier: &notifier{}}
 }
 
-// TODO(linux): check on Ubuntu that xdg-open shows the folder in Files.
 func (platform) OpenFolder(path string) error {
 	info, err := os.Stat(path)
 	if err != nil {
@@ -34,8 +40,42 @@ func (platform) OpenFolder(path string) error {
 	return startDetached(openFolderCommand(path))
 }
 
-// TODO(linux): check on Ubuntu which terminal x-terminal-emulator opens and
-// that the docker exec session stays interactive in it.
+// ShowFile asks the file manager over D-Bus, which selects the file; without
+// an answer it opens the folder.
+func (p platform) ShowFile(path string) error {
+	if _, err := os.Stat(path); err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return fmt.Errorf("file %s does not exist any more", path)
+		}
+		return fmt.Errorf("show file %s: %w", path, err)
+	}
+	if err := showItem(path); err != nil {
+		log.Printf("show %s in the file manager: %v; opening its folder", path, err)
+		return p.OpenFolder(filepath.Dir(path))
+	}
+	return nil
+}
+
+// showItem calls org.freedesktop.FileManager1, which Files and most other
+// file managers implement.
+func showItem(path string) error {
+	conn, err := dbus.ConnectSessionBus()
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), showTimeout)
+	defer cancel()
+	return conn.Object("org.freedesktop.FileManager1", "/org/freedesktop/FileManager1").
+		CallWithContext(ctx, "org.freedesktop.FileManager1.ShowItems", 0, []string{fileURI(path)}, "").Err
+}
+
+// fileURI is path as a file URI: spaces, letters outside ASCII and % are
+// escaped.
+func fileURI(path string) string {
+	return (&url.URL{Scheme: "file", Path: path}).String()
+}
+
 func (platform) OpenTerminal(command []string) error {
 	if len(command) == 0 {
 		return errors.New("no command to run in the terminal")
@@ -74,8 +114,6 @@ func (p platform) OnNotificationClick(click func(id string)) {
 	p.notifier.click = click
 }
 
-// TODO(linux): check on Ubuntu that a click in GNOME's notification list,
-// not on the banner, comes back with the notification's ID.
 func (p platform) Notify(n Notification) error {
 	return p.notifier.send(n)
 }
