@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: Version X.Y.Z, without the v
+        description: Version X.Y.Z or X.Y.Z-dev (-dev.2, -rc.1), without the v
         type: string
         required: true
       prerelease:
@@ -35,16 +35,23 @@ jobs:
       - name: Check the branch, the version and the tag
         env:
           VERSION: ${{ inputs.version }}
+          PRERELEASE: ${{ inputs.prerelease }}
           REPO_URL: ${{ github.server_url }}/${{ github.repository }}.git
         run: |
           if [ "$GITHUB_REF" != "refs/heads/main" ]; then
             echo "::error::Run the release from main, not $GITHUB_REF"
             exit 1
           fi
-          # X.Y.Z only, no leading zeros, no v, no pre-release suffix: the
-          # prerelease input marks pre-releases.
-          if ! [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "::error::version must be X.Y.Z without the v, got '$VERSION'"
+          # X.Y.Z, no leading zeros, no v, and for a test build a suffix:
+          # -dev or -rc, with a number after a dot when there are several.
+          # The update check never offers a suffixed version to a plain one.
+          if ! [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-(dev|rc)(\.[1-9][0-9]*)?)?$ ]]; then
+            echo "::error::version must be X.Y.Z or X.Y.Z-dev without the v, got '$VERSION'"
+            exit 1
+          fi
+          # A full release would become releases/latest.
+          if [[ "$VERSION" == *-* && "$PRERELEASE" != "true" ]]; then
+            echo "::error::$VERSION is a test version: mark it as a pre-release"
             exit 1
           fi
           # --exit-code: 0 when the tag exists, 2 when it does not.

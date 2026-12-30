@@ -10,8 +10,8 @@ on:
     inputs:
       version:
         description: >-
-          Release version X.Y.Z, stamped into the build files and the
-          package names. Empty for CI builds: the files keep their tracked
+          Release version X.Y.Z or X.Y.Z-dev, stamped into the build files
+          and the package names. Empty for CI builds: the files keep their tracked
           version and the packages keep unversioned names.
         type: string
         required: false
@@ -78,14 +78,15 @@ jobs:
 
       # The release version goes into the checkout only, never back into
       # the repository: build/config.yml info.version (the Wails project
-      # version) and the .deb version in nfpm.yaml.
+      # version) and the .deb version in nfpm.yaml. nfpm turns 0.3.0-dev
+      # into 0.3.0~dev, which apt sorts below 0.3.0.
       - name: Stamp the version
         if: inputs.version != ''
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::version must be X.Y.Z, got '$VERSION'"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-z.]+)?$ ]]; then
+            echo "::error::version must be X.Y.Z or X.Y.Z-dev, got '$VERSION'"
             exit 1
           fi
           sed -i -E "s/^(  version: )\"[^\"]*\"/\1\"$VERSION\"/" build/config.yml
@@ -264,20 +265,21 @@ jobs:
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@v3.1.0
 
       # The version goes into the checkout only: build/config.yml and the
-      # version resource of berth.exe (build/windows/info.json).
+      # version resource of berth.exe (build/windows/info.json), which takes
+      # numbers only: 0.3.0-dev goes in as 0.3.0.
       - name: Stamp the version
         if: inputs.version != ''
         env:
           VERSION: ${{ inputs.version }}
         run: |
-          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::version must be X.Y.Z, got '$VERSION'"
+          if ! [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9a-z.]+)?$ ]]; then
+            echo "::error::version must be X.Y.Z or X.Y.Z-dev, got '$VERSION'"
             exit 1
           fi
           sed -i -E "s/^(  version: )\"[^\"]*\"/\1\"$VERSION\"/" build/config.yml
-          sed -i -E "s/(\"(file_version|product_version|FileVersion|ProductVersion)\": )\"[^\"]*\"/\1\"$VERSION\"/" build/windows/info.json
+          sed -i -E "s/(\"(file_version|product_version|FileVersion|ProductVersion)\": )\"[^\"]*\"/\1\"${VERSION%%-*}\"/" build/windows/info.json
           grep -q "^  version: \"$VERSION\"" build/config.yml
-          [ "$(grep -c "\"$VERSION\"" build/windows/info.json)" = 4 ]
+          [ "$(grep -c "\"${VERSION%%-*}\"" build/windows/info.json)" = 4 ]
           git diff --stat
 
       - name: Build berth.exe
