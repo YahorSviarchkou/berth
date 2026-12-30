@@ -4,7 +4,7 @@
   streams.
 -->
 <script lang="ts" generics="L extends LogLine">
-  import { onDestroy, type Snippet } from 'svelte'
+  import { onDestroy, untrack, type Snippet } from 'svelte'
   import { formatLogTime } from '../format'
   import type { LogBuffer, LogLine } from '../logs.svelte'
   import { copyText, layout, toasts } from '../ui.svelte'
@@ -139,8 +139,15 @@
 
   function onScroll() {
     if (!pane) return
+    const up = pane.scrollTop < scrollTop
+    const below = pane.scrollHeight - pane.clientHeight - pane.scrollTop
     scrollTop = pane.scrollTop
-    stick = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - rowHeight * 2
+    // Any way up lets go of the newest line: a touchpad moves by a pixel or
+    // two at a time. Back near the end holds it again. A pane that is not at
+    // the end only because lines were added keeps what it did.
+    if (below < 1.5) stick = true
+    else if (up) stick = false
+    else if (below <= rowHeight * 2) stick = true
     const i = Math.max(0, Math.floor(scrollTop / rowHeight) - lead)
     top = { seq: view.list[i]?.seq ?? 0, offset: scrollTop - (i + lead) * rowHeight }
   }
@@ -182,12 +189,11 @@
       stick = true
     }
     if (!pane) return
-    if (keepPlace) {
-      // The user scrolled and the event is still to come: it says where to.
-      // A list that got shorter moves the pane too, to its end.
-      const atEnd = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1
-      if (pane.scrollTop !== scrollTop && !atEnd) return
-    }
+    // The user scrolled and the event is still to come: it says where to.
+    // A list that got shorter moves the pane too, to its end. Untracked, or
+    // each step of a scroll would run this and take the pane back.
+    const atEnd = pane.scrollTop + pane.clientHeight >= pane.scrollHeight - 1
+    if (pane.scrollTop !== untrack(() => scrollTop) && !atEnd) return
     if (follow && stick) {
       pane.scrollTop = pane.scrollHeight
       scrollTop = pane.scrollTop
