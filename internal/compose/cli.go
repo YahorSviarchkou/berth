@@ -225,6 +225,15 @@ func (c *CLI) prepare(ctx context.Context, p Project, services []string) error {
 			return err
 		}
 	}
+	if err := p.CheckFiles(); err != nil {
+		return err
+	}
+	return c.Check(ctx)
+}
+
+// CheckFiles reports a project folder or compose file that is not there, in
+// words for the user: what is missing, a colon, its path.
+func (p Project) CheckFiles() error {
 	if p.WorkingDir != "" {
 		if fi, err := os.Stat(p.WorkingDir); err != nil || !fi.IsDir() {
 			return fmt.Errorf("project folder not found: %s", p.WorkingDir)
@@ -235,7 +244,7 @@ func (c *CLI) prepare(ctx context.Context, p Project, services []string) error {
 			return fmt.Errorf("compose file not found: %s", f)
 		}
 	}
-	return c.Check(ctx)
+	return nil
 }
 
 // streamLast runs a streaming command and, when it fails, names the last

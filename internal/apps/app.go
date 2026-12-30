@@ -177,14 +177,23 @@ func (a *App) Normalize() error {
 // file.
 var ErrEnvFileMissing = errors.New("env file not found")
 
-// CheckFiles reports a Dockerfile or build context that is not there, in
-// words for the user, before compose is asked to build.
-func (a App) CheckFiles() error {
+// CheckBuildFiles reports a Dockerfile or build context that is not there,
+// in words for the user: what is missing, a colon, its path.
+func (a App) CheckBuildFiles() error {
 	if fi, err := os.Stat(a.Dockerfile); err != nil || fi.IsDir() {
 		return fmt.Errorf("dockerfile not found: %s", a.Dockerfile)
 	}
 	if fi, err := os.Stat(a.Context); err != nil || !fi.IsDir() {
 		return fmt.Errorf("build context folder not found: %s", a.Context)
+	}
+	return nil
+}
+
+// CheckFiles reports a missing file of the app, the env file included, in
+// words for the user, before compose is asked to build.
+func (a App) CheckFiles() error {
+	if err := a.CheckBuildFiles(); err != nil {
+		return err
 	}
 	if a.EnvFile != "" {
 		if fi, err := os.Stat(a.EnvFile); err != nil || !fi.Mode().IsRegular() {

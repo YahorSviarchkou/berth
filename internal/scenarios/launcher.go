@@ -187,10 +187,14 @@ type AppView struct {
 	// Stale says the Dockerfile or the build settings changed after the
 	// last successful build.
 	Stale bool `json:"stale"`
+	// Missing says which file a build or a run would miss
+	// (apps.CheckBuildFiles), empty when they are there.
+	Missing string `json:"missing"`
 }
 
 // AppViews returns the Dockerfile apps of s by name, each with its image
-// and whether its last build is out of date (apps.Stale). It needs no
+// and whether its last build is out of date (apps.Stale) or cannot be
+// repeated, since the Dockerfile or its context is gone. It needs no
 // Docker, so the Projects screen lists the apps while Docker is down.
 func AppViews(s *Store) ([]AppView, error) {
 	list, err := s.Apps()
@@ -199,9 +203,12 @@ func AppViews(s *Store) ([]AppView, error) {
 	}
 	out := make([]AppView, len(list))
 	for i, a := range list {
-		// A missing Dockerfile shows when the app is built.
+		// A Dockerfile that is gone is Missing, not Stale.
 		stale, _ := apps.Stale(a)
 		out[i] = AppView{App: a, Image: a.Image(), Stale: stale}
+		if err := a.CheckBuildFiles(); err != nil {
+			out[i].Missing = err.Error()
+		}
 	}
 	return out, nil
 }
