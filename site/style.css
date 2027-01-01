@@ -317,10 +317,6 @@ h3 {
   color: var(--text-muted);
 }
 
-.pre {
-  color: var(--badge-amber);
-}
-
 .shot {
   margin: 0;
   border: 1px solid var(--border-table);

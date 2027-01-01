@@ -3,9 +3,9 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <!-- Everything is served from this site; the only outside request is the
-       optional release lookup in main.js. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src https://api.github.com; base-uri 'none'; form-action 'none'; object-src 'none'">
+  <!-- Everything is served from this site; the page makes no outside
+       request. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'">
   <title>Berth: a lightweight Docker GUI for Ubuntu</title>
   <meta name="description" content="Berth is a small desktop app for the native Docker Engine on Ubuntu: containers grouped by compose project, logs, environment, mounts, images and volumes. No VM, no open ports. MIT licensed.">
   <meta name="theme-color" content="#141619">

@@ -1,8 +1,7 @@
 // Turns the install methods into tabs, adds Copy to the commands, and shows
-// the newest release, pre-releases included but not test builds such as
-// 0.3.0-dev, in the hero and the install commands, pointing the download buttons at its files. The page is complete
-// without it: the methods stay stacked and the buttons keep pointing at the
-// Releases page.
+// the newest full release in the hero and the install commands, pointing the
+// download buttons at its files. The page is complete without it: the
+// methods stay stacked and the buttons keep pointing at the Releases page.
 (function () {
   'use strict';
 
@@ -108,19 +107,17 @@
   // Only links into this repository's release downloads are used.
   var downloadPrefix = 'https://github.com/YahorSviarchkou/berth/releases/download/';
 
+  // release.json is what GitHub said of the newest release when the site was
+  // built (pages.yml). Asking GitHub from here fails for visitors who share
+  // an address: it answers 60 requests an hour for each.
   function showRelease() {
     if (!window.fetch) return;
-    var api = 'https://api.github.com/repos/YahorSviarchkou/berth/releases?per_page=10';
 
-    fetch(api, { headers: { Accept: 'application/vnd.github+json' } })
+    fetch('release.json', { cache: 'no-cache' })
       .then(function (res) {
         return res.ok ? res.json() : null;
       })
-      .then(function (list) {
-        // Newest first; a tag with a suffix is a test build.
-        var rel = (list || []).filter(function (r) {
-          return /^v?\d+\.\d+\.\d+$/.test(r.tag_name);
-        })[0];
+      .then(function (rel) {
         if (!rel) return;
 
         var tag = rel.tag_name;
@@ -132,13 +129,6 @@
         link.textContent = tag;
         label.textContent = '';
         label.appendChild(link);
-        if (rel.prerelease) {
-          label.appendChild(document.createTextNode(' · '));
-          var pre = document.createElement('span');
-          pre.className = 'pre';
-          pre.textContent = 'pre-release';
-          label.appendChild(pre);
-        }
         label.hidden = false;
 
         showDownloads(rel, version);
@@ -193,7 +183,7 @@
     }
 
     var meta = document.getElementById('dl-meta');
-    meta.textContent = 'Newest: version ' + version + (rel.prerelease ? ' (pre-release)' : '');
+    meta.textContent = 'Newest: version ' + version;
     if (rel.published_at) {
       var date = new Date(rel.published_at);
       if (!isNaN(date)) {

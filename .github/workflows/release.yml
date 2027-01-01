@@ -144,3 +144,19 @@ jobs:
             --generate-notes \
             "${flags[@]}" \
             "$TARBALL" "$DEB" berth-linux-amd64.tar.gz "$WINDOWS" SHA256SUMS
+
+  # A release made with the workflow's token starts no other workflow by
+  # itself. The site shows full releases only.
+  site:
+    name: Update the site
+    needs: release
+    if: ${{ !inputs.prerelease }}
+    runs-on: ubuntu-22.04
+    permissions:
+      actions: write
+    steps:
+      - name: Start the Pages workflow
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run pages.yml --ref main

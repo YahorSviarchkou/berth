@@ -1,7 +1,10 @@
 name: Pages
 
 # Publishes site/ to GitHub Pages. The screenshots are copied in from
-# docs/screenshots, which the README uses too.
+# docs/screenshots, which the README uses too, and the newest release is
+# looked up here, so that visitors need no request to GitHub. release.yml
+# starts this after a full release; after changing one by hand, run it by
+# hand.
 on:
   push:
     branches: [main]
@@ -34,6 +37,19 @@ jobs:
           rm -rf site/screenshots
           mkdir site/screenshots
           cp docs/screenshots/*.png site/screenshots/
+
+      # The newest full release, without pre-releases. A failure stops here
+      # and leaves the site that is online as it is.
+      - name: Look up the newest release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/releases/latest" > "$RUNNER_TEMP/latest.json"
+          jq -e '{tag_name, html_url, published_at,
+            assets: [.assets[] | {name, size, browser_download_url}]}
+            | select(.tag_name and (.assets | length > 0))' \
+            "$RUNNER_TEMP/latest.json" > site/release.json
+          cat site/release.json
 
       - uses: actions/upload-pages-artifact@v5
         with:

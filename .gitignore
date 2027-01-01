@@ -35,3 +35,4 @@
 
 # The Pages workflow copies docs/screenshots here; local previews do the same
 /site/screenshots/
+/site/release.json
